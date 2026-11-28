@@ -34,9 +34,7 @@ func (r *archiver) trim() {
 		reason string
 		pick   func([]logFile, uint64) eviction
 	}{
-		{"archive_budget", func(fs []logFile, seen uint64) eviction {
-			return eviction{at: oldestOver(fs, r.dir, r.budget), seen: seen}
-		}},
+		{"archive_budget", r.overArchive},
 		{"log_budget", func(fs []logFile, seen uint64) eviction {
 			return eviction{at: oldestOver(fs, r.live, logFiles*r.log.limit-r.log.written.Load()), seen: seen}
 		}},
@@ -58,6 +56,13 @@ func (r *archiver) trim() {
 	}
 }
 
+func (r *archiver) overArchive(files []logFile, seen uint64) eviction {
+	if r.budget <= 0 {
+		return eviction{at: -1, seen: seen}
+	}
+	return eviction{at: oldestOver(files, r.dir, r.budget), seen: seen}
+}
+
 // oldestOver picks the oldest file in dir while the files there hold more
 // than bound bytes, or -1.
 func oldestOver(files []logFile, dir string, bound int64) int {
@@ -72,7 +77,7 @@ func oldestOver(files []logFile, dir string, bound int64) int {
 			first = i
 		}
 	}
-	if first < 0 || bound <= 0 || held <= bound {
+	if first < 0 || held <= bound {
 		return -1
 	}
 	return first
