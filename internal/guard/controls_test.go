@@ -109,12 +109,16 @@ func TestIdentityHeadersDropped(t *testing.T) {
 	g, _ := testGuard(t)
 	defer g.log.close()
 	var seen string
-	handler := g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen = r.Header.Get("X-Gateway-Subject") }))
+	handler := g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Header.Get("X-Gateway-Subject")
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	r := httptest.NewRequest(http.MethodGet, "/internal/orders", nil)
 	r.Header.Set("X-Gateway-Subject", "cust-001")
-	handler.ServeHTTP(httptest.NewRecorder(), r)
-	if seen != "" {
-		t.Fatalf("an internal path kept a client's identity header: %q", seen)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusNoContent || seen != "" {
+		t.Fatalf("wrapped handler did not receive a stripped request: status %d, header %q", w.Code, seen)
 	}
 }
 
