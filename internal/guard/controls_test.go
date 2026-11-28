@@ -150,11 +150,13 @@ func TestHandlerCanFlush(t *testing.T) {
 	defer g.log.close()
 	var flushErr error
 	handler := g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
 		flushErr = http.NewResponseController(w).Flush()
 	}))
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/ping", nil))
-	if flushErr != nil {
-		t.Fatalf("flush behind the guard: %v", flushErr)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ping", nil))
+	if w.Code != http.StatusNoContent || !w.Flushed || flushErr != nil {
+		t.Fatalf("flush behind the guard: status %d, flushed %t, error %v", w.Code, w.Flushed, flushErr)
 	}
 }
 
