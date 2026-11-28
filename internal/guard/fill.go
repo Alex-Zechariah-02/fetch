@@ -90,13 +90,20 @@ func logicalEnd(file *os.File) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	end := info.Size()
+	return logicalEndAt(file, info.Size())
+}
+
+func logicalEndAt(r io.ReaderAt, end int64) (int64, error) {
 	window := make([]byte, min(end, fillStep))
 	for end > 0 {
 		base := max(end-int64(len(window)), 0)
 		chunk := window[:end-base]
-		if _, err := file.ReadAt(chunk, base); err != nil && !errors.Is(err, io.EOF) {
+		n, err := r.ReadAt(chunk, base)
+		if err != nil && !errors.Is(err, io.EOF) {
 			return 0, err
+		}
+		if n < len(chunk) {
+			return 0, io.ErrUnexpectedEOF
 		}
 		if kept := len(bytes.TrimRight(chunk, "\x00")); kept > 0 {
 			return base + int64(kept), nil
