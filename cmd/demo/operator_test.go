@@ -209,3 +209,10 @@ func TestKeyUseWarning(t *testing.T) {
 		}
 	}
 }
+
+func TestRunAttackRejectsMalformedOrigin(t *testing.T) {
+	err := runAttack([]string{"-dir", operatorTestState(t), "-scenario", "flood-search", "-count", "1"}, "http://bad host")
+	if err == nil {
+		t.Fatal("runAttack accepted a malformed origin")
+	}
+}

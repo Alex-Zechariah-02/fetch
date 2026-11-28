@@ -140,7 +140,10 @@ func runAttack(args []string, defaultOrigin string) error {
 		case "flood-orders":
 			method, path, body = "POST", "/orders", marshal(map[string]any{"merchant": "MER-001", "items": []map[string]any{{"item": "ITM-001", "quantity": 1}}, "address": map[string]string{"line1": "12 Jalan Telawi 3", "postcode": "59100", "city": "Kuala Lumpur", "state": "Wilayah Persekutuan Kuala Lumpur"}, "payment": "cash"})
 		}
-		request, _ := http.NewRequestWithContext(ctx, method, origin+path, bytes.NewReader(body))
+		request, err := http.NewRequestWithContext(ctx, method, origin+path, bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
 		request.GetBody = nil // A write without an answer is never retried by the transport.
 		if body != nil {
 			request.Header.Set("Content-Type", "application/json")
