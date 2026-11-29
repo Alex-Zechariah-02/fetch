@@ -101,8 +101,7 @@ func (g *Guard) Blocked(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusServiceUnavailable, "gateway_unavailable")
 		return
 	}
-	// The file now holds the new list, so it is in force even if the rename
-	// is not yet durable; a failed sync answers 503 and the PUT is repeated.
+	// The file holds the new list now; a failed sync answers 503 and the PUT is repeated.
 	g.blocked.Store(&list)
 	if err := syncDir(filepath.Dir(g.blockedPath)); err != nil {
 		answer(w, http.StatusServiceUnavailable, "gateway_unavailable")

@@ -32,8 +32,7 @@ func TestCompensationReachesEveryPendingRelease(t *testing.T) {
 	d := s.data.(*orders)
 	t.Cleanup(d.close)
 	d.locked(func() {
-		// "waiting" sorts after every refused key, so a worker that always
-		// starts at the first sorted key never reaches it.
+		// "waiting" sorts after every refused key, past the first sorted turn.
 		for i := range retryBatch {
 			d.pendingRelease[fmt.Sprintf("refused-%02d", i)] = true
 		}

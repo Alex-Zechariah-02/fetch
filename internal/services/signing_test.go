@@ -60,8 +60,7 @@ func TestSigningCacheFollowsReplacedKey(t *testing.T) {
 		var cache signerCache
 		var wg sync.WaitGroup
 		wg.Go(func() { _, _ = cache.current(settings) })
-		// One replacement at a random point of the load: the parse of a key
-		// takes milliseconds, so some land between its read and its stamp.
+		// A key parse takes milliseconds, so some replacements land between read and stamp.
 		time.Sleep(time.Duration(mrand.Int64N(int64(3 * time.Millisecond))))
 		if install(1 - current) {
 			current = 1 - current
