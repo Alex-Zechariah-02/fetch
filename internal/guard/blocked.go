@@ -97,11 +97,17 @@ func (g *Guard) Blocked(w http.ResponseWriter, r *http.Request) {
 	// One replacement at a time, so the file and the list in force agree.
 	g.replacing.Lock()
 	defer g.replacing.Unlock()
-	if err := writeDurably(g.blockedPath, data); err != nil {
+	if err := replaceFile(g.blockedPath, data); err != nil {
 		answer(w, http.StatusServiceUnavailable, "gateway_unavailable")
 		return
 	}
+	// The file now holds the new list, so it is in force even if the rename
+	// is not yet durable; a failed sync answers 503 and the PUT is repeated.
 	g.blocked.Store(&list)
+	if err := syncDir(filepath.Dir(g.blockedPath)); err != nil {
+		answer(w, http.StatusServiceUnavailable, "gateway_unavailable")
+		return
+	}
 	if g.log.commit(r.Context(), &record{Kind: "blocked.replaced", API: g.api, Accounts: len(list)}) != nil {
 		answer(w, http.StatusServiceUnavailable, "gateway_unavailable")
 		return
@@ -109,10 +115,10 @@ func (g *Guard) Blocked(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// writeDurably replaces path with data: a private temporary file in the same
-// folder, synced, renamed over path, and the folder synced, so a crash leaves
-// the old file or the new one, never a part of either.
-func writeDurably(path string, data []byte) error {
+// replaceFile replaces path with data: a private temporary file in the same
+// folder, synced and renamed over path, so a crash leaves the old file or the
+// new one, never a part of either. The caller syncs the folder.
+func replaceFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	file, err := os.CreateTemp(dir, ".blocked-*.json")
 	if err != nil {
@@ -126,7 +132,7 @@ func writeDurably(path string, data []byte) error {
 	if err := os.Rename(temporary, path); err != nil {
 		return errors.Join(err, os.Remove(temporary))
 	}
-	return syncDir(dir)
+	return nil
 }
 
 // syncDir makes a rename in dir durable. Windows cannot open a folder for a
