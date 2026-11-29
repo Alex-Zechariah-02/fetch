@@ -32,7 +32,8 @@ func (f logFile) plain() string { return strings.TrimSuffix(f.name, packedSuffix
 
 // rotatedFiles lists the rotated files of active in its folder and in
 // archive ("" for none), oldest first, one per plain name (the original
-// while both copies exist). An unreadable archive adds nothing.
+// while both copies exist). An unreadable archive adds nothing: the probe
+// has then marked it unusable, so no file is moved there.
 func rotatedFiles(active, archive string) ([]logFile, error) {
 	files, err := listRotated(filepath.Dir(active), filepath.Base(active))
 	if err != nil {

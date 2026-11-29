@@ -196,10 +196,14 @@ func copyFile(src, dst string) error {
 	return errors.Join(err, out.Close())
 }
 
-// probe checks the archive folder takes a synced write, creating it first.
+// probe checks the archive folder takes a synced write and can be listed,
+// creating it first: files that cannot be listed escape the archive budget.
 func (r *archiver) probe() bool {
 	// 0700 keeps the archive folder this user's own.
 	if err := os.MkdirAll(r.dir, 0o700); err != nil {
+		return false
+	}
+	if _, err := os.ReadDir(r.dir); err != nil {
 		return false
 	}
 	path := filepath.Join(r.dir, "."+filepath.Base(r.log.path)+".probe")
