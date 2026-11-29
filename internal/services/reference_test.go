@@ -24,6 +24,8 @@ func TestTicketOrderReference(t *testing.T) {
 	}{
 		{"ORD-10000", "TKT-", 201},
 		{"ORD-1001", "TKT-", 201},
+		// The longest form (19 digits) passes the form check; Orders has no such order.
+		{"ORD-1234567890123456789", "invalid_order", 422},
 		{"ORD-1", "invalid_request", 400},
 		{"ORD-12345678901234567890", "invalid_request", 400},
 		{"ORX-1001", "invalid_request", 400},
