@@ -98,7 +98,7 @@ func checkDemo(dir string) error {
 // checkFiles refuses dir when one of its demonstration files is a link or a directory.
 func checkFiles(dir string) error {
 	// These files belong to the demonstration directory; a link or directory may not stand in for one.
-	for _, name := range append([]string{identityFile, lockFile, configFile, privateKeyFile, publicKeyFile, assertionKeyFile, assertionSetFile, signingFile, secretFile, databaseFile, "gateway.log", "orders.log", "inventory.log", "reports.log", "support.log", "accounts.log"}, keyFiles()...) {
+	for _, name := range append([]string{identityFile, lockFile, configFile, privateKeyFile, publicKeyFile, assertionKeyFile, assertionSetFile, signingFile, secretFile, databaseFile, confirmedFile, "gateway.log", "orders.log", "inventory.log", "reports.log", "support.log", "accounts.log"}, keyFiles()...) {
 		info, err := os.Lstat(filepath.Join(dir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue

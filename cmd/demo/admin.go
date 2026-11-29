@@ -1,6 +1,5 @@
 // The demo tool's Admin API client: the Dashboard's protocol (Origin, session
-// cookie, CSRF token) for enrolment, sign-in, staging and the baseline's
-// confirmed activation.
+// cookie, CSRF token) for enrolment, sign-in and staging.
 
 package main
 
@@ -14,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -164,61 +162,6 @@ func (a *adminClient) stage(document []byte, ifMatch string) (stagedCandidate, e
 	}
 	err = json.Unmarshal(reply, &staged)
 	return staged.Candidate, err
-}
-
-// establishBaseline makes the demonstration's deny-all document the first
-// policy, then activates the baseline document and confirms it, as the
-// Dashboard's Changes page would. Both documents are the ones setup wrote
-// into the demonstration directory.
-func (a *adminClient) establishBaseline(state string) error {
-	denyAllDocument, err := compactFile(filepath.Join(state, denyAllFile))
-	if err != nil {
-		return err
-	}
-	baselineDocument, err := compactFile(filepath.Join(state, baselineFile))
-	if err != nil {
-		return err
-	}
-
-	first, err := a.stage(denyAllDocument, genesisRevision)
-	if err != nil {
-		return err
-	}
-	genesis := map[string]any{"candidate": first.ID, "checksum": first.Checksum}
-	if _, _, err := a.send(http.MethodPost, "/admin/genesis", marshal(genesis), nil, http.StatusOK); err != nil {
-		return err
-	}
-
-	confirmed, _, err := a.send(http.MethodGet, "/admin/policy", nil, nil, http.StatusOK)
-	if err != nil {
-		return err
-	}
-	revision := confirmed.Header.Get("ETag")
-	baseline, err := a.stage(baselineDocument, revision)
-	if err != nil {
-		return err
-	}
-	// 300 s is generous: the confirm follows within two calls, each capped at 30 s.
-	activation := map[string]any{"candidate": baseline.ID, "checksum": baseline.Checksum, "confirm_within_seconds": 300}
-	if _, _, err := a.send(http.MethodPost, "/admin/provisional", marshal(activation), mutationHeaders(revision), http.StatusOK); err != nil {
-		return err
-	}
-
-	provisional, reply, err := a.send(http.MethodGet, "/admin/provisional", nil, nil, http.StatusOK)
-	if err != nil {
-		return err
-	}
-	var waiting struct {
-		Activation struct {
-			Revision int64 `json:"revision"`
-		} `json:"activation"`
-	}
-	if err := json.Unmarshal(reply, &waiting); err != nil {
-		return err
-	}
-	confirm := marshal(map[string]int64{"revision": waiting.Activation.Revision})
-	_, _, err = a.send(http.MethodPost, "/admin/provisional/confirm", confirm, mutationHeaders(provisional.Header.Get("ETag")), http.StatusOK)
-	return err
 }
 
 // maxPolicyFile bounds the read of a policy file. The gateway decides the

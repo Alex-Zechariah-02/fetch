@@ -160,7 +160,8 @@ func enrolmentSecret(install string) (string, error) {
 }
 
 // prepareGateway gives a deployment without a policy its administrator and
-// baseline policy, the steps an administrator would take in the Dashboard.
+// baseline policy, the steps an administrator would take in the Dashboard,
+// and finishes a baseline an earlier launch left unconfirmed.
 func prepareGateway(state string, firstRun bool, secret, password string) error {
 	admin := newAdminClient()
 	mode, err := admin.health()
@@ -169,7 +170,7 @@ func prepareGateway(state string, firstRun bool, secret, password string) error 
 	}
 	switch mode {
 	case "normal":
-		return nil
+		return resumeGateway(admin, state, func() (string, error) { return readSecretLine(passwordPrompt) })
 	case "recovery_required":
 		fmt.Println("The gateway needs recovery: sign in to the Dashboard and establish a recovery base on the Changes page.")
 		return nil
@@ -177,26 +178,10 @@ func prepareGateway(state string, firstRun bool, secret, password string) error 
 	default:
 		return fmt.Errorf("the gateway reports state %q", mode)
 	}
-
-	if firstRun {
-		if err := admin.enrol(secret, password); err != nil {
-			return err
-		}
-	} else {
-		fmt.Println("This demonstration has no policy yet.")
-		if password, err = readSecretLine("Password of the Dashboard administrator " + upAdmin + " (not shown): "); err != nil {
-			return err
-		}
+	if err := bootstrapGateway(admin, state, firstRun, secret, password); err != nil {
+		return err
 	}
-	if err := admin.signIn(password); err != nil {
-		if firstRun {
-			return err
-		}
-		return fmt.Errorf("%w\nIf the earlier setup never finished, start over with: go run ./cmd/demo up -fresh", err)
-	}
-	defer admin.signOut(os.Stderr)
-	fmt.Println("Establishing the baseline policy...")
-	return admin.establishBaseline(state)
+	return markConfirmed(state)
 }
 
 // checkReused compares a deployment a later run reuses with what this run

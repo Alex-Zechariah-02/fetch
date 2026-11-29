@@ -59,7 +59,8 @@ func prepare(args []string) error {
 	if err != nil {
 		return err
 	}
-	mode, err := awaitAdmin(newAdminClient())
+	admin := newAdminClient()
+	mode, err := awaitAdmin(admin)
 	if err != nil {
 		return err
 	}
@@ -75,7 +76,7 @@ func prepare(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := prepareGateway(folder, true, secret, password); err != nil {
+	if err := bootstrapGateway(admin, folder, true, secret, password); err != nil {
 		return err
 	}
 	printSignIns()
