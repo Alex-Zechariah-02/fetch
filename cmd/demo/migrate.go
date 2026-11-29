@@ -139,14 +139,17 @@ func checkNoneRefused(name string) error {
 		return err
 	}
 	var report struct {
-		Refused []json.RawMessage `json:"refused"`
+		Refused *[]json.RawMessage `json:"refused"`
 	}
 	if err := json.Unmarshal(data, &report); err != nil {
 		return fmt.Errorf("reading the import report: %w", err)
 	}
-	if len(report.Refused) > 0 {
-		refused, _ := json.Marshal(report.Refused)
-		return fmt.Errorf("%d operations refused: %s", len(report.Refused), refused)
+	if report.Refused == nil {
+		return errors.New("the import report has no refused list")
+	}
+	if len(*report.Refused) > 0 {
+		refused, _ := json.Marshal(*report.Refused)
+		return fmt.Errorf("%d operations refused: %s", len(*report.Refused), refused)
 	}
 	return nil
 }

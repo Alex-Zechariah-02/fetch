@@ -97,3 +97,25 @@ func mustJSON(t *testing.T, value any) string {
 	}
 	return string(data)
 }
+
+// The import report always lists its refusals; a report without the list is
+// unreadable, not a report of none refused.
+func TestCheckNoneRefusedRequiresTheList(t *testing.T) {
+	for _, c := range []struct {
+		name, report string
+		ok           bool
+	}{
+		{"missing list", `{}`, false},
+		{"null list", `{"refused":null}`, false},
+		{"empty list", `{"refused":[]}`, true},
+		{"one refused", `{"refused":[{"operation":"x"}]}`, false},
+	} {
+		name := filepath.Join(t.TempDir(), "report.json")
+		if err := os.WriteFile(name, []byte(c.report), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkNoneRefused(name); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
