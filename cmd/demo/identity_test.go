@@ -131,12 +131,22 @@ func TestIdentityRefusesBytesPastItsLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	padded := append(append(data, bytes.Repeat([]byte(" "), maxIdentityBytes)...), "trailing"...)
-	if err := os.WriteFile(path, padded, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readIdentity(dir); err == nil {
-		t.Fatal("an identity with text past the read limit was accepted")
+	for _, tc := range []struct {
+		name     string
+		content  []byte
+		accepted bool
+	}{
+		{"exactly at the limit", append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxIdentityBytes-len(data))...), true},
+		{"one byte past the limit", append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxIdentityBytes-len(data)+1)...), false},
+		{"text within the limit", append(bytes.Clone(data), "trailing"...), false},
+		{"text past the limit", append(append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxIdentityBytes)...), "trailing"...), false},
+	} {
+		if err := os.WriteFile(path, tc.content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readIdentity(dir); (err == nil) != tc.accepted {
+			t.Errorf("%s: %v, want accepted %v", tc.name, err, tc.accepted)
+		}
 	}
 }
 
