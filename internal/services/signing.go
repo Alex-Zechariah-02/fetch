@@ -71,11 +71,7 @@ func (c *signerCache) current(file string) (*signingKey, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	settings, key, err := loadSigningKey(file)
-	if err != nil {
-		return nil, err
-	}
-	keyStamp, err := stampOf(settings.PrivateKeyFile)
+	settings, keyStamp, key, err := loadSigningKey(file)
 	if err != nil {
 		return nil, err
 	}
@@ -88,48 +84,55 @@ func (c *signerCache) current(file string) (*signingKey, error) {
 	return loaded, nil
 }
 
-func loadSigningKey(file string) (signingSettings, *rsa.PrivateKey, error) {
+// loadSigningKey reads the settings and the key they name. The key file is
+// stamped before it is read: a replacement in between makes the stamp stale,
+// so the next token loads again, never keeping an old key under a new stamp.
+func loadSigningKey(file string) (signingSettings, stamp, *rsa.PrivateKey, error) {
 	settings := signingSettings{}
 	data, err := readBoundedFile(file, trusted.Trusted)
 	if err != nil {
-		return settings, nil, err
+		return settings, stamp{}, nil, err
 	}
 	if !utf8.Valid(data) || guard.LoneSurrogate(data) || !strictObject(data) {
-		return settings, nil, errors.New("invalid signing settings")
+		return settings, stamp{}, nil, errors.New("invalid signing settings")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&settings) != nil || !validKid(settings.Kid) || !filepath.IsAbs(settings.PrivateKeyFile) {
-		return settings, nil, errors.New("signing settings require a key ID and absolute private key file")
+		return settings, stamp{}, nil, errors.New("signing settings require a key ID and absolute private key file")
+	}
+	keyStamp, err := stampOf(settings.PrivateKeyFile)
+	if err != nil {
+		return settings, stamp{}, nil, err
 	}
 	data, err = readBoundedFile(settings.PrivateKeyFile, trusted.Private)
 	if err != nil {
-		return settings, nil, err
+		return settings, stamp{}, nil, err
 	}
 	block, rest := pem.Decode(data)
 	if block == nil || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("-----BEGIN ")) {
-		return settings, nil, errors.New("invalid private key PEM")
+		return settings, stamp{}, nil, errors.New("invalid private key PEM")
 	}
 	var key *rsa.PrivateKey
 	switch block.Type {
 	case "PRIVATE KEY":
 		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 		if err != nil {
-			return settings, nil, err
+			return settings, stamp{}, nil, err
 		}
 		key, _ = parsed.(*rsa.PrivateKey)
 	case "RSA PRIVATE KEY":
 		key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
 		if err != nil {
-			return settings, nil, err
+			return settings, stamp{}, nil, err
 		}
 	default:
-		return settings, nil, errors.New("an RSA private key is required")
+		return settings, stamp{}, nil, errors.New("an RSA private key is required")
 	}
 	if key == nil || key.N.BitLen() < minRSA || key.N.BitLen() > maxRSA || key.Validate() != nil {
-		return settings, nil, errors.New("an RSA private key of 2048 to 8192 bits is required")
+		return settings, stamp{}, nil, errors.New("an RSA private key of 2048 to 8192 bits is required")
 	}
-	return settings, key, nil
+	return settings, keyStamp, key, nil
 }
 func validKid(kid string) bool {
 	// The key ID must be 1 to 64 letters, digits, _ - . so it is safe in a JWT header.
