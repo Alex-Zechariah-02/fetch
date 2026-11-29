@@ -4,10 +4,12 @@ package guard
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -100,4 +102,33 @@ func TestLogicalEndRejectsShortRead(t *testing.T) {
 			t.Fatalf("logicalEndAt(io err) = %v, want %v", err, wantErr)
 		}
 	})
+}
+
+// A record a crash left unterminated (a power loss can keep part of an
+// unsynced write) stays on its own line: the next record starts after a
+// newline, so it is never joined to the fragment.
+func TestLogTornTail(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "orders.log")
+	first := appendRecord(nil, &record{Seq: 1, Kind: "request.admitted", Path: "/orders"})
+	torn := `{"seq":2,"kind":"request.adm`
+	if err := os.WriteFile(path, append(append(first, torn...), make([]byte, 4096)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := openLog(path, Storage{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.commit(t.Context(), &record{Kind: "request.admitted", Path: "/orders"}); err != nil {
+		t.Fatal(err)
+	}
+	l.close()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	var next map[string]any
+	if len(lines) != 3 || lines[1] != torn || json.Unmarshal([]byte(lines[2]), &next) != nil || next["kind"] != "request.admitted" {
+		t.Fatalf("log after a torn tail: %q", data)
+	}
 }

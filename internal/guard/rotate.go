@@ -61,7 +61,19 @@ func (l *securityLog) open() error {
 	if err != nil {
 		return errors.Join(err, file.Close())
 	}
+	torn, err := unterminated(file, end)
+	if err != nil {
+		return errors.Join(err, file.Close())
+	}
 	l.file, l.size, l.filled = file, end, info.Size()
+	// A crash can keep part of an unsynced record; ending its line keeps the
+	// fragment as evidence and the next record on a line of its own.
+	if torn {
+		fmt.Fprintf(os.Stderr, "security log %s ends inside a record; its line is ended at offset %d\n", l.path, end)
+		if err := l.persist([]byte("\n")); err != nil {
+			return err
+		}
+	}
 	l.written.Store(l.size)
 	return nil
 }

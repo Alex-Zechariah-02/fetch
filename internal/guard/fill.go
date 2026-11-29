@@ -93,6 +93,19 @@ func logicalEnd(file *os.File) (int64, error) {
 	return logicalEndAt(file, info.Size())
 }
 
+// unterminated reports whether the content of r, which ends at end, stops
+// inside a record: its last byte is not a newline.
+func unterminated(r io.ReaderAt, end int64) (bool, error) {
+	if end == 0 {
+		return false, nil
+	}
+	last := make([]byte, 1)
+	if _, err := r.ReadAt(last, end-1); err != nil {
+		return false, err
+	}
+	return last[0] != '\n', nil
+}
+
 func logicalEndAt(r io.ReaderAt, end int64) (int64, error) {
 	window := make([]byte, min(end, fillStep))
 	for end > 0 {
