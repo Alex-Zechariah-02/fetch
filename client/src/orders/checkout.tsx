@@ -1,7 +1,10 @@
-import { useState, type FormEvent } from 'react'
+// Checkout: the address, note and payment form for the basket, and the
+// one attempt that places it, sent again only on request after an unknown outcome.
+
+import { useEffect, useState, type FormEvent } from 'react'
 import { Money, PencilSimple, ShoppingBagOpen, Wallet } from '@phosphor-icons/react'
 import { addressErrors, blankAddress, setAddress, useAddress } from '../lib/address'
-import { newIdempotencyKey, outcomeOfWrite, type Answer } from '../lib/api'
+import { newIdempotencyKey, type Answer } from '../lib/api'
 import { basketSubtotal, emptyBasket, useBasket, type Basket } from '../lib/basket'
 import { rm } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
@@ -15,6 +18,7 @@ import { SelectField, TextArea, TextField } from '../ui/field'
 import { Empty, ProblemNotice } from '../ui/notice'
 import { Photo } from '../ui/photo'
 import { useQuote } from '../shop/parts'
+import { lost, orderWrite, sameOrder, settle, start, usePending, type Attempt, type Pending } from './pending'
 
 // defaultAddress fills the form in one step with a complete address the
 // order schema accepts.
@@ -22,35 +26,29 @@ const defaultAddress: Address = { line1: '1 Jalan Ampang', line2: 'Level 10', po
 // The Orders service's own note limit; the address fields below use its limits too.
 const noteLimit = 200
 
-// One attempt at placing an order: its body and idempotency key are frozen
-// once sent, so "Send the same order again" after an unknown outcome is safe
-// (the Orders service applies one key once).
-interface Attempt {
-  key: string
-  body: { merchant: string; items: { item: string; quantity: number }[]; address: Address; note: string; payment: Payment }
-}
-
 export function CheckoutPage() {
   const basket = useBasket()
+  const pending = usePending()
+  const stale = pending !== null && !sameOrder(pending.attempt, basket)
+  useEffect(() => {
+    if (stale) settle(pending.attempt)
+  }, [stale, pending])
   if (!basket) {
     return (
       <Empty className="mt-10" icon={<ShoppingBagOpen size={26} weight="bold" />} title="Nothing to check out yet" body="Your basket is empty. Add something from one shop first." action={<ButtonLink to="/">Browse shops</ButtonLink>} />
     )
   }
-  return <Checkout basket={basket} />
+  return <Checkout basket={basket} pending={stale ? null : pending} />
 }
 
-function Checkout({ basket }: { basket: Basket }) {
+function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null }) {
   const saved = useAddress()
   const [address, setDraft] = useState<Address>(saved ?? blankAddress)
   const [note, setNote] = useState('')
   const [payment, setPayment] = useState<Payment>('cash')
   const [tried, setTried] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [attempt, setAttempt] = useState<Attempt | null>(null)
-  const [problem, setProblem] = useState<Problem | null>(null)
-  const [unknown, setUnknown] = useState(false)
-  const [badLine, setBadLine] = useState<string | null>(null)
+  // refusal is the last definite refusal; an attempt still without one is pending.
+  const [refusal, setRefusal] = useState<{ problem: Problem; line: string | null } | null>(null)
 
   const { quote, answer: quoteAnswer } = useQuote(basket.merchant.id)
   const wallet = useQuery<{ balance_sen: number }>('/orders/wallet')
@@ -61,29 +59,35 @@ function Checkout({ basket }: { basket: Basket }) {
   const walletShort = balance !== null && fee !== null && balance < total
 
   const errors = tried ? addressErrors(address) : {}
-  const locked = busy || unknown
+  const busy = pending?.state === 'sending'
+  const unknown = pending?.problem ? pending : null
+  const locked = pending !== null
+  const problem = pending?.problem ?? refusal?.problem ?? null
+  const badLine = refusal?.line ?? null
   const change = (field: keyof Address, value: string) => setDraft((d) => ({ ...d, [field]: value }))
 
   const send = async (current: Attempt) => {
-    setBusy(true)
-    setProblem(null)
-    setBadLine(null)
+    start(current)
+    setRefusal(null)
     const answer: Answer<{ order: Order }> = await call({ method: 'POST', path: '/orders', body: current.body, idempotencyKey: current.key })
-    setBusy(false)
+    // A change of person cancels the call and has already ended the attempt.
     if (answer.kind === 'cancelled') return
-    const outcome = outcomeOfWrite(answer)
-    if (answer.kind === 'ok' && outcome === 'done') {
+    if (answer.kind === 'ok') {
+      settle(current)
       setAddress(current.body.address)
       emptyBasket()
       navigate(`/my-orders/${encodeURIComponent(answer.data.order.id)}?placed=1`, { replace: true })
       return
     }
-    setUnknown(outcome === 'unknown')
-    setProblem(describe(answer, { object: 'your order', done: 'placed', check: 'Check My orders' }))
-    if (answer.kind === 'refused' && answer.field) {
-      const index = /^items\[(\d+)\]/.exec(answer.field)?.[1]
-      if (index !== undefined) setBadLine(current.body.items[Number(index)]?.item ?? null)
+    const described = describe(answer, orderWrite)
+    if (described?.unknown) {
+      lost(current, described)
+      return
     }
+    settle(current)
+    if (!described) return
+    const index = answer.kind === 'refused' && answer.field ? /^items\[(\d+)\]/.exec(answer.field)?.[1] : undefined
+    setRefusal({ problem: described, line: index === undefined ? null : current.body.items[Number(index)]?.item ?? null })
   }
 
   const submit = (event: FormEvent) => {
@@ -100,14 +104,11 @@ function Checkout({ basket }: { basket: Basket }) {
         payment,
       },
     }
-    setAttempt(next)
     void send(next)
   }
 
   const startOver = () => {
-    setUnknown(false)
-    setProblem(null)
-    setAttempt(null)
+    if (pending) settle(pending.attempt)
   }
 
   return (
@@ -197,10 +198,10 @@ function Checkout({ basket }: { basket: Basket }) {
             problem={problem}
             report
             action={
-              unknown && attempt ? (
+              unknown ? (
                 <>
                   <ButtonLink to="/my-orders" size="sm" variant="secondary">Check My orders</ButtonLink>
-                  <Button size="sm" onClick={() => void send(attempt)} busy={busy} busyLabel="Sending…">Send the same order again</Button>
+                  <Button size="sm" onClick={() => void send(unknown.attempt)} busy={busy} busyLabel="Sending…">Send the same order again</Button>
                 </>
               ) : undefined
             }

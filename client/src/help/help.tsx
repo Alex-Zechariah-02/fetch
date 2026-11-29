@@ -1,3 +1,6 @@
+// Help: a customer's support requests, one request's conversation, and the
+// form that opens a new one.
+
 import { useState, type FormEvent } from 'react'
 import { CaretRight, ChatsCircle, Lifebuoy } from '@phosphor-icons/react'
 import { outcomeOfWrite } from '../lib/api'
@@ -47,6 +50,7 @@ export function HelpPage() {
             ))}
           </ul>
         )}
+        {tickets.data?.next && <p className="mt-3 text-sm text-ink-3">Showing your most recent requests. Older ones are not listed here.</p>}
       </section>
       <NewTicket onCreated={(id) => navigate(`/help/${id}`)} />
     </div>

@@ -1,12 +1,12 @@
-import { useSyncExternalStore } from 'react'
-import { send, type Answer, type Request } from './api'
-import type { Role, SignedIn, User } from './types'
-
 // The signed-in person for this browser tab. The token lives only in
 // this tab's sessionStorage: it survives a reload, disappears when the tab
 // closes, and each tab can be a different person. Fetch Accounts issues it;
 // the gateway alone decides what it allows. The roles shown here only choose
 // which screens to offer; they never grant anything.
+
+import { useSyncExternalStore } from 'react'
+import { send, type Answer, type Request } from './api'
+import type { Role, SignedIn, User } from './types'
 
 interface Session {
   token: string
@@ -23,7 +23,8 @@ interface State {
 }
 
 const storageKey = 'fetch.session'
-// Refresh 90 s before expiry, retrying every 15 s, so several attempts fit before the token ends.
+// Refresh 90 s before expiry, retrying every 15 s, so several attempts fit before the token ends;
+// a refreshed token already inside that window waits the retry pause, so refreshes never loop.
 const refreshAhead = 90_000
 const retryAfter = 15_000
 
@@ -47,6 +48,8 @@ const listeners = new Set<() => void>()
 const identityListeners = new Set<(hadSession: boolean) => void>()
 let controller = new AbortController()
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
+// signing is the sign-in in progress: a later one makes its answer stale.
+let signing: AbortController | null = null
 
 // checked returns value as a session when every member has the expected
 // form: a token, a finite expiry and a user whose roles and home the app
@@ -117,10 +120,10 @@ function begin(session: Session | null, notice: string | null) {
   schedule()
 }
 
-function schedule() {
+function schedule(pause = 0) {
   clearTimeout(refreshTimer)
   if (!state.session) return
-  const wait = Math.max(0, state.session.expiresAt - Date.now() - refreshAhead)
+  const wait = Math.max(pause, state.session.expiresAt - Date.now() - refreshAhead)
   refreshTimer = setTimeout(() => void refresh(), wait)
 }
 
@@ -137,7 +140,7 @@ async function refresh() {
     }
     store(next)
     update({ session: next })
-    schedule()
+    schedule(retryAfter)
     return
   }
   if (answer.kind === 'refused' && answer.status === 401) {
@@ -153,8 +156,14 @@ async function refresh() {
 
 if (state.session) schedule()
 
+// signIn answers cancelled when a later sign-in in this tab started meanwhile.
 export async function signIn(email: string, password: string): Promise<Answer<SignedIn>> {
-  const answer = await send<SignedIn>({ method: 'POST', path: '/accounts/login', body: { email, password } })
+  signing?.abort()
+  const attempt = new AbortController()
+  signing = attempt
+  const answer = await send<SignedIn>({ method: 'POST', path: '/accounts/login', body: { email, password }, signal: attempt.signal })
+  if (signing !== attempt) return { kind: 'cancelled' }
+  signing = null
   if (answer.kind !== 'ok') return answer
   const session = fromAnswer(answer.data)
   if (!session) {

@@ -1,11 +1,12 @@
-import { expect, test } from '@playwright/test'
-import { siteURL } from './env'
-import { accessible, addToBasket, placeOrder, record, shot, storage } from './pages'
-import { api, demo, leave, person, quiet, since, useRoles } from './roles'
-
 // What the app shows when the gateway refuses or a service fails: blocked
 // accounts, the security lab, a policy trial, the per-tab session,
 // accessibility, Inventory or Support down and an unrecordable gateway.
+
+import { expect, test } from '@playwright/test'
+import { siteURL } from './env'
+import { accessible, addToBasket, follow, placeOrder, record, shot, storage } from './pages'
+import { api, demo, leave, person, quiet, since, useRoles } from './roles'
+
 test.describe.serial('Failures and safeguards on the real services', () => {
   useRoles()
 
@@ -244,12 +245,7 @@ test.describe.serial('Failures and safeguards on the real services', () => {
     await demo.stop()
     await demo.start({ fault: 'audit-partial' })
     const before = await demo.counts()
-    for (const route of ['/', '/help']) {
-      await customer1.evaluate((to) => {
-        history.pushState(null, '', to)
-        dispatchEvent(new PopStateEvent('popstate'))
-      }, route)
-    }
+    for (const route of ['/', '/help']) await follow(customer1, route)
     await customer1.waitForLoadState('networkidle')
     await expect(customer1.getByRole('alert').filter({ hasText: 'Fetch can’t take requests right now.' })).toContainText('Answered by the Fetch gateway · 503')
     await ask()

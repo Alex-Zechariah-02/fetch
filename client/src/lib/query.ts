@@ -1,3 +1,6 @@
+// useQuery: reads one path through the gateway as the current person, with
+// optional polling and a whole read of a paged list.
+
 import { useCallback, useEffect, useState } from 'react'
 import type { Answer } from './api'
 import { call, useSession } from './session'
@@ -27,8 +30,9 @@ function isPaged(data: unknown): data is { items: unknown[]; next?: unknown } {
 }
 
 // readAll reads a paged list whole: each answer's next cursor is followed
-// with after=, and the pages' items joined, up to pageLimit pages. A page that
-// fails ends the read with its answer.
+// with after=, and the pages' items joined, up to pageLimit pages. The answer
+// keeps the cursor when pages remain, so the list can say it is not whole. A
+// page that fails ends the read with its answer.
 async function readAll<T>(path: string, signal: AbortSignal): Promise<Answer<T>> {
   const first = await call<T>({ method: 'GET', path, signal })
   if (first.kind !== 'ok') return first
@@ -46,7 +50,7 @@ async function readAll<T>(path: string, signal: AbortSignal): Promise<Answer<T>>
     items.push(...page.data.items)
     next = typeof page.data.next === 'string' ? page.data.next : undefined
   }
-  return { ...first, data: { ...first.data, items, next: undefined } as T }
+  return { ...first, data: { ...first.data, items, next } as T }
 }
 
 // useQuery reads one path through the gateway as the current person. A

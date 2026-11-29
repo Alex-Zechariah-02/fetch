@@ -1,3 +1,6 @@
+// The support workspace: the ticket queue by status and the selected
+// ticket's conversation, order and replies.
+
 import { CaretRight, ChatsCircle, Receipt } from '@phosphor-icons/react'
 import { when, reference } from '../lib/format'
 import { describe } from '../lib/messages'
@@ -62,6 +65,7 @@ export function SupportPage() {
               ))}
             </ul>
           )}
+          {queue.data?.next && <p className="mt-3 text-sm text-ink-3">Showing the most recent tickets. Older ones are not listed here.</p>}
         </section>
         <section aria-label="Ticket" className="min-w-0">
           {selected ? <TicketDetail key={selected} id={selected} onChanged={queue.reload} /> : (

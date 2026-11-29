@@ -78,7 +78,7 @@ function OrdersBoard() {
           {ready.map((o) => <OrderCard key={o.id} order={o} view="shop" />)}
         </Column>
       </div>
-      <p className="mt-4 text-xs text-ink-3">Updates every few seconds.</p>
+      <p className="mt-4 text-xs text-ink-3">Updates every few seconds.{orders.data.next ? ' Showing the most recent orders. Older ones are not listed here.' : ''}</p>
     </>
   )
 }

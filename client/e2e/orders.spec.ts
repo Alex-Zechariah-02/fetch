@@ -1,11 +1,12 @@
-import { expect, test } from '@playwright/test'
-import { siteURL } from './env'
-import { addToBasket, orderCard, placeOrder, record, shot } from './pages'
-import { demo, person, quiet, ref, since, useRoles } from './roles'
-
 // Customers, merchants and riders on the real services: browsing, checkout,
 // every order status, price and stock changes, cancels, a lost checkout
 // answer and an item that runs out.
+
+import { expect, test } from '@playwright/test'
+import { siteURL } from './env'
+import { addToBasket, follow, orderCard, placeOrder, record, shot } from './pages'
+import { demo, person, quiet, ref, since, useRoles } from './roles'
+
 test.describe.serial('Orders on the real services', () => {
   useRoles()
 
@@ -213,6 +214,15 @@ test.describe.serial('Orders on the real services', () => {
     expect(sent).toHaveLength(1)
     await shot(customer3, 'flows-03-unknown-outcome')
 
+    // Leaving checkout and coming back, or loading it again, keeps the same
+    // attempt and its key: a fresh form here could place a second order.
+    await follow(customer3, '/my-orders')
+    await expect(customer3.getByRole('heading', { level: 1, name: 'My orders' })).toBeVisible()
+    await follow(customer3, '/checkout')
+    await expect(unknown).toContainText('It may or may not have been placed.')
+    await customer3.reload({ waitUntil: 'networkidle' })
+    await expect(unknown).toContainText('It may or may not have been placed.')
+
     await customer3.unroute('**/orders')
     await customer3.getByRole('button', { name: 'Send the same order again' }).click()
     await customer3.waitForURL(/\/my-orders\/ORD-\d+\?placed=1$/)
@@ -223,6 +233,29 @@ test.describe.serial('Orders on the real services', () => {
     await customer3.goto(siteURL + '/my-orders', { waitUntil: 'networkidle' })
     await expect(kopitiam).toHaveCount(earlier + 1)
     record('unknown-outcome', { placed, receipts: both.map((r) => r.request_id) })
+  })
+
+  test('a basket changed after an unknown checkout outcome ends that attempt, so checkout offers a new order', async ({ browser }) => {
+    const customer3 = await person(browser, 'customer3@fetch.test')
+    await addToBasket(customer3, siteURL, 'MER-003', 'Kopi O Peng')
+    const unknown = customer3.getByRole('alert').filter({ hasText: 'No answer about your order.' })
+    // Refused in the browser: nothing reaches Orders, so no order exists to clean up.
+    await customer3.route('**/orders', (route) => (route.request().method() === 'POST' ? route.abort('connectionreset') : route.continue()))
+    try {
+      await customer3.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
+      await customer3.getByLabel('Street address').fill('12 Jalan Telawi 3')
+      await customer3.getByLabel('Postcode').fill('59100')
+      await customer3.getByRole('button', { name: /^Place order · RM / }).click()
+      await expect(unknown).toBeVisible()
+    } finally {
+      await customer3.unroute('**/orders')
+    }
+    await addToBasket(customer3, siteURL, 'MER-003', 'Kopi O Peng')
+    await customer3.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
+    await expect(customer3.getByRole('button', { name: /^Place order · RM / })).toBeEnabled()
+    await expect(unknown).toHaveCount(0)
+    expect(await customer3.evaluate(() => sessionStorage.getItem('fetch.checkout'))).toBeNull()
+    await customer3.evaluate(() => sessionStorage.removeItem('fetch.basket'))
   })
 
   test('an item that runs out before checkout is refused by Orders with its line named; nothing is charged or reserved', async ({ browser }) => {

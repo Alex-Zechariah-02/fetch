@@ -1,10 +1,10 @@
+// Steps and checks shared by the tests. They use only what a person sees and
+// operates: roles, labels and visible text.
+
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
-
-// Steps and checks shared by the tests. They use only what a person sees and
-// operates: roles, labels and visible text.
 
 // record appends one evidence entry when E2E_EVIDENCE names a file. Entries
 // hold statuses, references and receipts, never tokens or secrets.
@@ -52,6 +52,15 @@ export async function signIn(page: Page, base: string, email: string) {
   await page.getByLabel('Password', { exact: true }).fill(demoPassword)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Fetch' })).toHaveCount(0)
+}
+
+// follow moves the tab to path within the app, as a link does, without
+// loading the page again, so what the running page holds stays.
+export async function follow(page: Page, path: string) {
+  await page.evaluate((to) => {
+    history.pushState(null, '', to)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, path)
 }
 
 // addToBasket opens a shop and adds one of its items with the item's own

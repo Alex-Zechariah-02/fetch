@@ -1,12 +1,13 @@
-import { expect, test, type Page } from '@playwright/test'
-import { siteURL } from './env'
-import { addToBasket, demoPassword, signIn } from './pages'
-import { person, quiet, useRoles } from './roles'
-
 // How the app treats what it is given: a visitor's basket survives signing
 // in, a lapsed person's does not, an unusable Fetch Accounts answer never becomes a session, and an
 // error code the app does not know is shown in plain words. The odd answers
 // are written over real ones in the browser, as no Fetch service sends them.
+
+import { expect, test, type Page } from '@playwright/test'
+import { siteURL } from './env'
+import { addToBasket, demoPassword, follow, signIn } from './pages'
+import { person, quiet, useRoles } from './roles'
+
 test.describe.serial('Answers the app is given', () => {
   useRoles()
 
@@ -57,6 +58,81 @@ test.describe.serial('Answers the app is given', () => {
       expect(await visitor.evaluate(() => sessionStorage.getItem('fetch.session'))).toBeNull()
       expect((await quiet(visitor)).filter((entry) => entry.startsWith('POST /accounts/'))).toEqual([])
       await visitor.context().close()
+    }
+  })
+
+  test('a refreshed session already inside its refresh window is refreshed again after a pause, not in a loop', async ({ browser }) => {
+    const visitor = await person(browser, null)
+    const soon = () => new Date(Date.now() + 30_000).toISOString()
+    let signedIn: Record<string, unknown> = {}
+    let refreshes = 0
+    await visitor.route('**/accounts/login', async (route) => {
+      const response = await route.fetch()
+      signedIn = { ...((await response.json()) as Record<string, unknown>), expires_at: soon() }
+      await route.fulfill({ response, json: signedIn })
+    })
+    await visitor.route('**/accounts/refresh', async (route) => {
+      refreshes++
+      await route.fulfill({ json: { ...signedIn, expires_at: soon() } })
+    })
+    await signIn(visitor, siteURL, 'customer1@fetch.test')
+    await expect.poll(() => refreshes).toBeGreaterThan(0)
+    await quiet(visitor)
+    // The first refresh is due at once; the minute run ahead allows one more.
+    expect(refreshes).toBeLessThanOrEqual(2)
+    await visitor.context().close()
+  })
+
+  test('a sign-in answer that arrives after a later sign-in in the same tab is dropped', async ({ browser }) => {
+    const visitor = await person(browser, null)
+    let release!: () => void
+    let handled!: () => void
+    const held = new Promise<void>((done) => { release = done })
+    const answered = new Promise<void>((done) => { handled = done })
+    await visitor.route('**/accounts/login', async (route) => {
+      if (!route.request().postData()?.includes('customer1@')) return route.continue()
+      const response = await route.fetch()
+      await held
+      // The app may have given up on this request by now; the answer is still offered.
+      await route.fulfill({ response }).catch(() => undefined)
+      handled()
+    })
+    const submit = async (email: string) => {
+      await visitor.getByLabel('Email').fill(email)
+      await visitor.getByLabel('Password', { exact: true }).fill(demoPassword)
+      await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
+    }
+    await visitor.goto(siteURL + '/signin', { waitUntil: 'networkidle' })
+    await submit('customer1@fetch.test')
+    // The tab moves away and back while the first answer is held.
+    await follow(visitor, '/')
+    await expect(visitor.getByRole('heading', { level: 1, name: 'Sign in to Fetch' })).toHaveCount(0)
+    await follow(visitor, '/signin')
+    await submit('customer2@fetch.test')
+    await expect(visitor.getByRole('heading', { level: 1, name: 'Sign in to Fetch' })).toHaveCount(0)
+    release()
+    await answered
+    // A minute run ahead and a round trip give the page time to handle the late answer.
+    await quiet(visitor)
+    const stored = await visitor.evaluate(() => JSON.parse(sessionStorage.getItem('fetch.session') ?? 'null') as { user: { email: string } } | null)
+    expect(stored?.user.email).toBe('customer2@fetch.test')
+    await visitor.context().close()
+  })
+
+  test('a list read across pages that stops at its page limit says older entries are not listed', async ({ browser }) => {
+    const customer = await person(browser, 'customer1@fetch.test')
+    let pages = 0
+    await customer.route('**/support/mine*', async (route) => {
+      const page = ++pages
+      const ticket = { id: `TKT-${9000 + page}`, customer: 'cust-001', customer_name: 'Customer 1', order: null, request_ref: null, subject: `Request ${page}`, status: 'open', message_count: 1, preview: 'Waiting.', updated_at: new Date().toISOString() }
+      await route.fulfill({ json: { items: [ticket], next: `page-${page + 1}` } })
+    })
+    try {
+      await customer.goto(siteURL + '/help', { waitUntil: 'networkidle' })
+      await expect(customer.getByRole('link').filter({ hasText: 'Request ' })).toHaveCount(20)
+      await expect(customer.getByText('Showing your most recent requests. Older ones are not listed here.')).toBeVisible()
+    } finally {
+      await customer.unroute('**/support/mine*')
     }
   })
 
