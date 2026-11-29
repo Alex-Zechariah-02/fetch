@@ -36,6 +36,20 @@ func TestResetTriesEveryService(t *testing.T) {
 	}
 }
 
+// Orders releases its reservations at Inventory when it is reset, so Orders
+// is reset first and Inventory's reset then clears those calls.
+func TestResetRestoresCallersFirst(t *testing.T) {
+	t.Parallel()
+	order := resetOrder(fetchServices)
+	position := map[string]int{}
+	for i, service := range order {
+		position[service.name] = i
+	}
+	if len(order) != len(fetchServices) || position["orders"] > position["inventory"] {
+		t.Fatalf("reset order %v restores Inventory before Orders", order)
+	}
+}
+
 func TestHealthNeedsAnHTTPAnswer(t *testing.T) {
 	t.Parallel()
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

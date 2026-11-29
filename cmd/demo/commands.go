@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,7 +91,23 @@ func reset(args []string) error {
 	// A wedged control listener must not hang the reset: 10s ends the request, its outcome unknown.
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: refuseRedirect}
 	defer client.CloseIdleConnections()
-	return resetAll(client, fetchServices, strings.TrimSpace(string(secret)))
+	return resetAll(client, resetOrder(fetchServices), strings.TrimSpace(string(secret)))
+}
+
+// resetOrder lists the services that call another first, then the rest, each
+// group in list order: Orders' reset releases its stock reservations at
+// Inventory, so Inventory's own reset comes after and clears those calls.
+func resetOrder(list []demoService) []demoService {
+	callers := services.Callers()
+	var first, rest []demoService
+	for _, service := range list {
+		if slices.Contains(callers, service.name) {
+			first = append(first, service)
+		} else {
+			rest = append(rest, service)
+		}
+	}
+	return append(first, rest...)
 }
 
 // resetAll resets every one of services, trying each even after a failure,

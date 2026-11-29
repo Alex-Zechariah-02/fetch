@@ -79,7 +79,7 @@ The order flood signs in as Customer 2 (`cust-002`), keeping Customer 1's (`cust
 - Policy export writes only to a new file.
 - Policy staging validates a complete candidate against the current confirmed revision and does not activate it; it reads at most 4 MiB, and the gateway refuses a policy above its `limits.policy_bytes`.
 - No command automatically repeats a write without an answer.
-- `reset` tries every service, even after one fails, and names each that failed.
+- `reset` tries every service, even after one fails, and names each that failed; it resets Orders, Reports and Support before Inventory and Accounts, so the stock reservations Orders releases at its reset reach Inventory before Inventory restores its seed.
 - Commands refuse a state folder whose `gateway.json` or `service.secret` changed since setup or the last key change, naming the file; after changing `gateway.json` by hand, `demo rebind -dir <home>/state` accepts it and prints the old and new digests.
 - `-h` on any command prints its flags.
 
