@@ -44,6 +44,13 @@ func TestInternalCallers(t *testing.T) {
 		{"the control secret is no service key", orders, "GET", "/internal/orders", testSecret, 401},
 		{"no key", orders, "GET", "/internal/orders", nil, 401},
 		{"orders reads a merchant", inventory, "GET", "/internal/merchants/MER-001", testKeyset["orders"], 200},
+		{"orders places a reservation", inventory, "POST", "/internal/reservations", testKeyset["orders"], 400},
+		{"orders releases a reservation", inventory, "DELETE", "/internal/reservations/reservation-none-01", testKeyset["orders"], 200},
+		{"orders commits a reservation", inventory, "POST", "/internal/reservations/reservation-none-01/commit", testKeyset["orders"], 404},
+		{"orders may not read a reservation", inventory, "GET", "/internal/reservations/reservation-none-01", testKeyset["orders"], 403},
+		{"orders may not list merchants", inventory, "GET", "/internal/merchants", testKeyset["orders"], 403},
+		{"orders may not call an undeclared endpoint", inventory, "POST", "/internal/stock", testKeyset["orders"], 403},
+		{"orders may not commit with a deeper path", inventory, "POST", "/internal/reservations/a/b/commit", testKeyset["orders"], 403},
 		{"reports may not call inventory", inventory, "GET", "/internal/merchants/MER-001", testKeyset["reports"], 401},
 		{"support may not release a reservation", inventory, "DELETE", "/internal/reservations/reservation-none-01", testKeyset["support"], 401},
 	} {

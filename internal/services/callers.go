@@ -61,19 +61,39 @@ func called(name string) bool {
 }
 
 // permitted reports whether caller may make this internal call: Orders
-// reserves stock and reads merchants at Inventory, Reports reads the order
-// list and Support one order at Orders.
+// places, releases and commits reservations and reads one merchant at
+// Inventory, Reports reads the order list and Support one order at Orders.
+// Each grant names its endpoints, so a new internal endpoint is refused
+// until a caller is granted it.
 func permitted(caller, method, path string) bool {
 	switch caller {
 	case "orders":
-		// Orders is Inventory's only caller and uses each of its internal endpoints.
-		return true
+		return reservations(method, path) || method == "GET" && single(path, "/internal/merchants/")
 	case "reports":
 		return method == "GET" && path == "/internal/orders"
 	case "support":
 		return method == "GET" && strings.HasPrefix(path, "/internal/orders/")
 	}
 	return false
+}
+
+// reservations reports whether method and path are one of Orders' calls to
+// Inventory's reservations: place one, release one or commit one.
+func reservations(method, path string) bool {
+	switch method {
+	case "POST":
+		key, commit := strings.CutSuffix(path, "/commit")
+		return path == "/internal/reservations" || commit && single(key, "/internal/reservations/")
+	case "DELETE":
+		return single(path, "/internal/reservations/")
+	}
+	return false
+}
+
+// single reports whether path is prefix followed by one path segment.
+func single(path, prefix string) bool {
+	_, ok := oneID(path, prefix)
+	return ok
 }
 
 // ReadKeys reads, from folder, the key file <service>.key of each key that

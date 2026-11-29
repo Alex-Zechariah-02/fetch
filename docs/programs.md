@@ -19,6 +19,8 @@ The programs and folders of this repository, with their flags. Back to the [READ
 - The control secret and each key file must be a regular file; on Unix it must be readable by its owner only (mode 600) and belong to the service's user or root.
 - Started with neither `-local-security` nor `-gateway-key`, a service says on start that it is standalone (unprotected) and trusts the identity headers as sent.
 - `POST /reset` on the control listener clears the data and the receipts; the service writes a line to its log (standard error) first.
+- After an Orders reset, Orders still releases at Inventory the stock reservations its cleared orders held, retrying until Inventory confirms; other Inventory state is unchanged.
+- Orders counts a release as settled when Inventory answers `200` or `409` (the reservation was already used by a delivery).
 - A checkout's `Idempotency-Key` is kept at least a day while the service runs, so a retry replays the first answer; a server failure (5xx) is not kept, so a retry tries again.
 - Keys live in memory only: a restart or `POST /reset` forgets them, and a retry after it places a new order.
 - A service's key memory holds at most 32 MiB of stored answers; past it the oldest are forgotten when old enough, and otherwise a new keyed checkout is answered `503 checkout_busy`.

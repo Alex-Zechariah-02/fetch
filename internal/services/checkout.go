@@ -105,7 +105,8 @@ func (d *orders) release(ctx context.Context, key string) bool {
 		// Two attempts bound the Inventory calls one failed checkout makes.
 		for range 2 {
 			status, _, err := d.inventory.call(cleanup, "DELETE", "/internal/reservations/"+key, nil, key)
-			if err == nil && status == http.StatusOK {
+			// 409: a delivery consumed the reservation, so nothing is left to release.
+			if err == nil && (status == http.StatusOK || status == http.StatusConflict) {
 				released = true
 				return
 			}

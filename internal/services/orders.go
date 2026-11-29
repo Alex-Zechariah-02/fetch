@@ -7,8 +7,10 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 )
 
@@ -89,7 +91,11 @@ type orders struct {
 var orderStatuses = []string{"placed", "accepted", "ready", "picked_up", "delivered", "cancelled"}
 var states = []string{"Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perak", "Perlis", "Pulau Pinang", "Sabah", "Sarawak", "Selangor", "Terengganu", "Wilayah Persekutuan Kuala Lumpur", "Wilayah Persekutuan Labuan", "Wilayah Persekutuan Putrajaya"}
 
+// reset restores the seed. The reservations the old data still owns at
+// Inventory (orders holding stock, pending releases, releases under way)
+// stay pending in the new data, so the compensation worker releases them.
 func (d *orders) reset() {
+	owned := d.owned()
 	d.list = seedOrders()
 	d.seeded = len(d.list)
 	d.reindex()
@@ -108,6 +114,22 @@ func (d *orders) reset() {
 	d.releasing = map[string]bool{}
 	d.placing = map[string]chan struct{}{}
 	d.epoch++
+	for _, key := range owned {
+		d.pend(key)
+	}
+}
+
+// owned lists the reservation keys the data still owns at Inventory, sorted.
+func (d *orders) owned() []string {
+	keys := slices.Collect(maps.Keys(d.pendingRelease))
+	keys = slices.AppendSeq(keys, maps.Keys(d.releasing))
+	for _, order := range d.list {
+		if key := d.reservations[order.ID]; key != "" && holdsStock(order.Status) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
 }
 
 // reindex rebuilds the index and the mart counts from the list.
