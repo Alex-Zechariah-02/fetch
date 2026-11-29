@@ -112,6 +112,16 @@ func (w *arrivals) forget() string {
 	return entry.key
 }
 
+// holdsStock reports an order status whose reservation Inventory still
+// holds: neither committed at delivery nor released at cancellation.
+func holdsStock(status string) bool {
+	switch status {
+	case "placed", "accepted", "ready", "picked_up":
+		return true
+	}
+	return false
+}
+
 // full reports that four times the limit are held, or answers of maxBytes,
 // none old enough to forget: a new key is refused rather than an unexpired
 // one forgotten.
@@ -120,7 +130,9 @@ func (w *arrivals) full() bool {
 }
 
 // trim drops the oldest kept placed orders, with the reservations they
-// name, once twice that many have been placed.
+// name, once twice that many have been placed. A dropped order that still
+// holds stock has expired: its reservation is released, as a platform
+// releases an expired order's hold.
 func (d *orders) trim() {
 	kept := keptOrders
 	if d.measure {
@@ -130,6 +142,9 @@ func (d *orders) trim() {
 		return
 	}
 	for _, order := range d.list[d.seeded : d.seeded+kept] {
+		if key := d.reservations[order.ID]; key != "" && holdsStock(order.Status) {
+			d.pend(key)
+		}
 		delete(d.reservations, order.ID)
 	}
 	d.list = slices.Delete(d.list, d.seeded, d.seeded+kept)

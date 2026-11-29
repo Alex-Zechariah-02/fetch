@@ -50,3 +50,18 @@ func TestCompensationReachesEveryPendingRelease(t *testing.T) {
 		t.Fatal("a release behind keys Inventory keeps refusing was never tried")
 	}
 }
+
+// A turn that finds nothing pending (a request released the last key first)
+// tries nothing and keeps its place.
+func TestCompensationTurnWithNothingPending(t *testing.T) {
+	t.Parallel()
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+	d := s.data.(*orders)
+	t.Cleanup(d.close)
+	d.locked(func() {
+		d.resume = "released"
+		if turn := d.turn(); len(turn) != 0 || d.resume != "released" {
+			t.Errorf("empty turn %v moved its place to %q", turn, d.resume)
+		}
+	})
+}

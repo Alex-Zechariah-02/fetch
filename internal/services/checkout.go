@@ -122,14 +122,19 @@ func (d *orders) release(ctx context.Context, key string) bool {
 		delete(d.pendingRelease, key)
 		return true
 	}
-	// No maximum: each entry is one reservation Inventory still holds,
-	// and dropping one would leave its stock reserved for good.
+	d.pend(key)
+	return false
+}
+
+// pend queues key for the compensation worker, starting it when idle. No
+// maximum: each entry is one reservation Inventory still holds, and dropping
+// one would leave its stock reserved until Inventory forgets it.
+func (d *orders) pend(key string) {
 	d.pendingRelease[key] = true
 	if !d.retrying {
 		d.retrying = true
 		go d.retry()
 	}
-	return false
 }
 
 // retry is the compensation worker: it retries the releases Inventory has
