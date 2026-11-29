@@ -4,13 +4,7 @@
 // fails too. Usage: npm audit --json | node audit.mjs <low|moderate|high|critical>
 import { readFileSync } from 'node:fs';
 
-const allowed = {
-  // picomatch <= 4.0.7, ReDoS through repeated extglobs, no fixed release yet
-  // (fix pending: micromatch/picomatch#254). Reached only through Vite's
-  // build-time globbing of this project's own patterns, never in the built
-  // files. Remove once a fixed picomatch is released and installed.
-  'GHSA-fc5q-39xc-vjpf': 'build tooling only; no fixed release (since 2026-11-18)',
-};
+const allowed = {};
 const levels = ['info', 'low', 'moderate', 'high', 'critical'];
 const level = levels.indexOf(process.argv[2]);
 if (level < 0) {
