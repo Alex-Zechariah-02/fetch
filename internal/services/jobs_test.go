@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -67,6 +68,11 @@ func TestRiderJobsPage(t *testing.T) {
 	second := read("/orders/jobs?after=" + first.Next)
 	if !slices.Equal(ids(second.Available), ready[50:]) || second.Next != "" {
 		t.Fatalf("second page %v next %q, want %v", ids(second.Available), second.Next, ready[50:])
+	}
+	// A page exactly as long as the jobs left has no next.
+	exact := read("/orders/jobs?limit=" + strconv.Itoa(len(ready)-50) + "&after=" + first.Next)
+	if !slices.Equal(ids(exact.Available), ready[50:]) || exact.Next != "" {
+		t.Fatalf("exact page %v next %q, want %v", ids(exact.Available), exact.Next, ready[50:])
 	}
 	for _, query := range []string{"limit=0", "limit=101", "limit=05", "after=ORD-0000", "page=2"} {
 		t.Run(query, func(t *testing.T) {
