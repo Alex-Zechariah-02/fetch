@@ -161,9 +161,10 @@ func (r *archiver) archive(f logFile) error {
 	return errors.Join(os.Remove(f.path()), syncDir(r.live))
 }
 
-// place copies a compressed file into dir under its name and describes it.
+// place copies a compressed file into dir under its name and describes it
+// as compressing it did: the original file's size and SHA-256.
 func place(f logFile, dir string) (record, error) {
-	e, err := stored(f)
+	e, err := header(f.path())
 	if err != nil {
 		return record{}, err
 	}

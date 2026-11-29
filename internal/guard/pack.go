@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -128,12 +129,32 @@ func packedComment(r record) string {
 }
 
 // stored describes a file as it is stored: a compressed file from its
-// header, with Digest the SHA-256 of the stored bytes.
+// header, with Bytes its stored size and Digest the SHA-256 of the stored bytes.
 func stored(f logFile) (record, error) {
 	if !f.packed {
 		return describe(f.path())
 	}
+	r, err := header(f.path())
+	if err != nil {
+		return record{}, err
+	}
 	file, err := os.Open(f.path())
+	if err != nil {
+		return record{}, err
+	}
+	defer file.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, file); err != nil {
+		return record{}, err
+	}
+	r.Bytes, r.Digest = f.bytes, hex.EncodeToString(sum.Sum(nil))
+	return r, nil
+}
+
+// header reads the description pack wrote in a compressed file's gzip header
+// comment: the original file's size, SHA-256 and first and last record times.
+func header(path string) (record, error) {
+	file, err := os.Open(path)
 	if err != nil {
 		return record{}, err
 	}
@@ -143,29 +164,27 @@ func stored(f logFile) (record, error) {
 		return record{}, err
 	}
 	defer zr.Close()
-	r := record{Bytes: f.bytes}
+	var r record
+	sized := false
 	for field := range strings.FieldsSeq(zr.Comment) {
 		key, value, _ := strings.Cut(field, "=")
 		switch key {
 		case "first":
 			r.First, err = time.Parse(time.RFC3339Nano, value)
-			if err != nil {
-				return record{}, fmt.Errorf("archive header first time: %w", err)
-			}
 		case "last":
 			r.Last, err = time.Parse(time.RFC3339Nano, value)
-			if err != nil {
-				return record{}, fmt.Errorf("archive header last time: %w", err)
-			}
+		case "sha256":
+			r.Digest = value
+		case "bytes":
+			r.Bytes, err = strconv.ParseInt(value, 10, 64)
+			sized = true
+		}
+		if err != nil {
+			return record{}, fmt.Errorf("archive header %s: %w", key, err)
 		}
 	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return record{}, err
+	if r.Digest == "" || !sized {
+		return record{}, errors.New("archive header names no original size and SHA-256")
 	}
-	sum := sha256.New()
-	if _, err := io.Copy(sum, file); err != nil {
-		return record{}, err
-	}
-	r.Digest = hex.EncodeToString(sum.Sum(nil))
 	return r, nil
 }
