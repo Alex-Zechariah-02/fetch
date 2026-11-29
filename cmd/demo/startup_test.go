@@ -1,8 +1,10 @@
+// Test that demo up refuses a state folder left by an earlier setup before
+// it builds anything, and moves or deletes nothing in it.
+
 package main
 
 import (
 	"bufio"
-	"bytes"
 	"database/sql"
 	"errors"
 	"io"
@@ -14,22 +16,21 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func earlierStartupState(t *testing.T) string {
-	t.Helper()
+func TestUpRefusesEarlierSetupBeforeBuilding(t *testing.T) {
 	home := t.TempDir()
 	state := filepath.Join(home, "state")
-	if err := os.Mkdir(state, 0700); err != nil {
+	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for name, data := range map[string][]byte{
-		configFile:             []byte(`{"version":1,"gateway":{"database":` + string(marshal(filepath.Join(state, databaseFile))) + `}}`),
-		"fixture.secret":       []byte("synthetic earlier service secret"),
-		databaseFile + ".lock": nil,
-	} {
-		if err := os.WriteFile(filepath.Join(state, name), data, 0600); err != nil {
+	config := `{"version":1,"gateway":{"database":` + string(marshal(filepath.Join(state, databaseFile))) + `}}`
+	files := map[string]string{configFile: config, "fixture.secret": "earlier secret", databaseFile + ".lock": ""}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(state, name), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// The unused bootstrap database the earlier setup left: the case the removed
+	// recognition used to move aside and replace.
 	db, err := sql.Open("sqlite", filepath.Join(state, databaseFile))
 	if err != nil {
 		t.Fatal(err)
@@ -44,151 +45,53 @@ func earlierStartupState(t *testing.T) string {
 		CREATE TABLE candidate (id INTEGER);
 		CREATE TABLE activation (id INTEGER);
 		CREATE TABLE override (id INTEGER);
-		PRAGMA user_version = 4;
 	`)
-	closeErr := db.Close()
-	if err != nil || closeErr != nil {
-		t.Fatalf("earlier state: %v %v", err, closeErr)
+	if closeErr := db.Close(); err != nil || closeErr != nil {
+		t.Fatalf("earlier database: %v %v", err, closeErr)
 	}
-	config := digestOf(t, filepath.Join(state, configFile))
-	secret := digestOf(t, filepath.Join(state, "fixture.secret"))
-	identity := map[string]string{"format": "gateway-demo-1", "directory": state, "config_sha256": config, "fixture_secret_sha256": secret}
-	if err := os.WriteFile(filepath.Join(state, identityFile), indented(identity), 0600); err != nil {
+	database := digestOf(t, filepath.Join(state, databaseFile))
+	identity := map[string]string{"format": "gateway-demo-1", "directory": state, "config_sha256": digestOf(t, filepath.Join(state, configFile)), "fixture_secret_sha256": digestOf(t, filepath.Join(state, "fixture.secret"))}
+	files[identityFile] = string(indented(identity))
+	if err := os.WriteFile(filepath.Join(state, identityFile), []byte(files[identityFile]), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return home
-}
-
-func TestUpRecognizesUnfinishedEarlierSetupBeforeBuilding(t *testing.T) {
-	home := earlierStartupState(t)
-	state := filepath.Join(home, "state")
-	before, err := os.ReadFile(filepath.Join(state, identityFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// No application source is needed: an unfinished setup must ask for its
-	// initial password before any build or state change. EOF cancels it.
 	workspace := t.TempDir()
 	fetch := filepath.Join(workspace, "fetch")
 	for _, dir := range []string{filepath.Join(workspace, "apiward", "cmd", "apiward"), filepath.Join(fetch, "cmd", "demo")} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(fetch, "go.mod"), []byte("module startup-test\n\ngo 1.26.0\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(fetch, "go.mod"), []byte("module startup-test\n\ngo 1.26.0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(fetch)
-	host := localHost(home)
-	// This test never starts a server; use an OS-allocated probe port so the
-	// package can run alongside the gateway's real-stack tests.
+	host := localHost(home, false)
+	// No server starts: an OS-allocated probe port lets the package run beside real-stack tests.
 	host.addresses = []string{"127.0.0.1:0"}
 	host.input = bufio.NewReader(strings.NewReader(""))
-	if err := host.up("", false, false); !errors.Is(err, io.EOF) {
-		t.Fatalf("unfinished setup did not ask for its initial password before building: %v", err)
+	host.build = func(sources) (builtPrograms, error) {
+		t.Error("built before refusing the earlier setup")
+		return builtPrograms{}, errors.New("not built")
 	}
-	after, err := os.ReadFile(filepath.Join(state, identityFile))
-	if err != nil || string(after) != string(before) {
-		t.Fatal("cancelled setup changed the earlier identity")
+	err = host.up("", false, false)
+	if err == nil || errors.Is(err, io.EOF) {
+		t.Fatalf("up did not refuse the earlier setup: %v", err)
 	}
-	if entries, err := os.ReadDir(home); err != nil || len(entries) != 1 {
-		t.Fatalf("cancelled setup created build or backup files: %v %v", entries, err)
+	if !strings.Contains(err.Error(), "-fresh") {
+		t.Errorf("refusal does not name -fresh: %v", err)
 	}
-}
-
-func TestUnfinishedEarlierSetupIsPreservedCompletely(t *testing.T) {
-	home := earlierStartupState(t)
-	state := filepath.Join(home, "state")
-	if err := os.WriteFile(filepath.Join(state, "operator-notes.txt"), []byte("keep this file"), 0600); err != nil {
-		t.Fatal(err)
+	entries, err := os.ReadDir(home)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("refusal created or moved folders: %v %v", entries, err)
 	}
-	before := map[string][]byte{}
-	entries, err := os.ReadDir(state)
-	if err != nil {
-		t.Fatal(err)
+	if after, err := demoDigest(filepath.Join(state, databaseFile)); err != nil || after != database {
+		t.Errorf("refusal changed the earlier database: %v", err)
 	}
-	for _, entry := range entries {
-		before[entry.Name()], err = os.ReadFile(filepath.Join(state, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
+	for name, data := range files {
+		got, err := os.ReadFile(filepath.Join(state, name))
+		if err != nil || string(got) != data {
+			t.Errorf("refusal changed %s: %v", name, err)
 		}
-	}
-	preserved, err := preserveUnfinishedEarlierDemo(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Lstat(state); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("original path was not made available for setup: %v", err)
-	}
-	for name, original := range before {
-		data, err := os.ReadFile(filepath.Join(preserved, name))
-		if err != nil || !bytes.Equal(data, original) {
-			t.Errorf("preserved file %s changed: %v", name, err)
-		}
-	}
-}
-
-func TestEarlierSetupWithAuthorityOrCorruptionIsNeverReplaced(t *testing.T) {
-	for _, statement := range []string{
-		"INSERT INTO administrator VALUES ('root')",
-		"INSERT INTO revision VALUES (1)",
-		"INSERT INTO candidate VALUES (1)",
-		"INSERT INTO activation VALUES (1)",
-		"INSERT INTO override VALUES (1)",
-		"UPDATE deployment SET mode = 'normal'",
-		"UPDATE base SET confirmed = 1",
-		"UPDATE base SET provisional = 1",
-		"UPDATE base SET deadline = 1",
-		"corrupt database",
-	} {
-		t.Run(statement, func(t *testing.T) {
-			home := earlierStartupState(t)
-			state := filepath.Join(home, "state")
-			path := filepath.Join(state, databaseFile)
-			if statement == "corrupt database" {
-				if err := os.WriteFile(path, []byte("not SQLite"), 0600); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				db, err := sql.Open("sqlite", path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, err = db.Exec(statement)
-				db.Close()
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			before := digestOf(t, path)
-			if _, err := preserveUnfinishedEarlierDemo(state); err == nil {
-				t.Fatal("replaced an earlier deployment with saved authority or invalid state")
-			}
-			if after, err := demoDigest(path); err != nil || before != after {
-				t.Fatal("refused operation changed the earlier database")
-			}
-			if entries, err := os.ReadDir(home); err != nil || len(entries) != 1 {
-				t.Fatalf("refused operation created a backup: %v %v", entries, err)
-			}
-		})
-	}
-}
-
-func TestEarlierSetupLockAndBindingRemainRequired(t *testing.T) {
-	home := earlierStartupState(t)
-	state := filepath.Join(home, "state")
-	lock, err := lockEarlierDemoFile(filepath.Join(state, databaseFile+".lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := preserveUnfinishedEarlierDemo(state); err == nil {
-		t.Error("preserved an earlier setup held by another operator")
-	}
-	lock.Close()
-	if err := os.WriteFile(filepath.Join(state, "fixture.secret"), []byte("changed"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := preserveUnfinishedEarlierDemo(state); err == nil {
-		t.Fatal("preserved an earlier setup whose identity binding changed")
 	}
 }

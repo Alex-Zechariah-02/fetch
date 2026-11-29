@@ -48,7 +48,7 @@ The programs and folders of this repository, with their flags. Back to the [READ
 ### Gateway assertion
 
 - `-gateway-key <file>` (the JSON Web Key Set that `apiward jwks` prints; Accounts takes it too and requires the assertion for `refresh` and `me`, while signing in needs none) makes the API answer only requests carrying the gateway's signed `X-Gateway-Assertion` made for this service, valid for its 30 seconds with 5 seconds of clock difference allowed, and read the account and roles from it instead of `X-Gateway-Subject` and `X-Gateway-Roles`; anything else is answered `401 gateway_assertion_required`, while `/internal/` calls keep using the caller's key.
-- `demo up` on one machine creates the gateway's assertion key (Ed25519, so the gateway signs EdDSA) and starts the four APIs and Accounts with its key set (signing in at Accounts stays directly reachable, as the demo commands sign in there); delete `assertion-keys.json` from the state folder and restart to let the APIs answer direct requests again, as the standalone condition of `cmd/measure` needs.
+- `demo up` on one machine creates the gateway's assertion key (Ed25519, so the gateway signs EdDSA) and starts the four APIs and Accounts with its key set (signing in at Accounts stays directly reachable, as the demo commands sign in there); `-direct` lets the APIs also answer direct requests without the assertion, as the standalone condition of `cmd/measure` needs, and says "standalone (unprotected)" at start; without it a state folder lacking `assertion-keys.json` is refused (`demo up -fresh` creates the key set).
 - The two-host and container setups always require the assertion: `demo certs` writes the gateway's assertion key into the `gateway` folder and its key set into the `fetch` folder, and `demo up -role fetch` starts the four APIs with it, so a client certificate alone no longer reaches an API.
 - The assertion must also name the request's own method and path, and the issuer `apiward`.
 - An assertion can be replayed on the same method and path until it expires, at most 35 seconds; there is no one-time memory. Reading one needs the gateway-to-service connection, which mutual TLS protects in the two-host setup.
@@ -94,7 +94,7 @@ The programs and folders of this repository, with their flags. Back to the [READ
 - Mixes: `mix.json` (`fetch-mix-1`, every class), `poster.json` (signed-in reads and the checkout, which answer the same in every mode) and `security.json` (that mix plus refusals, for modes with checks).
 - `reset` restores every service's seed and clears its receipts.
 - `events` prints request events from the gateway's active audit file (`-last` 1 to 10,000); retained rotated files are not searched.
-- `run` says at start when the state folder has no `assertion-keys.json`, as the APIs then answer direct requests.
+- `run` takes `-direct` as `up` does: without it the APIs require the gateway's assertion and a state folder lacking `assertion-keys.json` is refused.
 
 ## cmd/measure
 

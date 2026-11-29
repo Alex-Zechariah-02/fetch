@@ -33,8 +33,9 @@ type gatewayHost struct {
 	run       func(ctx context.Context, programs builtPrograms, ready func()) error
 }
 
-// localHost is the one-machine demonstration with its state in home.
-func localHost(home string) gatewayHost {
+// localHost is the one-machine demonstration with its state in home; direct
+// is keySetFor's choice.
+func localHost(home string, direct bool) gatewayHost {
 	state, web := filepath.Join(home, "state"), filepath.Join(home, "web")
 	return gatewayHost{
 		state:     state,
@@ -52,35 +53,30 @@ func localHost(home string) gatewayHost {
 			return createDemo(state, web, programs.gateway, upAdmin, out)
 		},
 		run: func(ctx context.Context, programs builtPrograms, ready func()) error {
-			return runDemo(ctx, state, web, programs.gateway, programs.services, programs.accounts, ready)
+			return runDemo(ctx, state, web, programs.gateway, programs.services, programs.accounts, direct, ready)
 		},
 	}
 }
 
-// inspect reports whether the next start creates the deployment, and whether
-// an unfinished earlier setup is in its place; a reused deployment must
-// match this run.
-func (h gatewayHost) inspect() (firstRun, earlierSetup bool, err error) {
+// inspect reports whether the next start creates the deployment; a reused
+// deployment must match this run. A folder that is not this demonstration's
+// state, such as an earlier setup's, is refused and left as it is.
+func (h gatewayHost) inspect() (firstRun bool, err error) {
 	if _, err := os.Stat(h.state); errors.Is(err, os.ErrNotExist) {
-		return true, false, nil
+		return true, nil
 	} else if err != nil {
-		return false, false, err
+		return false, err
 	}
 	if err := checkDemo(h.state); err != nil {
-		lock, earlierErr := lockUnfinishedEarlierDemo(h.state)
-		if earlierErr != nil {
-			return false, false, errors.Join(err, earlierErr)
-		}
-		lock.Close()
-		return true, true, nil
+		return false, fmt.Errorf("%s is not this demonstration's state and is left unchanged; demo up -fresh replaces an identified earlier setup: %w", h.state, err)
 	}
 	if err := checkReused(h.state, h.baseline, h.ca); err != nil {
-		return false, false, err
+		return false, err
 	}
 	if h.reused != "" {
 		fmt.Println(h.reused)
 	}
-	return false, false, nil
+	return false, nil
 }
 
 // choose asks for the new administrator's password; nothing is created yet.
@@ -110,9 +106,9 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 	// Without -fresh, a reused deployment is checked and a first run's
 	// password chosen before the build, so a refusal or a cancelled prompt
 	// costs no build and changes nothing.
-	firstRun, earlierSetup := true, false
+	firstRun := true
 	if !fresh {
-		if firstRun, earlierSetup, err = h.inspect(); err != nil {
+		if firstRun, err = h.inspect(); err != nil {
 			return err
 		}
 	}
@@ -140,13 +136,6 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 
 	secret := ""
 	if firstRun {
-		if earlierSetup {
-			preserved, err := preserveUnfinishedEarlierDemo(h.state)
-			if err != nil {
-				return err
-			}
-			fmt.Println("Preserved the unfinished earlier setup in", preserved)
-		}
 		// The install's standard output is kept whole, because the enrolment secret is searched for in it.
 		var install bytes.Buffer
 		if err := h.create(programs, &install); err != nil {

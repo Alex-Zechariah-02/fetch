@@ -24,9 +24,10 @@ go run ./cmd/demo up
 - Press Ctrl+C to stop everything.
 - `-stdin` also stops when standard input closes, after any password prompts.
 
-### An unfinished earlier setup
+### An earlier setup
 
-If an earlier native setup stopped before any administrator, candidate or policy existed, `up` recognizes that unfinished state, asks for the initial Dashboard password and preserves the complete earlier directory under `state-before-fetch-<id>` in the same home before creating the Fetch setup at `state/`. An earlier deployment with saved authority, mismatched files, a corrupt database or another process holding it is refused before building.
+- `up` refuses a `state/` folder that is not this demonstration's state, such as one left by an earlier setup, before building, and moves or deletes nothing in it.
+- `up -fresh` replaces an identified earlier setup after asking for the new password.
 
 ### Addresses
 

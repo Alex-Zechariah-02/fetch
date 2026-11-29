@@ -33,6 +33,7 @@ func run(args []string) (runErr error) {
 	serviceBinary := set.String("services", "", "Fetch services binary")
 	accountsBinary := set.String("accounts", "", "Fetch Accounts binary")
 	stdin := set.Bool("stdin", false, "also stop when standard input closes")
+	direct := set.Bool("direct", false, "let the APIs also answer direct requests without the gateway's assertion: standalone (unprotected)")
 	dir, err := parse(set, args)
 	if err != nil {
 		return err
@@ -48,13 +49,14 @@ func run(args []string) (runErr error) {
 			stop()
 		}()
 	}
-	return runDemo(ctx, dir, *web, *gateway, *serviceBinary, *accountsBinary, nil)
+	return runDemo(ctx, dir, *web, *gateway, *serviceBinary, *accountsBinary, *direct, nil)
 }
 
 // runDemo is run's work: it serves the shop in web/demo itself and stops
-// everything when ctx ends. ready, if not nil, is called once every process
-// listens and the gateway has reported its admission status.
-func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBinary string, ready func()) (runErr error) {
+// everything when ctx ends; direct is keySetFor's choice. ready, if not nil,
+// is called once every process listens and the gateway has reported its
+// admission status.
+func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBinary string, direct bool, ready func()) (runErr error) {
 	if err := checkDemo(dir); err != nil {
 		return err
 	}
@@ -91,16 +93,7 @@ func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBina
 
 	running := newChildren(dir, len(fetchServices)+1)
 	defer func() { runErr = errors.Join(runErr, running.stop()) }()
-	// The APIs require the gateway's assertion while its key set is in the
-	// directory; without the file they answer direct requests too, which a
-	// direct measurement of an API needs.
-	_, err = os.Stat(filepath.Join(dir, assertionSetFile))
-	switch {
-	case err == nil:
-		running.keySet = filepath.Join(dir, assertionSetFile)
-	case errors.Is(err, os.ErrNotExist):
-		fmt.Printf("no %s in %s: the APIs answer direct requests without the gateway's assertion\n", assertionSetFile, dir)
-	default:
+	if running.keySet, err = keySetFor(dir, direct, os.Stdout); err != nil {
 		return err
 	}
 	addresses, err := running.startServices(dir, serviceBinary, accountsBinary, nil, false)
@@ -109,6 +102,23 @@ func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBina
 	}
 	shopURL := fmt.Sprintf("http://%s/ (served from %s through the gateway)", dataListen, siteListen)
 	return running.runGateway(ctx, gateway, addresses, served, shopURL, ready)
+}
+
+// keySetFor is the key set file the APIs require, or "" with direct, when
+// they also answer direct requests without the gateway's assertion, as the
+// standalone condition of cmd/measure needs; direct says so on out. Without
+// direct a folder lacking the file is refused, so a lost key set never opens
+// the APIs.
+func keySetFor(dir string, direct bool, out io.Writer) (string, error) {
+	if direct {
+		fmt.Fprintln(out, "standalone (unprotected): the APIs answer direct requests without the gateway's assertion")
+		return "", nil
+	}
+	path := filepath.Join(dir, assertionSetFile)
+	if _, err := os.Stat(path); err != nil {
+		return "", fmt.Errorf("the APIs require the gateway's assertion (%w): run demo up -fresh to create its key set, or pass -direct to let them answer direct requests", err)
+	}
+	return path, nil
 }
 
 // stopped is the result of a server goroutine: done closes once err is set,

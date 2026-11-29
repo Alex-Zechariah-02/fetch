@@ -43,6 +43,7 @@ func up(args []string) error {
 	tlsCert := set.String("tls-cert", "", "-role gateway: the shop's certificate chain instead of the folder's data.pem, such as certbot's fullchain.pem")
 	tlsKey := set.String("tls-key", "", "-role gateway: the private key of -tls-cert")
 	measure := set.Bool("measure", false, "-role fetch: measurement mode (receipts as counts with no cap, and the load-0001 to load-10000 accounts)")
+	direct := set.Bool("direct", false, "one machine: let the APIs also answer direct requests without the gateway's assertion: standalone (unprotected)")
 	programs := set.String("programs", "", "-role fetch: run the services, Accounts and shop already built in this folder (as in the container image) instead of building them")
 	if err := set.Parse(args); err != nil {
 		return err
@@ -87,10 +88,10 @@ func up(args []string) error {
 	case *role != "":
 		return errors.New("-role is fetch or gateway")
 	}
-	if err := onlyFlags(set, "home", "fresh", "stdin", "apiward"); err != nil {
+	if err := onlyFlags(set, "home", "fresh", "stdin", "apiward", "direct"); err != nil {
 		return err
 	}
-	return localHost(homeDir).up(*apiward, *fresh, *stdin)
+	return localHost(homeDir, *direct).up(*apiward, *fresh, *stdin)
 }
 
 // onlyFlags refuses every flag given that is not one of names.
@@ -217,6 +218,7 @@ func readLineFrom(r *bufio.Reader) (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
+// The gateway's password rule: at least 15 code points, at most 256 bytes.
 const (
 	minPassword = 15
 	maxPassword = 256
@@ -230,7 +232,7 @@ func choosePassword() (string, error) {
 
 func choosePasswordFrom(r *bufio.Reader) (string, error) {
 	for {
-		first, err := readSecretLineFrom("Password (15 to 256 bytes, not shown): ", r)
+		first, err := readSecretLineFrom("Password (at least 15 characters, at most 256 bytes, not shown): ", r)
 		if err != nil {
 			return "", err
 		}
@@ -239,8 +241,8 @@ func choosePasswordFrom(r *bufio.Reader) (string, error) {
 			return "", err
 		}
 		switch {
-		case len(first) < minPassword || len(first) > maxPassword || !utf8.ValidString(first):
-			fmt.Println("Use 15 to 256 bytes. A phrase of at least 15 plain characters works.")
+		case !utf8.ValidString(first) || utf8.RuneCountInString(first) < minPassword || len(first) > maxPassword:
+			fmt.Println("Use at least 15 characters and at most 256 bytes. A phrase of 15 plain characters works.")
 		case first != second:
 			fmt.Println("The two passwords differ. Please enter them again.")
 		default:

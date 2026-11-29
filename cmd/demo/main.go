@@ -87,7 +87,7 @@ const (
 )
 
 const usage = `usage:
-  demo up     [-home H] [-fresh] [-stdin] [-apiward DIR]
+  demo up     [-home H] [-fresh] [-stdin] [-apiward DIR] [-direct]   (-direct: APIs also answer direct requests, unprotected)
   demo up     -standalone [-home H] [-stdin]   (no gateway: unprotected)
   demo up     -local [-home H] [-stdin]   (no gateway: built-in protection in each API)
   demo block  -local [-home H] [-unblock] ACCOUNT   (blocked list of every API of demo up -local)
@@ -98,7 +98,7 @@ const usage = `usage:
   demo health   (the Fetch services on this host answer)
   demo migrate -out F [-apiward DIR] [-openapi DIR] [-fetch IP]
   demo setup  -dir D -web W -gateway G [-admin NAME]
-  demo run    -dir D -web W -gateway G -services S -accounts A [-stdin]
+  demo run    -dir D -web W -gateway G -services S -accounts A [-stdin] [-direct]
   demo token  -dir D -subject ID [-ttl 15m]
   demo tokens -accounts IP:PORT -certs DIR -out F [-name NAME]   (load accounts' tokens for a load run)
   demo reset  -dir D
