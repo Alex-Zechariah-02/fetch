@@ -98,7 +98,7 @@ The programs and folders of this repository, with their flags. Back to the [READ
 
 ## cmd/measure
 
-- `cmd/measure -samples 30 -account cust-001 [-builtin-offset N]` collects preliminary serial wallet latency against an isolated running stack: standalone (Orders called directly), behind APIWard, and with `-builtin-offset` also a `demo up -local` stack started with `EAT_PORT_OFFSET=N`, in rotating order so no condition always goes first. It honors `EAT_PORT_OFFSET`, keeps credentials out of output, checks equivalent successful responses, and emits raw observations and aggregate JSON.
+- `cmd/measure -samples 30 -account cust-001 [-builtin-offset N]` collects preliminary serial wallet latency against an isolated running stack: standalone (Orders called directly), behind APIWard, and with `-builtin-offset` also a `demo up -local` stack started with `EAT_PORT_OFFSET=N`, in rotating order so no condition always goes first. It honors `EAT_PORT_OFFSET`, keeps credentials out of output, checks that every response of every round is the same successful wallet, and emits raw observations and aggregate JSON.
 
 ## Other folders
 

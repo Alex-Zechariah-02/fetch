@@ -186,8 +186,9 @@ func measure(client *http.Client, conditions []condition, subject string, sample
 		return measurement{}, err
 	}
 	times := make([][]float64, len(conditions))
+	// One balance for the whole run: every answer of every round is the same wallet.
+	var balance *int64
 	for round := 0; round < samples+warmupRounds; round++ {
-		var balance *int64
 		for k := range conditions {
 			i := (round + k) % len(conditions)
 			elapsed, value, err := wallet(client, conditions[i], subject, clock)

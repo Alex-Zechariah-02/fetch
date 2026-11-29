@@ -1,7 +1,11 @@
+// Measurement tests: argument refusals, the demo's addresses, rotating
+// conditions with each one's identity, refused answers and the latency summary.
+
 package main
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -109,6 +113,28 @@ func TestMeasurementRefusesIncompleteOrNonEquivalentAnswers(t *testing.T) {
 	defer server.Close()
 	if _, err := measure(server.Client(), pair(server.URL), "cust-001", 1); err == nil {
 		t.Fatal("rate refusal emitted a latency result")
+	}
+}
+
+// A wallet that every condition of a round answers alike but that changes
+// between rounds is not the same successful wallet, so nothing is emitted.
+func TestMeasurementRefusesAWalletThatChangesBetweenRounds(t *testing.T) {
+	var lock sync.Mutex
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lock.Lock()
+		round := calls / 2
+		calls++
+		lock.Unlock()
+		w.Header().Set("X-Service", "orders")
+		if !strings.HasPrefix(r.URL.Path, "/direct") {
+			w.Header().Set("X-Request-Id", "synthetic-reference")
+		}
+		fmt.Fprintf(w, `{"balance_sen":%d}`, 10000+round)
+	}))
+	defer server.Close()
+	if _, err := measure(server.Client(), pair(server.URL), "cust-001", 2); err == nil {
+		t.Fatal("a wallet that changed between rounds was measured as one answer")
 	}
 }
 
