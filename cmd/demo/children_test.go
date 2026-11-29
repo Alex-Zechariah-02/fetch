@@ -1,15 +1,19 @@
 // The internal call keys a run writes: one new key per calling service,
-// named as the services read them, replaced on each run; and stop's report of
-// the children whose exit no watcher received.
+// named as the services read them, replaced on each run; stop's report of
+// the children whose exit no watcher received; and stop letting an
+// interrupted child exit by itself.
 
 package main
 
 import (
 	"bytes"
+	"flag"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
@@ -57,5 +61,53 @@ func TestStopReportsOnlyUnreceivedExits(t *testing.T) {
 	err = c.stop()
 	if err == nil || !strings.Contains(err.Error(), "second stopped") || strings.Contains(err.Error(), "first") || strings.Contains(err.Error(), "exceeded") {
 		t.Fatalf("stop after %s was reported: %v", reported.name, err)
+	}
+}
+
+// TestChildAwaitsInterrupt is the child of TestStopLetsAnInterruptedChildExit
+// when run with the argument await-interrupt; otherwise it does nothing.
+func TestChildAwaitsInterrupt(t *testing.T) {
+	if flag.Arg(0) != "await-interrupt" {
+		return
+	}
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	os.Stdout.WriteString("ready\n")
+	select {
+	case <-interrupts:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no interrupt arrived")
+	}
+	// The pause makes a kill sent after the interrupt land before this exit.
+	time.Sleep(500 * time.Millisecond)
+}
+
+func TestStopLetsAnInterruptedChildExit(t *testing.T) {
+	t.Parallel()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	c := newChildren(dir, 1)
+	if _, err := c.start("waiter", binary, "-test.run=^TestChildAwaitsInterrupt$", "--", "await-interrupt"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		output, err := os.ReadFile(filepath.Join(dir, "waiter.log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(output), "ready") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the child never became ready: %q", output)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := c.stop(); err != nil {
+		t.Fatalf("stop after a clean interrupt: %v", err)
 	}
 }
