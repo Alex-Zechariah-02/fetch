@@ -132,3 +132,17 @@ func TestLogTornTail(t *testing.T) {
 		t.Fatalf("log after a torn tail: %q", data)
 	}
 }
+
+// A torn tail whose line cannot be ended stops the log from opening: it never
+// writes on after the fragment.
+func TestLogTornTailUnwritable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "orders.log")
+	if err := os.WriteFile(path, []byte(`{"seq":1,"kind":"request.adm`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	readOnly := withOpener(func(name string, _ int, _ os.FileMode) (*os.File, error) { return os.Open(name) })
+	if l, err := openLog(path, Storage{}, readOnly); err == nil {
+		l.close()
+		t.Fatal("a log whose torn tail cannot be ended was opened")
+	}
+}

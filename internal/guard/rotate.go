@@ -71,7 +71,8 @@ func (l *securityLog) open() error {
 	if torn {
 		fmt.Fprintf(os.Stderr, "security log %s ends inside a record; its line is ended at offset %d\n", l.path, end)
 		if err := l.persist([]byte("\n")); err != nil {
-			return err
+			l.file = nil
+			return errors.Join(err, file.Close())
 		}
 	}
 	l.written.Store(l.size)
