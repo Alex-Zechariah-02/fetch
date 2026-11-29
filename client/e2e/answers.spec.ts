@@ -4,7 +4,7 @@
 // shown in plain words. The odd answers are written over real ones in the browser, as no Fetch
 // service sends them.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from '@playwright/test'
 import { siteURL } from './env'
 import { addToBasket, demoPassword, follow, orderCard, signIn } from './pages'
 import { person, quiet, useRoles } from './roles'
@@ -16,6 +16,20 @@ const readyJob = {
   subtotal_sen: 1290, delivery_fee_sen: 399, total_sen: 1689, payment: 'cash',
   address: { line1: '12 Jalan Telawi 3', line2: '', postcode: '59100', city: 'Kuala Lumpur', state: 'Wilayah Persekutuan Kuala Lumpur' },
   note: '', status: 'ready', rider: null, timeline: [{ status: 'ready', at: new Date().toISOString() }], created_at: new Date().toISOString(),
+}
+
+// riderTab is a visitor tab holding a stored session of Rider 1, for pages
+// whose answers the test writes itself: no sign-in, so the file stays inside
+// the gateway's sign-in rate. A request the test does not answer is sent with
+// this unusable token and refused, which fails the test.
+async function riderTab(browser: Browser): Promise<Page> {
+  const tab = await person(browser, null)
+  await tab.goto(siteURL + '/', { waitUntil: 'networkidle' })
+  await tab.evaluate(() => {
+    const user = { id: 'rider-01', name: 'Rider 1', email: 'rider1@fetch.test', roles: ['RIDER'], merchant: null, home: '/rider' }
+    sessionStorage.setItem('fetch.session', JSON.stringify({ token: 'stored-for-this-test', expiresAt: Date.now() + 3_600_000, user }))
+  })
+  return tab
 }
 
 test.describe.serial('Answers the app is given', () => {
@@ -171,7 +185,7 @@ test.describe.serial('Answers the app is given', () => {
   })
 
   test('the rider board says when more ready jobs wait than it shows', async ({ browser }) => {
-    const rider = await person(browser, 'rider1@fetch.test')
+    const rider = await riderTab(browser)
     await rider.route('**/orders/jobs*', (route) => route.fulfill({ headers: { 'X-Service': 'orders' }, json: { available: [readyJob], mine: [], next: readyJob.id } }))
     try {
       await rider.goto(siteURL + '/rider', { waitUntil: 'networkidle' })
@@ -183,7 +197,7 @@ test.describe.serial('Answers the app is given', () => {
   })
 
   test('a rider carrying the most deliveries is told why a job was refused', async ({ browser }) => {
-    const rider = await person(browser, 'rider1@fetch.test')
+    const rider = await riderTab(browser)
     await rider.route('**/orders/jobs*', (route) => route.fulfill({ headers: { 'X-Service': 'orders' }, json: { available: [readyJob], mine: [] } }))
     await rider.route('**/orders/pickup/*', (route) => route.fulfill({ status: 409, headers: { 'X-Service': 'orders' }, json: { error: 'delivery_limit', message: 'Deliver one of your orders before taking another job.', field: '' } }))
     try {
