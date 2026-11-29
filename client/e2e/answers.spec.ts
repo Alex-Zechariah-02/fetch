@@ -129,6 +129,30 @@ test.describe.serial('Answers the app is given', () => {
     await visitor.context().close()
   })
 
+  test('a sign-in answer that arrives after the person left the sign-in page keeps them where they went', async ({ browser }) => {
+    const visitor = await person(browser, null)
+    let release!: () => void
+    const held = new Promise<void>((done) => { release = done })
+    await visitor.route('**/accounts/login', async (route) => {
+      const response = await route.fetch()
+      await held
+      await route.fulfill({ response })
+    })
+    await visitor.goto(siteURL + '/signin', { waitUntil: 'networkidle' })
+    await visitor.getByLabel('Email').fill('rider1@fetch.test')
+    await visitor.getByLabel('Password', { exact: true }).fill(demoPassword)
+    await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await follow(visitor, '/store/MER-005')
+    await expect(visitor.getByRole('heading', { level: 1, name: 'Sign in to Fetch' })).toHaveCount(0)
+    const answered = visitor.waitForResponse('**/accounts/login')
+    release()
+    await answered
+    await quiet(visitor)
+    expect(new URL(visitor.url()).pathname).toBe('/store/MER-005')
+    await expect.poll(() => visitor.evaluate(() => sessionStorage.getItem('fetch.session'))).toContain('rider1@fetch.test')
+    await visitor.context().close()
+  })
+
   test('a list read across pages that stops at its page limit says older entries are not listed', async ({ browser }) => {
     const customer = await person(browser, 'customer1@fetch.test')
     let pages = 0

@@ -1,4 +1,7 @@
-import { useState, type FormEvent } from 'react'
+// The sign-in page: the form that signs this tab in through Fetch Accounts,
+// and the demonstration accounts that fill it.
+
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Eye, EyeSlash } from '@phosphor-icons/react'
 import { describe, type Problem } from '../lib/messages'
 import { navigate, useLocation } from '../lib/router'
@@ -25,6 +28,12 @@ const demoAccounts: { name: string; email: string; roles: Role[]; note?: string 
   { name: 'Admin 2', email: 'admin2@fetch.test', roles: ['SUPPORT', 'OPERATIONS'] },
 ]
 
+// emailForm is the shape of an email address the form sends: Fetch Accounts decides the rest.
+const emailForm = /^[^\s@]+@[^\s@]+$/
+
+// An attempt is the form's sign-in: idle, sending, or refused with its problem.
+type Attempt = { state: 'idle' } | { state: 'sending' } | { state: 'refused'; problem: Problem }
+
 // next must be a path on this site: never an absolute or protocol-relative URL.
 function safeNext(value: string | null): string | null {
   return value && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\') ? value : null
@@ -37,31 +46,38 @@ export function SignInPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<Problem | null>(null)
+  const [attempt, setAttempt] = useState<Attempt>({ state: 'idle' })
   const [tried, setTried] = useState(false)
-  const emailError = tried && !/^[^\s@]+@[^\s@]+$/.test(email.trim()) ? 'Enter the email address of your Fetch account.' : null
+  // shown is false once the page has gone: a late answer still signs the tab in, but never moves it.
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
+  const emailError = tried && !emailForm.test(email.trim()) ? 'Enter the email address of your Fetch account.' : null
   const passwordError = tried && !password ? 'Enter your password.' : null
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setTried(true)
-    if (!/^[^\s@]+@[^\s@]+$/.test(email.trim()) || !password) return
-    setBusy(true)
-    setProblem(null)
+    if (!emailForm.test(email.trim()) || !password) return
+    setAttempt({ state: 'sending' })
     const answer = await signIn(email.trim().toLowerCase(), password)
-    setBusy(false)
+    if (!shown.current) return
     if (answer.kind === 'ok') {
       navigate(next ?? answer.data.user.home, { replace: true })
       return
     }
-    setProblem(describe(answer))
+    const problem = describe(answer)
+    setAttempt(problem ? { state: 'refused', problem } : { state: 'idle' })
   }
 
   const choose = (address: string) => {
     setEmail(address)
     setPassword(demoPassword)
-    setProblem(null)
+    setAttempt({ state: 'idle' })
   }
 
   return (
@@ -80,8 +96,8 @@ export function SignInPage() {
               {show ? <EyeSlash size={18} /> : <Eye size={18} />}
             </button>
           </div>
-          {problem && <ProblemNotice problem={problem} />}
-          <Button type="submit" size="lg" block busy={busy} busyLabel="Signing in…">Sign in</Button>
+          {attempt.state === 'refused' && <ProblemNotice problem={attempt.problem} />}
+          <Button type="submit" size="lg" block busy={attempt.state === 'sending'} busyLabel="Signing in…">Sign in</Button>
           <p className="text-xs text-ink-3">This tab stays signed in until you close it or sign out. Other tabs can be other people.</p>
         </form>
       </section>
