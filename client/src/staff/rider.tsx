@@ -1,3 +1,6 @@
+// The rider job board: the first page of ready jobs, longest waiting first,
+// beside the rider's own deliveries, refreshed every 5 s.
+
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
 import type { Jobs } from '../lib/types'
@@ -5,9 +8,9 @@ import { Button } from '../ui/button'
 import { Loading, ProblemNotice, RefreshProblem, Skeleton } from '../ui/notice'
 import { Column, OrderCard, WorkspaceTitle, useAction } from './staff'
 
-// The rider job board: ready orders any rider may take, and the rider's
-// own deliveries. When two riders tap the same job, the Orders service lets
-// the first win and refuses the second (409 already_assigned).
+// When two riders tap the same job, the Orders service lets the first win and
+// refuses the second (409 already_assigned); a rider carrying 20 deliveries
+// is refused another (409 delivery_limit).
 export function RiderPage() {
   // Every 5 s: riders compete for ready jobs, so a new one must appear quickly.
   const jobs = useQuery<Jobs>('/orders/jobs', { poll: 5_000 })
@@ -36,6 +39,7 @@ export function RiderPage() {
               {jobs.data.available.map((o) => (
                 <OrderCard key={o.id} order={o} view="rider" problem={cardProblem(o.id)} action={<Button block busyLabel="Taking…" busy={action.busy === o.id} disabled={action.blocked(o.id)} onClick={() => void action.run(o.id, `/orders/pickup/${encodeURIComponent(o.id)}`, { object: `taking ${o.id}`, done: 'assigned to you', check: 'Look for it under Your deliveries' })}>Take this job</Button>} />
               ))}
+              {jobs.data.next && <p className="px-2 pb-2 text-sm text-ink-3">Showing the 50 jobs waiting longest. Newer ones appear here as these are taken.</p>}
             </Column>
           </div>
         )}

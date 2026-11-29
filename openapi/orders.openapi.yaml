@@ -223,6 +223,22 @@ paths:
   /orders/jobs:
     get:
       operationId: jobs
+      parameters:
+        - description: Most ready jobs on a page, oldest first.
+          in: query
+          name: limit
+          required: false
+          schema:
+            default: 50
+            maximum: 100
+            minimum: 1
+            type: integer
+        - description: The last ready job ID of the previous page.
+          in: query
+          name: after
+          required: false
+          schema:
+            type: string
       security:
         - bearer: []
       x-fetch-access: allow

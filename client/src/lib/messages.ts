@@ -48,6 +48,7 @@ const service: Record<string, string> = {
   insufficient_wallet: 'Your Fetch wallet doesn’t have enough.',
   invalid_transition: 'This has already moved on.',
   already_assigned: 'Another rider has already taken this job.',
+  delivery_limit: 'You’re already carrying 20 deliveries.',
   idempotency_conflict: 'This order was already sent with different details.',
   invalid_credentials: 'That email and password don’t match a Fetch account.',
   invalid_change: 'There’s nothing to change.',

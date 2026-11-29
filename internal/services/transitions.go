@@ -74,6 +74,9 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 			return failure(409, "invalid_transition", "That action is not available for the current order status.", "")
 		}
 	}
+	if action == "pickup" && len(d.carried(subject)) >= maxCarried {
+		return failure(409, "delivery_limit", "Deliver one of your orders before taking another job.", "")
+	}
 	if action == "pickup" {
 		rider := subject
 		order.Rider = &rider

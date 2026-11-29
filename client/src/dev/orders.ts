@@ -120,6 +120,7 @@ export function addOrders() {
     if (!order) return err(404, 'not_found', 'No such order.')
     if (order.rider && order.rider !== user.id) return err(409, 'already_assigned', 'Another rider picked this order up first.')
     if (order.status !== 'ready') return err(409, 'invalid_transition', 'This order is not ready for pickup.')
+    if (seed.orders.filter((o) => o.rider === user.id && o.status === 'picked_up').length >= 20) return err(409, 'delivery_limit', 'Deliver one of your orders before taking another job.')
     order.rider = user.id
     return move(order, 'picked_up')
   })

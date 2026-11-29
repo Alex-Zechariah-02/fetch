@@ -9,12 +9,15 @@ import (
 	"slices"
 )
 
-// Page sizes: most lists default to 20; a merchant's board and the support
-// lists, which a screen shows whole, to 50. No page is larger than 100.
+// Page sizes: most lists default to 20; a merchant's board, a rider's jobs
+// and the support lists, which a screen shows whole, to 50. No page is
+// larger than 100. A rider carries at most maxCarried orders at once, which
+// bounds the rider's own list.
 const (
 	defaultPage = 20
 	boardPage   = 50
 	maxPage     = 100
+	maxCarried  = 20
 )
 
 // page answers the order lists: support and operations see every order, a
@@ -80,4 +83,52 @@ func (d *orders) page(r *http.Request, path, subject string) result {
 		response["epoch"] = d.epoch
 	}
 	return result{status: 200, body: response}
+}
+
+// jobs is a rider's board: one page of ready, unassigned orders, oldest
+// first so the longest-waiting job comes first, and every order the rider
+// carries.
+func (d *orders) jobs(r *http.Request, subject string) result {
+	q, ok := query(r, "limit", "after")
+	if !ok {
+		return invalidQuery()
+	}
+	n, after, ok := pagination(q, boardPage)
+	if !ok {
+		return invalidQuery()
+	}
+	if !hasRole(r, "RIDER") {
+		return notFound()
+	}
+	start := 0
+	if after != "" {
+		position, found := d.index[after]
+		if !found {
+			return invalidQuery()
+		}
+		start = position + 1
+	}
+	// One job past the page shows whether another page follows.
+	available := []Order{}
+	for i := start; i < len(d.list) && len(available) <= n; i++ {
+		if d.list[i].Status == "ready" && d.list[i].Rider == nil {
+			available = append(available, d.list[i])
+		}
+	}
+	response := map[string]any{"available": available[:min(n, len(available))], "mine": d.carried(subject)}
+	if len(available) > n {
+		response["next"] = available[n-1].ID
+	}
+	return result{status: 200, body: response}
+}
+
+// carried is every order rider has picked up and not yet delivered.
+func (d *orders) carried(rider string) []Order {
+	mine := []Order{}
+	for _, order := range d.list {
+		if order.Rider != nil && *order.Rider == rider && order.Status == "picked_up" {
+			mine = append(mine, order)
+		}
+	}
+	return mine
 }

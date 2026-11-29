@@ -239,22 +239,7 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 		return result{status: 200, body: map[string]any{"order": map[string]string{"id": order.ID, "customer": order.Customer}}}
 	}
 	if path == "/orders/jobs" {
-		if _, ok := query(r); !ok {
-			return invalidQuery()
-		}
-		if !hasRole(r, "RIDER") {
-			return notFound()
-		}
-		available, mine := []Order{}, []Order{}
-		for _, order := range d.list {
-			if order.Status == "ready" && order.Rider == nil {
-				available = append(available, order)
-			}
-			if order.Rider != nil && *order.Rider == subject && order.Status == "picked_up" {
-				mine = append(mine, order)
-			}
-		}
-		return result{status: 200, body: map[string]any{"available": available, "mine": mine}}
+		return d.jobs(r, subject)
 	}
 	if path == "/orders" || path == "/orders/mine" || path == "/orders/merchant" || path == "/internal/orders" {
 		return d.page(r, path, subject)

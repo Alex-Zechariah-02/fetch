@@ -58,7 +58,7 @@ export interface Order {
 }
 
 export interface Quote { merchant: string; delivery_fee_sen: number; free_delivery: boolean; reason: string | null }
-export interface Jobs { available: Order[]; mine: Order[] }
+export interface Jobs { available: Order[]; mine: Order[]; next?: string }
 
 export interface Ticket {
   id: string

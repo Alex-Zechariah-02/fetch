@@ -1,12 +1,22 @@
 // How the app treats what it is given: a visitor's basket survives signing
-// in, a lapsed person's does not, an unusable Fetch Accounts answer never becomes a session, and an
-// error code the app does not know is shown in plain words. The odd answers
-// are written over real ones in the browser, as no Fetch service sends them.
+// in, a lapsed person's does not, an unusable Fetch Accounts answer never becomes a session, a
+// rider's board shows its page limit and delivery cap, and an error code the app does not know is
+// shown in plain words. The odd answers are written over real ones in the browser, as no Fetch
+// service sends them.
 
 import { expect, test, type Page } from '@playwright/test'
 import { siteURL } from './env'
-import { addToBasket, demoPassword, follow, signIn } from './pages'
+import { addToBasket, demoPassword, follow, orderCard, signIn } from './pages'
 import { person, quiet, useRoles } from './roles'
+
+// readyJob is a ready order no rider has taken, as Orders answers it.
+const readyJob = {
+  id: 'ORD-9001', customer: 'cust-001', merchant: 'MER-001', merchant_name: 'Warung Nasi Lemak',
+  items: [{ item: 'ITM-001', name: 'Nasi Lemak Ayam Goreng', quantity: 1, unit_price_sen: 1290 }],
+  subtotal_sen: 1290, delivery_fee_sen: 399, total_sen: 1689, payment: 'cash',
+  address: { line1: '12 Jalan Telawi 3', line2: '', postcode: '59100', city: 'Kuala Lumpur', state: 'Wilayah Persekutuan Kuala Lumpur' },
+  note: '', status: 'ready', rider: null, timeline: [{ status: 'ready', at: new Date().toISOString() }], created_at: new Date().toISOString(),
+}
 
 test.describe.serial('Answers the app is given', () => {
   useRoles()
@@ -133,6 +143,33 @@ test.describe.serial('Answers the app is given', () => {
       await expect(customer.getByText('Showing your most recent requests. Older ones are not listed here.')).toBeVisible()
     } finally {
       await customer.unroute('**/support/mine*')
+    }
+  })
+
+  test('the rider board says when more ready jobs wait than it shows', async ({ browser }) => {
+    const rider = await person(browser, 'rider1@fetch.test')
+    await rider.route('**/orders/jobs*', (route) => route.fulfill({ headers: { 'X-Service': 'orders' }, json: { available: [readyJob], mine: [], next: readyJob.id } }))
+    try {
+      await rider.goto(siteURL + '/rider', { waitUntil: 'networkidle' })
+      await expect(orderCard(rider, readyJob.id)).toBeVisible()
+      await expect(rider.getByText('Showing the 50 jobs waiting longest. Newer ones appear here as these are taken.')).toBeVisible()
+    } finally {
+      await rider.unroute('**/orders/jobs*')
+    }
+  })
+
+  test('a rider carrying the most deliveries is told why a job was refused', async ({ browser }) => {
+    const rider = await person(browser, 'rider1@fetch.test')
+    await rider.route('**/orders/jobs*', (route) => route.fulfill({ headers: { 'X-Service': 'orders' }, json: { available: [readyJob], mine: [] } }))
+    await rider.route('**/orders/pickup/*', (route) => route.fulfill({ status: 409, headers: { 'X-Service': 'orders' }, json: { error: 'delivery_limit', message: 'Deliver one of your orders before taking another job.', field: '' } }))
+    try {
+      await rider.goto(siteURL + '/rider', { waitUntil: 'networkidle' })
+      await orderCard(rider, readyJob.id).getByRole('button', { name: 'Take this job' }).click()
+      await expect(orderCard(rider, readyJob.id)).toContainText('You’re already carrying 20 deliveries.')
+      await expect(orderCard(rider, readyJob.id)).toContainText('Deliver one of your orders before taking another job.')
+    } finally {
+      await rider.unroute('**/orders/jobs*')
+      await rider.unroute('**/orders/pickup/*')
     }
   })
 
