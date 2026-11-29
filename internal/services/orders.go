@@ -65,6 +65,9 @@ type orders struct {
 	idempotency    map[string]savedOrderResult
 	reservations   map[string]string
 	pendingRelease map[string]bool
+	// resume is the last pending release a compensation turn tried; the next
+	// turn starts after it.
+	resume string
 	// outside runs a call to Inventory without the service lock; locked runs
 	// the compensation worker's turns under it.
 	outside func(context.Context, func())
@@ -101,6 +104,7 @@ func (d *orders) reset() {
 	d.idempotency = map[string]savedOrderResult{}
 	d.reservations = map[string]string{}
 	d.pendingRelease = map[string]bool{}
+	d.resume = ""
 	d.releasing = map[string]bool{}
 	d.placing = map[string]chan struct{}{}
 	d.epoch++

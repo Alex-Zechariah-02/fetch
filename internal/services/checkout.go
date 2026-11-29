@@ -148,8 +148,8 @@ func (d *orders) retry() {
 		}
 		settled, pending := true, false
 		d.locked(func() {
-			keys := slices.Sorted(maps.Keys(d.pendingRelease))
-			for _, key := range keys[:min(len(keys), retryBatch)] {
+			turn := d.turn()
+			for _, key := range turn {
 				if !d.releasing[key] && !d.release(context.Background(), key) {
 					settled = false
 				}
@@ -166,6 +166,22 @@ func (d *orders) retry() {
 			delay = min(2*delay, maxReleaseDelay)
 		}
 	}
+}
+
+// turn picks the pending releases of one compensation turn: up to retryBatch
+// in key order, starting after the last key the previous turn tried and
+// wrapping around, so keys Inventory keeps refusing never hold back the rest.
+func (d *orders) turn() []string {
+	keys := slices.Sorted(maps.Keys(d.pendingRelease))
+	start, found := slices.BinarySearch(keys, d.resume)
+	if found {
+		start++
+	}
+	turn := slices.Concat(keys[start:], keys[:start])[:min(len(keys), retryBatch)]
+	if len(turn) > 0 {
+		d.resume = turn[len(turn)-1]
+	}
+	return turn
 }
 
 const (
