@@ -1,8 +1,8 @@
 // The Support API: customers open tickets and reply, support agents read
 // the queue, answer and resolve. Tickets live in memory, the newest
 // keptTickets of them, each with at most maxMessages messages. A ticket's
-// order reference is checked with Orders once, at creation: it must be one
-// of the customer's own orders.
+// order reference is checked once, at creation: it must have the form of an
+// order ID and be, by Orders' answer, one of the customer's own orders.
 
 package services
 
@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -45,7 +46,8 @@ const (
 	minSubject  = 5
 	maxSubject  = 120
 	maxMessage  = 2000
-	orderLen    = 8
+	minOrder    = 8
+	maxOrder    = 23
 	minRef      = 16
 	maxRef      = 64
 )
@@ -107,7 +109,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			return *rejected
 		}
 		// The lengths bound one stored ticket; a value outside them is refused with 400.
-		if !length(request.Subject, minSubject, maxSubject) || !length(request.Message, 1, maxMessage) || request.Order != nil && !length(*request.Order, orderLen, orderLen) || request.RequestRef != nil && !length(*request.RequestRef, minRef, maxRef) {
+		if !length(request.Subject, minSubject, maxSubject) || !length(request.Message, 1, maxMessage) || request.Order != nil && !orderReference(*request.Order) || request.RequestRef != nil && !length(*request.RequestRef, minRef, maxRef) {
 			return failure(400, "invalid_request", "Check the ticket subject, message and references.", "")
 		}
 		if request.Order != nil {
@@ -194,4 +196,19 @@ func displayName(id string) string {
 		return user.Name
 	}
 	return id
+}
+
+// orderReference reports that value has the form of an order ID Orders makes:
+// ORD- and 4 to 19 ASCII digits, minOrder to maxOrder characters in all.
+func orderReference(value string) bool {
+	digits, found := strings.CutPrefix(value, "ORD-")
+	if !found || len(value) < minOrder || len(value) > maxOrder {
+		return false
+	}
+	for _, digit := range []byte(digits) {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
 }
