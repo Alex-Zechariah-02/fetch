@@ -207,9 +207,10 @@ func (e event) line() string {
 	return strings.Join(fields, " ")
 }
 
-// events prints the gateway's request events from the audit file, oldest
-// first: every event of one request, or the last N.
-func events(args []string) error {
+// events prints the gateway's request events from the audit file to out,
+// oldest first: every event of one request, or the last N; notes on what was
+// searched go to diagnostics.
+func events(args []string, out, diagnostics io.Writer) error {
 	set := flag.NewFlagSet("events", flag.ContinueOnError)
 	requestID := set.String("request", "", "request id shown by the website")
 	// Twenty fills a screen of events; the range check below keeps the value to maxLast.
@@ -255,14 +256,14 @@ func events(args []string) error {
 		return err
 	}
 	for i := range matched {
-		fmt.Println(matched[(next+i)%len(matched)].line())
+		fmt.Fprintln(out, matched[(next+i)%len(matched)].line())
 	}
-	fmt.Fprintln(os.Stderr, "events: searched only the active audit file; retained rotated files were not searched")
+	fmt.Fprintln(diagnostics, "events: searched only the active audit file; retained rotated files were not searched")
 	if malformed > 0 {
-		fmt.Fprintf(os.Stderr, "events: skipped %d malformed or partial records\n", malformed)
+		fmt.Fprintf(diagnostics, "events: skipped %d malformed or partial records\n", malformed)
 	}
 	if len(matched) == 0 {
-		fmt.Fprintln(os.Stderr, "events: no matching records in the active file; this does not establish non-arrival")
+		fmt.Fprintln(diagnostics, "events: no matching records in the active file; this does not establish non-arrival")
 	}
 	return nil
 }

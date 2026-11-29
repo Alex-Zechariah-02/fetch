@@ -96,7 +96,6 @@ func serveFetch(ctx context.Context, dir string, listener net.Listener, handler 
 		case err := <-served:
 			return fmt.Errorf("the shop server stopped (%v)", err)
 		case result := <-running.exited:
-			running.received()
 			fmt.Printf("service %s stopped (%v); its requests now fail\n", result.name, result.err)
 		}
 	}

@@ -1,37 +1,38 @@
+// Tests of demo events: the request events of the active audit file, what
+// it says it did not search, and output larger than any pipe buffer.
+
 package main
 
 import (
-	"io"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 func readEvents(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	stdout, stderr := os.Stdout, os.Stderr
-	outRead, outWrite, err := os.Pipe()
-	if err != nil {
+	var output, diagnostic strings.Builder
+	err := events(args, &output, &diagnostic)
+	return output.String(), diagnostic.String(), err
+}
+
+func TestEventsLargeOutput(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var lines strings.Builder
+	for i := range maxLast {
+		fmt.Fprintf(&lines, "{\"kind\":\"request.forwarded\",\"request_id\":\"request-%05d\",\"status\":200}\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, auditFile), []byte(lines.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	errRead, errWrite, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
+	output, _, err := readEvents(t, "-dir", dir, "-last", strconv.Itoa(maxLast))
+	if err != nil || strings.Count(output, "\n") != maxLast {
+		t.Fatalf("%d lines, %v", strings.Count(output, "\n"), err)
 	}
-	os.Stdout, os.Stderr = outWrite, errWrite
-	defer func() { os.Stdout, os.Stderr = stdout, stderr }()
-	err = events(args)
-	outWrite.Close()
-	errWrite.Close()
-	output, outErr := io.ReadAll(outRead)
-	diagnostic, diagErr := io.ReadAll(errRead)
-	outRead.Close()
-	errRead.Close()
-	if outErr != nil || diagErr != nil {
-		t.Fatalf("reading events output: %v %v", outErr, diagErr)
-	}
-	return string(output), string(diagnostic), err
 }
 
 func TestEventsActiveFileContract(t *testing.T) {

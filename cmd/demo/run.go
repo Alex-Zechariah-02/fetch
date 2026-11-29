@@ -171,7 +171,6 @@ func (c *children) runGateway(ctx context.Context, gateway string, addresses []s
 		}
 		select {
 		case result := <-c.exited:
-			c.received()
 			return fmt.Errorf("%s exited before admission status (%v); see its log in %s", result.name, result.err, c.dir)
 		case <-ctx.Done():
 			return nil
@@ -207,7 +206,6 @@ func (c *children) supervise(ctx context.Context, log *gatewayLog, site *stopped
 		case <-site.wait():
 			return errors.New("the website stopped; stopping the demonstration")
 		case result := <-c.exited:
-			c.received()
 			if ctx.Err() != nil {
 				fmt.Println("stopping")
 				return nil

@@ -74,3 +74,19 @@ func TestKeyIDNamesAParseFailure(t *testing.T) {
 		t.Fatalf("corrupt key: %v", err)
 	}
 }
+
+func TestFetchCertFilesFollowChecks(t *testing.T) {
+	t.Parallel()
+	folder := filepath.Join(writeDeployment(t, "checks"), "fetch")
+	if err := os.Remove(filepath.Join(folder, assertionSetFile)); err != nil {
+		t.Fatal(err)
+	}
+	for _, checks := range []hostChecks{noChecks, builtinChecks} {
+		if _, err := certFolder(folder, fetchCertFiles(checks)...); err != nil {
+			t.Errorf("checks %d without the assertion key set: %v", checks, err)
+		}
+	}
+	if _, err := certFolder(folder, fetchCertFiles(gatewayChecks)...); err == nil || !strings.Contains(err.Error(), assertionSetFile) {
+		t.Fatalf("gateway checks without the assertion key set: %v", err)
+	}
+}

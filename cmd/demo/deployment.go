@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -114,25 +115,45 @@ func checkFiles(dir string) error {
 
 const maxIdentityBytes = 4096
 
-// readIdentity reads dir's identity as setup wrote it: one object, nothing after it.
+// decodeIdentity reads the identity file at path into identity: one object of
+// known members, nothing after it, and no more than maxIdentityBytes in all.
+func decodeIdentity(path string, identity any) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxIdentityBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxIdentityBytes {
+		return fmt.Errorf("%s is larger than %d bytes", path, maxIdentityBytes)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(identity); err != nil {
+		return err
+	}
+	// A second value or trailing text means this is not the identity that setup wrote.
+	if _, err := decoder.Token(); err != io.EOF {
+		return errors.New("data after the identity")
+	}
+	return nil
+}
+
+// readIdentity reads dir's identity as setup wrote it.
 func readIdentity(dir string) (demoIdentity, error) {
 	var identity demoIdentity
 	if _, err := os.Lstat(filepath.Join(dir, "caddy.json")); !errors.Is(err, os.ErrNotExist) {
 		return identity, errors.New("legacy Caddy demonstration configuration is unsupported; create a new native demonstration directory")
 	}
-	file, err := os.Open(filepath.Join(dir, identityFile))
-	if err != nil {
+	path := filepath.Join(dir, identityFile)
+	if _, err := os.Lstat(path); err != nil {
 		return identity, fmt.Errorf("not an identified demonstration directory: %w", err)
 	}
-	defer file.Close()
-	decoder := json.NewDecoder(io.LimitReader(file, maxIdentityBytes))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&identity); err != nil {
+	if err := decodeIdentity(path, &identity); err != nil {
 		return identity, fmt.Errorf("invalid demonstration identity: %w", err)
-	}
-	// A second value or trailing text means this is not the identity that setup wrote.
-	if _, err := decoder.Token(); err != io.EOF {
-		return identity, errors.New("data after the demonstration identity")
 	}
 	return identity, nil
 }
@@ -198,24 +219,14 @@ func checkEarlierDemoForFresh(dir string) error {
 	if _, err := os.Lstat(filepath.Join(dir, "caddy.json")); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("earlier Caddy state is not an identified native demo")
 	}
-	file, err := os.Open(filepath.Join(dir, identityFile))
-	if err != nil {
-		return err
-	}
-	defer file.Close()
 	var identity struct {
 		Format    string `json:"format"`
 		Directory string `json:"directory"`
 		Config    string `json:"config_sha256"`
 		Secret    string `json:"fixture_secret_sha256"`
 	}
-	decoder := json.NewDecoder(io.LimitReader(file, maxIdentityBytes))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&identity) != nil {
-		return errors.New("invalid earlier demo identity")
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return errors.New("data after earlier demo identity")
+	if err := decodeIdentity(filepath.Join(dir, identityFile), &identity); err != nil {
+		return fmt.Errorf("invalid earlier demo identity: %w", err)
 	}
 	config, err := demoDigest(filepath.Join(dir, configFile))
 	if err != nil {

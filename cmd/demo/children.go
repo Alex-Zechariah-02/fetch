@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
@@ -22,15 +23,15 @@ type processExit struct {
 	err  error
 }
 
-// children are the processes started for one demonstration. running counts
-// those whose exit has not been received yet, so stop waits for exactly the
-// rest; whoever receives from exited must call received.
+// children are the processes started for one demonstration. A watcher may
+// receive from exited to report a child's exit as it happens; stop waits
+// for every reaper and reports the exits nobody received.
 type children struct {
 	dir       string
 	exited    chan processExit
 	processes []*exec.Cmd
 	names     []string
-	running   int
+	reapers   sync.WaitGroup
 	// keySet, when set, is the gateway's public key file: the four APIs
 	// then answer only requests carrying its signed assertion.
 	keySet string
@@ -74,16 +75,15 @@ func (c *children) start(name, binary string, args ...string) (int64, error) {
 	}
 	c.processes = append(c.processes, cmd)
 	c.names = append(c.names, name)
-	c.running++
+	c.reapers.Add(1)
 	go func() {
+		defer c.reapers.Done()
 		err := cmd.Wait()
 		logFile.Close()
 		c.exited <- processExit{name: name, err: err}
 	}()
 	return info.Size(), nil
 }
-
-func (c *children) received() { c.running-- }
 
 // stop interrupts every child, waits up to 12 seconds for all of them and then
 // kills the rest. It returns every child's failure.
@@ -96,24 +96,34 @@ func (c *children) stop() error {
 			process.Process.Kill()
 		}
 	}
+	reaped := make(chan struct{})
+	go func() {
+		c.reapers.Wait()
+		close(reaped)
+	}()
 	// 12 s: generous for a clean shutdown, short enough that a stuck child delays exit by seconds.
 	timer := time.NewTimer(12 * time.Second)
 	defer timer.Stop()
-	for c.running > 0 {
+	select {
+	case <-reaped:
+	case <-timer.C:
+		for _, process := range c.processes {
+			process.Process.Kill()
+		}
+		stopErr = errors.New("child shutdown exceeded 12s; remaining processes killed")
+	}
+	// Every reaper sends once into a buffer with a slot per child, so the
+	// exits nobody received are all waiting here.
+	for {
 		select {
 		case result := <-c.exited:
-			c.received()
 			if result.err != nil {
 				stopErr = errors.Join(stopErr, fmt.Errorf("%s stopped: %w; see its log in %s", result.name, result.err, c.dir))
 			}
-		case <-timer.C:
-			for _, process := range c.processes {
-				process.Process.Kill()
-			}
-			return errors.Join(stopErr, errors.New("child shutdown exceeded 12s; remaining processes killed"))
+		default:
+			return stopErr
 		}
 	}
-	return stopErr
 }
 
 // fetchHost is how the Fetch host of a two-host setup serves the APIs,
@@ -220,7 +230,6 @@ func (c *children) awaitListening(ctx context.Context, addresses []string, deadl
 		for !dialable(address) {
 			select {
 			case result := <-c.exited:
-				c.received()
 				return fmt.Errorf("%s exited during startup (%v); see %s", result.name, result.err, filepath.Join(c.dir, result.name+".log"))
 			case <-ctx.Done():
 				return errCancelled

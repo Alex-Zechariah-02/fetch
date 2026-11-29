@@ -131,7 +131,7 @@ func main() {
 		"token":   token,
 		"tokens":  tokens,
 		"reset":   reset,
-		"events":  events,
+		"events":  func(args []string) error { return events(args, os.Stdout, os.Stderr) },
 		"attack":  attack,
 		"keys":    keys,
 		"policy":  policy,

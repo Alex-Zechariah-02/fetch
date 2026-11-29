@@ -93,7 +93,6 @@ func TestChildLogIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-c.exited
-	c.received()
 	previous, err := os.Stat(filepath.Join(dir, "child.previous.log"))
 	if err != nil || previous.Size() != logLimit || start != 0 {
 		t.Fatalf("the full log was not moved aside: %v, start %d", err, start)

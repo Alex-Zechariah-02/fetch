@@ -43,7 +43,7 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 	if bind.Unmap() == services.InternalHost {
 		return errors.New("-bind takes another address than 127.0.0.1, where the services call each other")
 	}
-	folder, err := certFolder(certs, caFile, serverCertFile, serverKeyFile, privateKeyFile, assertionSetFile)
+	folder, err := certFolder(certs, fetchCertFiles(checks)...)
 	if err != nil {
 		return err
 	}
@@ -97,6 +97,16 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 	first, last := deployedAddress(fetchServices[0].listen, bind), deployedAddress(fetchServices[len(fetchServices)-1].listen, bind)
 	banner := hostBanner(checks, first, last, site, bind.String())
 	return serveFetch(ctx, dir, listener, shopSite, serviceBinary, accountsBinary, host, checks == builtinChecks, banner)
+}
+
+// fetchCertFiles are the files a Fetch host's certs folder must hold: the
+// gateway's assertion key set only when the APIs require its assertion.
+func fetchCertFiles(checks hostChecks) []string {
+	files := []string{caFile, serverCertFile, serverKeyFile, privateKeyFile}
+	if checks == gatewayChecks {
+		files = append(files, assertionSetFile)
+	}
+	return files
 }
 
 // gatewayRole is demo up -role gateway: the gateway alone, with its state in

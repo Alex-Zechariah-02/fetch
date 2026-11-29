@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
@@ -199,21 +200,34 @@ func prepareGateway(state string, firstRun bool, secret, password string) error 
 }
 
 // checkReused compares a deployment a later run reuses with what this run
-// would create. It refuses when the stored baseline sends the APIs to another
-// host or the settings name another certificate folder, since the gateway
-// would then reach the wrong Fetch or with old certificates; it notes when
-// only the baseline's content differs, as the confirmed policy stays as it is.
+// would create. It refuses when the stored baseline sends the APIs to other
+// hosts, when the settings name another certificate folder for Fetch, or when
+// either cannot be read, since the gateway would then reach the wrong Fetch or
+// with old certificates; it notes when only the baseline's content differs, as
+// the confirmed policy stays as it is.
 func checkReused(state string, baseline map[string]any, ca string) error {
 	stored, err := os.ReadFile(filepath.Join(state, baselineFile))
 	if err != nil {
 		return err
 	}
 	want := indented(baseline)
-	if before, now := upstreamHost(stored), upstreamHost(want); before != now {
-		return fmt.Errorf("this deployment sends its APIs to %s, this run to %s: run with the earlier address, or start over with -fresh", before, now)
+	before, err := upstreamHosts(stored)
+	if err != nil {
+		return fmt.Errorf("this deployment's %s cannot be read (%w): start over with -fresh", baselineFile, err)
+	}
+	now, err := upstreamHosts(want)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(before, now) {
+		return fmt.Errorf("this deployment sends its APIs to %s, this run to %s: run with the earlier address, or start over with -fresh", strings.Join(before, ", "), strings.Join(now, ", "))
 	}
 	if ca != "" {
-		if named := settingsCA(state); named != ca {
+		named, err := settingsCA(state)
+		if err != nil {
+			return fmt.Errorf("this deployment's settings cannot be read (%w): start over with -fresh", err)
+		}
+		if named != ca {
 			return fmt.Errorf("this deployment's settings name the certificates in %s, this run %s: pass the earlier folder, or start over with -fresh", filepath.Dir(named), filepath.Dir(ca))
 		}
 	}
@@ -223,41 +237,49 @@ func checkReused(state string, baseline map[string]any, ca string) error {
 	return nil
 }
 
-// upstreamHost is the host of the first upstream in a baseline document, or "".
-func upstreamHost(document []byte) string {
+// upstreamHosts is the host of every upstream in a baseline document, in order.
+func upstreamHosts(document []byte) ([]string, error) {
 	var policy struct {
 		Upstreams []struct {
 			Dial string `json:"dial"`
 			URL  string `json:"url"`
 		} `json:"upstreams"`
 	}
-	if json.Unmarshal(document, &policy) != nil || len(policy.Upstreams) == 0 {
-		return ""
+	if err := json.Unmarshal(document, &policy); err != nil {
+		return nil, err
 	}
-	address := strings.TrimPrefix(policy.Upstreams[0].URL, "https://") + policy.Upstreams[0].Dial
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return address
+	hosts := []string{}
+	for _, upstream := range policy.Upstreams {
+		address := strings.TrimPrefix(upstream.URL, "https://") + upstream.Dial
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			host = address
+		}
+		hosts = append(hosts, host)
 	}
-	return host
+	return hosts, nil
 }
 
-// settingsCA is the CA file the first upstream TLS profile of state's
-// settings names, or "".
-func settingsCA(state string) string {
+// settingsCA is the CA file the Fetch TLS profile of state's settings names.
+func settingsCA(state string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(state, configFile))
 	if err != nil {
-		return ""
+		return "", err
 	}
 	var settings struct {
 		Upstream struct {
 			Profiles []tlsProfile `json:"tls_profiles"`
 		} `json:"upstream"`
 	}
-	if json.Unmarshal(data, &settings) != nil || len(settings.Upstream.Profiles) == 0 {
-		return ""
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return "", err
 	}
-	return settings.Upstream.Profiles[0].CAFile
+	for _, profile := range settings.Upstream.Profiles {
+		if profile.ID == fetchProfile {
+			return profile.CAFile, nil
+		}
+	}
+	return "", fmt.Errorf("%s names no %s TLS profile", configFile, fetchProfile)
 }
 
 // printSignIns prints only the deliberately public fictional demo credentials.

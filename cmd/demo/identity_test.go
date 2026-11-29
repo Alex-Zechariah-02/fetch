@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"net/netip"
 	"os"
@@ -110,5 +111,57 @@ func TestDefaultHomeIsADataFolder(t *testing.T) {
 	t.Setenv("HOME", data)
 	if home, err := homeFolder(""); err != nil || home != filepath.Join(data, ".local", "share", "EAT40005-demo") {
 		t.Fatalf("home with a relative XDG_DATA_HOME %q: %v", home, err)
+	}
+}
+
+func TestIdentityRefusesBytesPastItsLimit(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, configFile), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := identifyDemo(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readIdentity(dir); err != nil {
+		t.Fatalf("as setup wrote it: %v", err)
+	}
+	path := filepath.Join(dir, identityFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	padded := append(append(data, bytes.Repeat([]byte(" "), maxIdentityBytes)...), "trailing"...)
+	if err := os.WriteFile(path, padded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readIdentity(dir); err == nil {
+		t.Fatal("an identity with text past the read limit was accepted")
+	}
+}
+
+func TestReusedDeploymentChecksEveryUpstream(t *testing.T) {
+	t.Parallel()
+	fetch := netip.MustParseAddr("192.0.2.10")
+	ca := filepath.Join(t.TempDir(), caFile)
+	reuse := func(stored []byte) error {
+		state := t.TempDir()
+		if err := os.WriteFile(filepath.Join(state, baselineFile), stored, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settings := map[string]any{"upstream": map[string]any{"tls_profiles": []tlsProfile{{ID: fetchProfile, CAFile: ca}}}}
+		if err := os.WriteFile(filepath.Join(state, configFile), indented(settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return checkReused(state, deployedBaseline(fetch), ca)
+	}
+	moved := deployedBaseline(fetch)
+	upstreams := mapSlice(moved, "upstreams")
+	upstreams[len(upstreams)-1]["url"] = "https://192.0.2.99:9504"
+	if err := reuse(indented(moved)); err == nil || !strings.Contains(err.Error(), "192.0.2.99") {
+		t.Fatalf("a later upstream on another host: %v", err)
+	}
+	if err := reuse([]byte("not a policy")); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Fatalf("an unreadable stored baseline: %v", err)
 	}
 }

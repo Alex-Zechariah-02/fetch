@@ -77,8 +77,8 @@ The programs and folders of this repository, with their flags. Back to the [READ
 - `setup` writes `gateway.json`, complete baseline and deny-all policies, `service.secret`, a signing key pair and `accounts.json` into a new identified private directory, then installs the first administrator.
 - `run` starts the five services and the gateway, serves the shop's built files on the website upstream (read once at start; browsers revalidate each file by its ETag), reports protected admission separately from listening and every later change of it, and stops its own children gracefully.
 - `token` is an optional client of Accounts for a seeded subject; it cannot change the fixed 15-minute lifetime.
-- `up -role fetch -standalone` serves the APIs on the `-bind` address with nothing checked but the client certificate: they believe the identity headers a client sends. It exists to measure the unprotected floor; never use it to protect anything.
-- `up -role fetch -local` serves them on the `-bind` address with built-in protection ([modes.md](modes.md)), trusting the key Accounts signs with from the `-certs` folder.
+- `up -role fetch -standalone` serves the APIs on the `-bind` address with nothing checked but the client certificate: they believe the identity headers a client sends. It exists to measure the unprotected floor; never use it to protect anything. Its `-certs` folder needs no `assertion-keys.json`.
+- `up -role fetch -local` serves them on the `-bind` address with built-in protection ([modes.md](modes.md)), trusting the key Accounts signs with from the `-certs` folder, which needs no `assertion-keys.json`.
 - Neither takes the gateway's assertion key, and each works with `-measure`.
 - Without a gateway the banner names no shop address: the shop's pages load there, but nothing routes their API calls.
 - `up -role fetch` refuses a `-certs` folder whose server certificate does not name `-bind`, was not issued by the folder's CA, or expires within a day; `up -role gateway` checks its client certificate the same way.
