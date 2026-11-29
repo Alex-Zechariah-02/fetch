@@ -4,8 +4,11 @@
 package guard
 
 import (
+	"compress/gzip"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -35,5 +38,38 @@ func TestPlaceRecordsUncompressedContent(t *testing.T) {
 	}
 	if !moved.First.Equal(original.First) || !moved.Last.Equal(original.Last) {
 		t.Fatalf("moved record span %v to %v, want %v to %v", moved.First, moved.Last, original.First, original.Last)
+	}
+}
+
+// A compressed file whose header lacks the original size or SHA-256 is not
+// moved under a record that would name false values.
+func TestPlaceRefusesIncompleteHeader(t *testing.T) {
+	t.Parallel()
+	for name, comment := range map[string]string{
+		"no size":   "first=2026-01-01T00:00:00Z last=2026-01-01T00:00:05Z sha256=" + strings.Repeat("a", 64),
+		"no digest": "first=2026-01-01T00:00:00Z last=2026-01-01T00:00:05Z bytes=116",
+	} {
+		t.Run(name, func(t *testing.T) {
+			live, archive := t.TempDir(), t.TempDir()
+			path := filepath.Join(live, "orders-security-2026-01-01T00-00-00.000.log"+packedSuffix)
+			file, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zw := gzip.NewWriter(file)
+			zw.Comment = comment
+			_, err = zw.Write([]byte("{}\n"))
+			if err := errors.Join(err, zw.Close(), file.Close()); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := logFile{name: filepath.Base(path), dir: live, bytes: info.Size(), packed: true}
+			if _, err := place(f, archive); err == nil {
+				t.Fatal("a file with an incomplete header was moved")
+			}
+		})
 	}
 }
