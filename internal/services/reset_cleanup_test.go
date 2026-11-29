@@ -1,6 +1,7 @@
 // Orders reset keeps its cleanup at Inventory: the reservations its old data
 // still holds, its pending releases and a release under way are released
-// after the reset, and a reservation Inventory already consumed is settled.
+// by the reset (kept pending while Inventory is down), and a reservation
+// Inventory already consumed is settled.
 
 package services
 
@@ -77,6 +78,26 @@ func TestResetReleasesOwnReservations(t *testing.T) {
 	}
 	if pending != 0 {
 		t.Fatalf("%d releases still pending after Inventory confirmed every one", pending)
+	}
+}
+
+func TestResetWithInventoryDownKeepsReleasesPending(t *testing.T) {
+	t.Parallel()
+	url, released := inventoryReleases(t, http.StatusServiceUnavailable)
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
+	d := s.data.(*orders)
+	t.Cleanup(d.close)
+	var pending int
+	started := time.Now()
+	d.locked(func() {
+		for _, key := range []string{"down-1", "down-2", "down-3"} {
+			d.pendingRelease[key] = true
+		}
+		d.reset()
+		pending = len(d.pendingRelease)
+	})
+	if pending != 3 || len(released()) == 0 || time.Since(started) > 3*cleanupTimeout {
+		t.Fatalf("reset with Inventory down: %d pending, %d calls, %v", pending, len(released()), time.Since(started))
 	}
 }
 

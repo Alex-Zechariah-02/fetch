@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestServiceJSONBoundaries(t *testing.T) {
@@ -179,16 +178,8 @@ func TestEveryServiceResetReproducesSeed(t *testing.T) {
 		request.Header.Set("Authorization", "Bearer "+string(testSecret))
 		response := httptest.NewRecorder()
 		service.Control(testSecret).ServeHTTP(response, request)
-		if response.Code != 200 || len(service.recent.receipts)+len(service.calls.receipts) != 0 {
-			t.Fatalf("%s did not reset and clear receipts", service.name)
-		}
-		// Orders' reset releases the checkout's reservation afterwards; its
-		// state is the seed once that release settles.
-		for deadline := time.Now().Add(10 * time.Second); stateSum(t, service) != before[i] && time.Now().Before(deadline); {
-			time.Sleep(50 * time.Millisecond)
-		}
-		if stateSum(t, service) != before[i] {
-			t.Fatalf("%s did not reproduce its seed", service.name)
+		if response.Code != 200 || stateSum(t, service) != before[i] || len(service.recent.receipts)+len(service.calls.receipts) != 0 {
+			t.Fatalf("%s did not reproduce its seed and clear receipts", service.name)
 		}
 	}
 }

@@ -93,7 +93,8 @@ var states = []string{"Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan",
 
 // reset restores the seed. The reservations the old data still owns at
 // Inventory (orders holding stock, pending releases, releases under way)
-// stay pending in the new data, so the compensation worker releases them.
+// are released before the reset answers; one Inventory does not confirm
+// stays pending in the new data for the compensation worker.
 func (d *orders) reset() {
 	owned := d.owned()
 	d.list = seedOrders()
@@ -114,8 +115,20 @@ func (d *orders) reset() {
 	d.releasing = map[string]bool{}
 	d.placing = map[string]chan struct{}{}
 	d.epoch++
-	for _, key := range owned {
-		d.pend(key)
+	d.settle(owned)
+}
+
+// settle releases keys at Inventory, trying them within one cleanupTimeout in
+// all, so a reset with Inventory down still answers; each key not confirmed
+// stays pending.
+func (d *orders) settle(keys []string) {
+	deadline := time.Now().Add(cleanupTimeout)
+	for _, key := range keys {
+		if time.Now().After(deadline) {
+			d.pend(key)
+			continue
+		}
+		d.release(context.Background(), key)
 	}
 }
 
