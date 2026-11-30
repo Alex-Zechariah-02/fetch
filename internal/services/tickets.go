@@ -101,7 +101,8 @@ func (d *support) list(r *http.Request, subject string) result {
 }
 
 // ownOrder checks with Orders that order is one of subject's, and returns
-// the refusal when it is not or Orders cannot say.
+// the refusal when it is not, or 503 when Orders cannot say (an error, a
+// status other than 200 or 404, or a 200 naming no customer).
 func (d *support) ownOrder(ctx context.Context, subject, order string) *result {
 	var status int
 	var body []byte
@@ -114,18 +115,18 @@ func (d *support) ownOrder(ctx context.Context, subject, order string) *result {
 			Customer string `json:"customer"`
 		} `json:"order"`
 	}
+	unavailable := failure(http.StatusServiceUnavailable, "orders_unavailable", "Orders could not confirm the order. Try again later.", "")
+	// Another customer's order is refused like one that does not exist.
+	notOwn := failure(http.StatusUnprocessableEntity, "invalid_order", "Choose one of your own orders.", "order")
 	switch {
-	case err != nil || status >= http.StatusInternalServerError:
-		refused := failure(http.StatusServiceUnavailable, "orders_unavailable", "Orders could not confirm the order. Try again later.", "")
-		return &refused
-	case status == http.StatusOK && json.Unmarshal(body, &answer) == nil && answer.Order.Customer == subject:
-		return nil
-	case status == http.StatusOK || status == http.StatusNotFound:
-		// Another customer's order is refused like one that does not exist.
-		refused := failure(http.StatusUnprocessableEntity, "invalid_order", "Choose one of your own orders.", "order")
-		return &refused
-	default:
-		refused := failure(http.StatusServiceUnavailable, "orders_unavailable", "Orders could not confirm the order. Try again later.", "")
-		return &refused
+	case err != nil:
+		return &unavailable
+	case status == http.StatusNotFound:
+		return &notOwn
+	case status != http.StatusOK || json.Unmarshal(body, &answer) != nil || answer.Order.Customer == "":
+		return &unavailable
+	case answer.Order.Customer != subject:
+		return &notOwn
 	}
+	return nil
 }

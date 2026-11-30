@@ -32,7 +32,7 @@ The programs and folders of this repository, with their flags. Back to the [READ
 - The seed orders cover the 86 days ending two days before the service started, and four recent orders the day before, so the default 90-day report always shows them; every reset in one run gives the same seed.
 - Support keeps its newest 1,000 tickets, each with at most 20 messages; a reply past that is answered `409 ticket_full`.
 - `/support/mine` and `/support/queue` page (`limit` default 50, `next`, `after`) and list ticket summaries: `message_count`, a `preview` of the last message (120 characters) and `updated_at`; the messages come only from `/support/ticket/{id}`.
-- A ticket's `order` must be one of the customer's own orders, checked with Orders once when the ticket is opened: another customer's or an unknown order is answered `422 invalid_order`, and an Orders outage `503 orders_unavailable`.
+- A ticket's `order` must be one of the customer's own orders, checked with Orders once when the ticket is opened: another customer's or an unknown order is answered `422 invalid_order`, and an Orders outage, or an Orders answer that cannot be read or names no customer, `503 orders_unavailable`.
 - Support bodies may be up to 16 KiB, so every field fits at its declared length in any UTF-8 text.
 
 ### TLS

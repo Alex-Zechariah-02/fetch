@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,6 +131,25 @@ func TestSupportContractDeclaresStatus(t *testing.T) {
 	for _, want := range []string{" in: query\n          name: status\n", "- open\n", "- answered\n", "- resolved\n"} {
 		if !found || !strings.Contains(queue, want) {
 			t.Errorf("the /support/queue contract lacks %q", want)
+		}
+	}
+}
+
+// An Orders answer Support cannot read, or one that names no customer, is an
+// Orders failure: the ticket is refused as unavailable, not as the customer's
+// wrong order.
+func TestSupportTicketUnreadableOrdersAnswer(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{"not json", "{}", `{"order":{}}`} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(answer))
+		}))
+		t.Cleanup(server.Close)
+		s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: server.URL})
+		w := serviceRequest(s, "POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1001"}`, "cust-001", "CUSTOMER", "")
+		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "orders_unavailable") {
+			t.Errorf("Orders answering %s: %d %s", answer, w.Code, w.Body)
 		}
 	}
 }
