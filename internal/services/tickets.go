@@ -69,7 +69,7 @@ func (d *support) list(r *http.Request, subject string) result {
 		return notFound()
 	}
 	status := q.Get("status")
-	if status != "" && !slices.Contains([]string{"open", "answered", "resolved"}, status) {
+	if status != "" && !ticketStatus(status) {
 		return invalidQuery()
 	}
 	n, after, ok := pagination(q, boardPage)

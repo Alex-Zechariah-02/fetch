@@ -116,7 +116,7 @@ func (r *archiver) evict(f logFile, reason string) error {
 	if f.dir == r.dir {
 		where = "archive"
 	}
-	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = "log.evicted", r.log.api(), f.plain(), f.bytes, reason, where
+	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = kindEvicted, r.log.api(), f.plain(), f.bytes, reason, where
 	// Not cancelled by halt: a record the writer already took is written,
 	// so the deletion it announces must follow.
 	if err := r.log.commitEviction(context.Background(), &e); err != nil {

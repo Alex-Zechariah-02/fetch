@@ -184,19 +184,19 @@ type check struct {
 }
 
 // refuse records the refusal at stage and answers it.
-func (c *check) refuse(stage string, status int, code, reason string) {
-	c.record.Kind, c.record.Stage, c.record.Decision = "request.rejected", stage, "reject"
-	c.record.Status, c.record.Error, c.record.Reason = status, code, reason
+func (c *check) refuse(stage string, status int, reply code, reason string) {
+	c.record.Kind, c.record.Stage, c.record.Decision = kindRejected, stage, decisionReject
+	c.record.Status, c.record.Error, c.record.Reason = status, reply.name, reason
 	c.record.DurationMS = float64(time.Since(c.started)) / float64(time.Millisecond)
 	c.log.note(&c.record)
-	answer(c.w, status, code)
+	answer(c.w, status, reply)
 }
 
 // summarised answers a refusal no control decides and counts it in the
 // minute's summary instead of a record of its own.
-func (g *Guard) summarised(c *check, status int, code, reason string) {
+func (g *Guard) summarised(c *check, status int, reply code, reason string) {
 	g.refusals.count(reason, c.record.Client)
-	answer(c.w, status, code)
+	answer(c.w, status, reply)
 }
 
 func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler) {
@@ -212,7 +212,7 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	credentials := r.Header.Values("Authorization")
 	// A proxy and the API must read the same target: origin- or absolute-form, no CONNECT or Upgrade.
 	if (!strings.HasPrefix(r.RequestURI, "/") && !absoluteForm(r)) || r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" {
-		g.summarised(c, http.StatusBadRequest, "bad_request", "ingress")
+		g.summarised(c, http.StatusBadRequest, codeBadRequest, "ingress")
 		return
 	}
 	// Read any body within the global ceiling before taking an in-flight
@@ -226,22 +226,22 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 		g.inFlight.Add(-1)
 		g.overloads.Add(1)
 		w.Header().Set("Retry-After", "1")
-		g.summarised(c, http.StatusServiceUnavailable, "overloaded", "overloaded")
+		g.summarised(c, http.StatusServiceUnavailable, codeOverloaded, "overloaded")
 		return
 	}
 	defer g.inFlight.Add(-1)
 	if !canonical(r) {
-		g.summarised(c, http.StatusBadRequest, "bad_request", "path_not_canonical")
+		g.summarised(c, http.StatusBadRequest, codeBadRequest, "path_not_canonical")
 		return
 	}
 	rule, allow, status := g.table.match(r.URL.Path, r.Method)
 	if rule == nil {
-		code := "not_found"
+		reply := codeNotFound
 		if status == http.StatusMethodNotAllowed {
 			w.Header().Set("Allow", allow)
-			code = "method_not_allowed"
+			reply = codeMethod
 		}
-		g.summarised(c, status, code, code)
+		g.summarised(c, status, reply, reply.name)
 		return
 	}
 	c.record.Operation = rule.ID
@@ -252,14 +252,10 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 		return
 	}
 	if refused := readBody(r, body, rule); refused != nil {
-		stage := "body"
-		if refused.reason == "schema_mismatch" {
-			stage = "validation"
-		}
-		c.refuse(stage, refused.status, refused.code, refused.reason)
+		c.refuse(refused.stage, refused.status, refused.code, refused.reason)
 		return
 	}
-	c.record.Kind, c.record.Stage, c.record.Decision = "request.admitted", "log", "admit"
+	c.record.Kind, c.record.Stage, c.record.Decision = kindAdmitted, stageLog, decisionAdmit
 	// The request waits for its record to be synced, so it never runs
 	// unlogged. A timed-out admission was withdrawn, or is written and
 	// superseded by this refusal of the same request.
@@ -268,7 +264,7 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 		if errors.Is(err, errLogTimedOut) {
 			reason = "log_timeout"
 		}
-		c.refuse("log", http.StatusServiceUnavailable, "gateway_unavailable", reason)
+		c.refuse(stageLog, http.StatusServiceUnavailable, codeUnavailable, reason)
 		return
 	}
 	r.Header.Set("X-Request-Id", c.record.RequestID)
@@ -286,10 +282,10 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 			if recorder.wrote {
 				status = recorder.status
 			}
-			c.outcome("failed", status)
+			c.outcome(decisionFailed, status)
 		}
 	}()
 	next.ServeHTTP(recorder, r)
 	handled = true
-	c.outcome("handled", recorder.status)
+	c.outcome(decisionHandled, recorder.status)
 }

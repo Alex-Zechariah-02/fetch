@@ -48,6 +48,33 @@ type record struct {
 	Offset   int64     `json:"offset,omitempty"`
 }
 
+// The record vocabulary: each event kind, the stage that decided a request
+// and the decision.
+const (
+	kindRejected  = "request.rejected"
+	kindAdmitted  = "request.admitted"
+	kindHandled   = "request.handled"
+	kindSummary   = "audit.ingress_summary"
+	kindLoss      = "log.loss"
+	kindBlocked   = "blocked.replaced"
+	kindEvicted   = "log.evicted"
+	kindArchived  = "log.archived"
+	kindRecovered = "log.recovered"
+
+	stageJWT        = "jwt"
+	stageRBAC       = "rbac"
+	stageRate       = "rate"
+	stageBody       = "body"
+	stageValidation = "validation"
+	stageLog        = "log"
+	stageHandler    = "handler"
+
+	decisionReject  = "reject"
+	decisionAdmit   = "admit"
+	decisionHandled = "handled"
+	decisionFailed  = "failed"
+)
+
 func appendRecord(buffer []byte, r *record) []byte {
 	line, err := json.Marshal(r)
 	if err != nil {

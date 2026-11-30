@@ -14,7 +14,7 @@ import (
 
 // outcome records how the handler ended an admitted request.
 func (c *check) outcome(decision string, status int) {
-	c.record.Kind, c.record.Stage, c.record.Decision, c.record.Status = "request.handled", "handler", decision, status
+	c.record.Kind, c.record.Stage, c.record.Decision, c.record.Status = kindHandled, stageHandler, decision, status
 	c.record.DurationMS = float64(time.Since(c.started)) / float64(time.Millisecond)
 	c.log.note(&c.record)
 }

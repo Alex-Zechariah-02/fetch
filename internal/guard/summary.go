@@ -69,7 +69,7 @@ func (s *summary) take(api string) (record, bool) {
 	slices.SortFunc(top, func(x, y addressCount) int {
 		return cmp.Or(cmp.Compare(y.Count, x.Count), cmp.Compare(x.Address, y.Address))
 	})
-	return record{Kind: "audit.ingress_summary", API: api, First: since, Counts: maps.Clone(reasons), Addresses: top[:min(len(top), summaryTop)]}, true
+	return record{Kind: kindSummary, API: api, First: since, Counts: maps.Clone(reasons), Addresses: top[:min(len(top), summaryTop)]}, true
 }
 
 // summarise writes a summary record every interval until stop closes, then

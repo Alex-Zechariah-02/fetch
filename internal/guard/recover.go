@@ -103,7 +103,7 @@ func (l *securityLog) ready() bool {
 			}
 		}
 		lost := l.lost.Swap(0)
-		r := record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: "log.recovered", Reason: l.reason, File: l.suspect, Offset: l.suspectEnd,
+		r := record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: kindRecovered, Reason: l.reason, File: l.suspect, Offset: l.suspectEnd,
 			Lost: lost, DurationMS: float64(time.Since(l.since)) / float64(time.Millisecond)}
 		if err := l.persist(appendRecord(nil, &r)); err != nil {
 			l.lost.Add(lost)

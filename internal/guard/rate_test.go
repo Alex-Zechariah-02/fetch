@@ -142,18 +142,18 @@ func TestRateMatchesReference(t *testing.T) {
 func TestRateClockTableHeapAndRetryAfter(t *testing.T) {
 	t.Run("503 alone gets Retry-After 1", func(t *testing.T) {
 		refused := httptest.NewRecorder()
-		answer(refused, http.StatusBadRequest, "bad_request")
+		answer(refused, http.StatusBadRequest, codeBadRequest)
 		if got := refused.Header().Get("Retry-After"); got != "" {
 			t.Fatalf("400 set Retry-After=%q, want empty", got)
 		}
 		busy := httptest.NewRecorder()
-		answer(busy, http.StatusServiceUnavailable, "overloaded")
+		answer(busy, http.StatusServiceUnavailable, codeOverloaded)
 		if got := busy.Header().Get("Retry-After"); got != "1" {
 			t.Fatalf("503 set Retry-After=%q, want 1", got)
 		}
 		preset := httptest.NewRecorder()
 		preset.Header().Set("Retry-After", "30")
-		answer(preset, http.StatusServiceUnavailable, "overloaded")
+		answer(preset, http.StatusServiceUnavailable, codeOverloaded)
 		if got := preset.Header().Get("Retry-After"); got != "30" {
 			t.Fatalf("503 replaced Retry-After 30 with %q", got)
 		}

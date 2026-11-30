@@ -20,7 +20,7 @@ func (g *Guard) authorise(c *check, credentials []string, rule *rule) bool {
 	}
 	if reason != "" {
 		c.w.Header().Set("WWW-Authenticate", "Bearer")
-		c.refuse("jwt", http.StatusUnauthorized, "unauthenticated", reason)
+		c.refuse(stageJWT, http.StatusUnauthorized, codeUnauthenticated, reason)
 		return false
 	}
 	c.record.Subject = verified.subject
@@ -35,9 +35,9 @@ func (g *Guard) authorise(c *check, credentials []string, rule *rule) bool {
 	}
 	switch {
 	case (*g.blocked.Load())[verified.subject]:
-		c.refuse("rbac", http.StatusForbidden, "account_blocked", "account_blocked")
+		c.refuse(stageRBAC, http.StatusForbidden, codeBlocked, "account_blocked")
 	case !permitted:
-		c.refuse("rbac", http.StatusForbidden, "forbidden", "no_permit")
+		c.refuse(stageRBAC, http.StatusForbidden, codeForbidden, "no_permit")
 	default:
 		return true
 	}
@@ -55,19 +55,19 @@ func (g *Guard) limit(c *check, rule *rule) bool {
 		}
 	}
 	if key == "" {
-		c.refuse("rate", http.StatusBadRequest, "bad_request", "invalid_peer_address")
+		c.refuse(stageRate, http.StatusBadRequest, codeBadRequest, "invalid_peer_address")
 		return false
 	}
 	verdict, wait := g.limiter.admit(counterKey{rule.ID, key}, rule.Count, rule.Window, g.limiter.now())
 	switch verdict {
 	case exceeded:
 		c.w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
-		c.refuse("rate", http.StatusTooManyRequests, "rate_limited", "quota_exceeded")
+		c.refuse(stageRate, http.StatusTooManyRequests, codeRateLimited, "quota_exceeded")
 		return false
 	case full:
 		g.capacity.Add(1)
 		c.w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
-		c.refuse("rate", http.StatusServiceUnavailable, "gateway_unavailable", "rate_capacity")
+		c.refuse(stageRate, http.StatusServiceUnavailable, codeUnavailable, "rate_capacity")
 		return false
 	}
 	return true

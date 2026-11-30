@@ -9,39 +9,39 @@ import (
 	"net/http"
 )
 
-// messages explain each refusal code to the person using the shop.
-var messages = map[string]string{
-	"bad_request":            "The request is not valid for this operation.",
-	"not_found":              "That resource was not found.",
-	"method_not_allowed":     "This method is not allowed here.",
-	"unauthenticated":        "A valid signed-in account is required.",
-	"forbidden":              "Your account may not use this operation.",
-	"account_blocked":        "This account is blocked.",
-	"rate_limited":           "Too many requests. Wait a moment and try again.",
-	"payload_too_large":      "The request body is too large.",
-	"unsupported_media_type": "Send a JSON request body.",
-	"gateway_unavailable":    "The service cannot take this request right now. Try again later.",
-	"overloaded":             "The service is busy. Try again in a moment.",
+// code is one refusal code and its answer body, encoded once at start. The
+// codes below are the whole set, so no refusal can be sent without a body.
+type code struct {
+	name string
+	body []byte
 }
 
-// bodies holds each code's encoded answer, newline included.
-var bodies = encodeBodies()
-
-func encodeBodies() map[string][]byte {
-	encoded := make(map[string][]byte, len(messages))
-	for code, message := range messages {
-		data, err := json.Marshal(map[string]string{"error": code, "message": message})
-		if err != nil {
-			panic(err) // two strings always encode
-		}
-		encoded[code] = append(data, '\n')
+func newCode(name, message string) code {
+	data, err := json.Marshal(map[string]string{"error": name, "message": message})
+	if err != nil {
+		panic(err) // two strings always encode
 	}
-	return encoded
+	return code{name, append(data, '\n')}
 }
+
+// Each code with the message that explains it to the person using the shop.
+var (
+	codeBadRequest      = newCode("bad_request", "The request is not valid for this operation.")
+	codeNotFound        = newCode("not_found", "That resource was not found.")
+	codeMethod          = newCode("method_not_allowed", "This method is not allowed here.")
+	codeUnauthenticated = newCode("unauthenticated", "A valid signed-in account is required.")
+	codeForbidden       = newCode("forbidden", "Your account may not use this operation.")
+	codeBlocked         = newCode("account_blocked", "This account is blocked.")
+	codeRateLimited     = newCode("rate_limited", "Too many requests. Wait a moment and try again.")
+	codeTooLarge        = newCode("payload_too_large", "The request body is too large.")
+	codeMediaType       = newCode("unsupported_media_type", "Send a JSON request body.")
+	codeUnavailable     = newCode("gateway_unavailable", "The service cannot take this request right now. Try again later.")
+	codeOverloaded      = newCode("overloaded", "The service is busy. Try again in a moment.")
+)
 
 // answer writes the refusal of code. A 503 tells the client when to try
 // again (RFC 9110 section 10.2.3), unless the caller set a longer wait.
-func answer(w http.ResponseWriter, status int, code string) {
+func answer(w http.ResponseWriter, status int, c code) {
 	header := w.Header()
 	header.Set("Content-Type", "application/json")
 	header.Set("Cache-Control", "no-store")
@@ -50,5 +50,5 @@ func answer(w http.ResponseWriter, status int, code string) {
 		header.Set("Retry-After", "1")
 	}
 	w.WriteHeader(status)
-	w.Write(bodies[code])
+	w.Write(c.body)
 }

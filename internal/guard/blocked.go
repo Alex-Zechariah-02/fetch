@@ -77,38 +77,38 @@ func decodeBlocked(data []byte) ([]string, error) {
 func (g *Guard) Blocked(w http.ResponseWriter, r *http.Request) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBlockedBytes))
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		answer(w, http.StatusRequestEntityTooLarge, "payload_too_large")
+		answer(w, http.StatusRequestEntityTooLarge, codeTooLarge)
 		return
 	}
 	if err != nil {
-		answer(w, http.StatusBadRequest, "bad_request")
+		answer(w, http.StatusBadRequest, codeBadRequest)
 		return
 	}
 	subjects, err := decodeBlocked(data)
 	if err != nil {
-		answer(w, http.StatusBadRequest, "bad_request")
+		answer(w, http.StatusBadRequest, codeBadRequest)
 		return
 	}
 	list, err := blockedSet(subjects)
 	if err != nil {
-		answer(w, http.StatusBadRequest, "bad_request")
+		answer(w, http.StatusBadRequest, codeBadRequest)
 		return
 	}
 	// One replacement at a time, so the file and the list in force agree.
 	g.replacing.Lock()
 	defer g.replacing.Unlock()
 	if err := replaceFile(g.blockedPath, data); err != nil {
-		answer(w, http.StatusServiceUnavailable, "gateway_unavailable")
+		answer(w, http.StatusServiceUnavailable, codeUnavailable)
 		return
 	}
 	// The file holds the new list now; a failed sync answers 503 and the PUT is repeated.
 	g.blocked.Store(&list)
 	if err := syncDir(filepath.Dir(g.blockedPath)); err != nil {
-		answer(w, http.StatusServiceUnavailable, "gateway_unavailable")
+		answer(w, http.StatusServiceUnavailable, codeUnavailable)
 		return
 	}
-	if g.log.commit(r.Context(), &record{Kind: "blocked.replaced", API: g.api, Accounts: len(list)}) != nil {
-		answer(w, http.StatusServiceUnavailable, "gateway_unavailable")
+	if g.log.commit(r.Context(), &record{Kind: kindBlocked, API: g.api, Accounts: len(list)}) != nil {
+		answer(w, http.StatusServiceUnavailable, codeUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

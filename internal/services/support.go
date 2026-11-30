@@ -36,6 +36,23 @@ type Ticket struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
+// A ticket is open until support answers it, answered until the customer
+// replies (open again) or support resolves it, and resolved for good.
+const (
+	ticketOpen     = "open"
+	ticketAnswered = "answered"
+	ticketResolved = "resolved"
+)
+
+// ticketStatus reports whether status is one of the ticket states.
+func ticketStatus(status string) bool {
+	switch status {
+	case ticketOpen, ticketAnswered, ticketResolved:
+		return true
+	}
+	return false
+}
+
 // keptTickets bounds the tickets kept: the oldest go first, as Orders forgets
 // its oldest placed orders. maxMessages ends a long conversation in a new
 // ticket; together they hold the Support API under about 160 MiB at the
@@ -67,7 +84,7 @@ func (d *support) reset() {
 	at := seedDay.AddDate(0, 0, -1).Add(5 * time.Hour)
 	order := "ORD-1002"
 	d.tickets = []Ticket{{
-		ID: "TKT-1001", Customer: "cust-002", CustomerName: displayName("cust-002"), Order: &order, Subject: "Missing item", Status: "open",
+		ID: "TKT-1001", Customer: "cust-002", CustomerName: displayName("cust-002"), Order: &order, Subject: "Missing item", Status: ticketOpen,
 		Messages:  []Message{newMessage("customer", "cust-002", "One item was missing from my delivery.", at)},
 		CreatedAt: at,
 	}}
@@ -120,7 +137,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 		now := time.Now().UTC()
 		ticket := Ticket{
 			ID: fmt.Sprintf("TKT-%04d", d.next), Customer: subject, CustomerName: displayName(subject), Order: request.Order, RequestRef: request.RequestRef,
-			Subject: request.Subject, Status: "open", Messages: []Message{newMessage("customer", subject, request.Message, now)}, CreatedAt: now,
+			Subject: request.Subject, Status: ticketOpen, Messages: []Message{newMessage("customer", subject, request.Message, now)}, CreatedAt: now,
 		}
 		d.next++
 		if len(d.tickets) >= keptTickets {
@@ -147,7 +164,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 		if ticket == nil || !seesTicket(r, *ticket) {
 			return notFound()
 		}
-		if ticket.Status == "resolved" {
+		if ticket.Status == ticketResolved {
 			return failure(http.StatusConflict, "invalid_transition", "This ticket is resolved. Start a new ticket for another question.", "")
 		}
 		if len(ticket.Messages) >= maxMessages {
@@ -163,10 +180,10 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			return failure(http.StatusBadRequest, "invalid_request", "Enter a message of one to two thousand characters.", "message")
 		}
 		from := "customer"
-		ticket.Status = "open"
+		ticket.Status = ticketOpen
 		if hasRole(r, "SUPPORT") {
 			from = "agent"
-			ticket.Status = "answered"
+			ticket.Status = ticketAnswered
 		}
 		ticket.Messages = append(ticket.Messages, newMessage(from, subject, request.Message, time.Now().UTC()))
 		return result{status: http.StatusOK, body: map[string]any{"ticket": *ticket}, effect: "replied " + id}
@@ -179,7 +196,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 		if len(body) != 0 {
 			return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
 		}
-		ticket.Status = "resolved"
+		ticket.Status = ticketResolved
 		return result{status: http.StatusOK, body: map[string]any{"ticket": *ticket}, effect: "resolved " + id}
 	}
 	return notFound()

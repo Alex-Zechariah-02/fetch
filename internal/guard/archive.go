@@ -152,7 +152,7 @@ func (r *archiver) archive(f logFile) error {
 		}
 		return err
 	}
-	e.Kind, e.API, e.File, e.Target = "log.archived", r.log.api(), f.plain(), where
+	e.Kind, e.API, e.File, e.Target = kindArchived, r.log.api(), f.plain(), where
 	// Not cancelled by halt: a record the writer took must be followed by
 	// the deletion; commit bounds the wait itself.
 	if err := r.log.commit(context.Background(), &e); err != nil {

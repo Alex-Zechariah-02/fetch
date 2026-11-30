@@ -256,7 +256,7 @@ func (l *securityLog) write(batch []entry) error {
 	lost := l.lost.Swap(0)
 	buffer := l.buffer[:0]
 	if lost > 0 {
-		buffer = appendRecord(buffer, &record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: "log.loss", Lost: lost})
+		buffer = appendRecord(buffer, &record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: kindLoss, Lost: lost})
 	}
 	for _, e := range batch {
 		buffer = append(buffer, e.line...)

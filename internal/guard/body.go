@@ -30,8 +30,10 @@ const (
 // refusal is a request refused by a body check: status, code and the reason
 // the security log keeps.
 type refusal struct {
-	status       int
-	code, reason string
+	status int
+	code   code
+	reason string
+	stage  string // the stage of a refusal after the body was read
 }
 
 // bufferBody reads a declared request body within the global ceiling and
@@ -41,18 +43,18 @@ func bufferBody(r *http.Request) ([]byte, *refusal) {
 	if r.ContentLength == 0 && len(r.TransferEncoding) == 0 {
 		return nil, nil
 	}
-	tooLarge := &refusal{http.StatusRequestEntityTooLarge, "payload_too_large", "too_large"}
+	tooLarge := &refusal{http.StatusRequestEntityTooLarge, codeTooLarge, "too_large", stageBody}
 	if r.ContentLength > maxBody {
 		return nil, tooLarge
 	}
 	if r.Body == nil {
-		return nil, &refusal{http.StatusBadRequest, "bad_request", "read_failed"}
+		return nil, &refusal{http.StatusBadRequest, codeBadRequest, "read_failed", stageBody}
 	}
 	// A declared length sizes the buffer once; an undeclared one grows to the limit at most.
 	const initialBody = 512
 	buffer := bytes.NewBuffer(make([]byte, 0, max(r.ContentLength, initialBody)))
 	if _, err := buffer.ReadFrom(io.LimitReader(r.Body, maxBody+1)); err != nil {
-		return nil, &refusal{http.StatusBadRequest, "bad_request", "read_failed"}
+		return nil, &refusal{http.StatusBadRequest, codeBadRequest, "read_failed", stageBody}
 	}
 	body := buffer.Bytes()
 	if int64(len(body)) > maxBody {
@@ -72,27 +74,27 @@ func readBody(r *http.Request, body []byte, rule *rule) *refusal {
 	if rule.Schema == nil {
 		// No schema is declared, so a body would reach the handler unchecked.
 		if body != nil {
-			return &refusal{http.StatusBadRequest, "bad_request", "unexpected_body"}
+			return &refusal{http.StatusBadRequest, codeBadRequest, "unexpected_body", stageBody}
 		}
 		return nil
 	}
 	// An operation's own cap never widens the global body ceiling.
 	limit := int64(min(rule.MaxBytes, maxBody))
 	if int64(len(body)) > limit {
-		return &refusal{http.StatusRequestEntityTooLarge, "payload_too_large", "too_large"}
+		return &refusal{http.StatusRequestEntityTooLarge, codeTooLarge, "too_large", stageBody}
 	}
 	if !jsonMedia(r.Header.Values("Content-Type")) {
-		return &refusal{http.StatusUnsupportedMediaType, "unsupported_media_type", "media_type"}
+		return &refusal{http.StatusUnsupportedMediaType, codeMediaType, "media_type", stageBody}
 	}
 	if !identityEncoding(r.Header.Values("Content-Encoding")) {
-		return &refusal{http.StatusUnsupportedMediaType, "unsupported_media_type", "content_encoding"}
+		return &refusal{http.StatusUnsupportedMediaType, codeMediaType, "content_encoding", stageBody}
 	}
 	document, reason := decodeJSON(body)
 	if reason != "" {
-		return &refusal{http.StatusBadRequest, "bad_request", reason}
+		return &refusal{http.StatusBadRequest, codeBadRequest, reason, stageBody}
 	}
 	if rule.schema.Validate(document) != nil {
-		return &refusal{http.StatusBadRequest, "bad_request", "schema_mismatch"}
+		return &refusal{http.StatusBadRequest, codeBadRequest, "schema_mismatch", stageValidation}
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
