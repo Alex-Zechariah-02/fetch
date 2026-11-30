@@ -1,7 +1,7 @@
 // How the app treats what it is given: a visitor's basket survives signing
 // in, a lapsed person's does not, an unusable Fetch Accounts answer never becomes a session, a
 // rider's board shows its page limit and delivery cap, a total whose delivery fee is unknown says so,
-// and an error code the app does not know is shown in plain words. The odd answers are written over real ones in the browser, as no Fetch
+// a one-character search is counted as Inventory counts it, and an error code the app does not know is shown in plain words. The odd answers are written over real ones in the browser, as no Fetch
 // service sends them.
 
 import { expect, test, type Browser, type Page } from '@playwright/test'
@@ -42,6 +42,13 @@ test.describe.serial('Answers the app is given', () => {
     const total = visitor.getByRole('complementary', { name: 'Order total' })
     await expect(total.getByRole('definition').filter({ hasText: 'After sign-in' })).toBeVisible()
     await expect(total.getByRole('definition').last()).toHaveText(/^RM ?\d+\.\d{2} \+ delivery$/)
+  })
+
+  test('a search of one character counts it as Inventory does, so one emoji is never sent as two letters', async ({ browser }) => {
+    const visitor = await person(browser, null)
+    await visitor.goto(siteURL + '/', { waitUntil: 'networkidle' })
+    await follow(visitor, '/?q=' + encodeURIComponent('😀'))
+    await expect(visitor.getByText('Type at least two letters to search.')).toBeVisible()
   })
 
   test('a visitor keeps the basket and address they filled in when they sign in', async ({ browser }) => {
