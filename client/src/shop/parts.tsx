@@ -1,6 +1,9 @@
+// Parts of the shop pages: shop cards and grids, menu rows with their add
+// button, the delivery quote and the basket panel beside a store's menu.
+
 import { useEffect, useRef, useState } from 'react'
 import { Check, Clock, Moped, Plus } from '@phosphor-icons/react'
-import { addToBasket, basketSubtotal, setQuantity, maxQuantity, useBasket } from '../lib/basket'
+import { addToBasket, basketSubtotal, orderTotal, setQuantity, maxQuantity, useBasket } from '../lib/basket'
 import { minutes, rm } from '../lib/format'
 import { useQuery } from '../lib/query'
 import { Link } from '../lib/router'
@@ -134,6 +137,7 @@ export function BasketPanel({ merchant }: { merchant?: Merchant }) {
   const { quote, customer } = useQuote(basket?.merchant.id ?? null)
   const fee = quote ? quote.delivery_fee_sen : merchant && basket?.merchant.id === merchant.id ? merchant.delivery_fee_sen : null
   const subtotal = basketSubtotal(basket)
+  const total = orderTotal(subtotal, fee)
   return (
     <aside aria-label="Your basket" className="rounded-[22px] bg-surface p-6 shadow-raised">
       <h2 className="text-lg font-extrabold tracking-[-0.02em]">Your basket</h2>
@@ -161,7 +165,7 @@ export function BasketPanel({ merchant }: { merchant?: Merchant }) {
               <dd>{fee === null ? <span className="text-ink-3">At checkout</span> : quote?.free_delivery ? <span className="font-semibold text-brand">Free</span> : rm(fee)}</dd>
               {quote?.free_delivery && <dd className="w-full text-xs text-ink-3">Free because this is your first Fetch Mart order.</dd>}
             </div>
-            <div className="mt-2 flex justify-between text-base font-extrabold text-ink"><dt>Total</dt><dd>{rm(subtotal + (fee ?? 0))}</dd></div>
+            <div className="mt-2 flex justify-between text-base font-extrabold text-ink"><dt>Total</dt><dd>{total === null ? `${rm(subtotal)} + delivery` : rm(total)}</dd></div>
           </dl>
           <ButtonLink to="/checkout" block size="lg" className="mt-5">Go to checkout</ButtonLink>
           <p className="mt-3 text-center text-xs text-ink-3">{customer ? 'Pay with cash on delivery or your Fetch wallet' : 'You’ll sign in at checkout'}</p>

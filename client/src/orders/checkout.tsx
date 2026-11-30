@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Money, PencilSimple, ShoppingBagOpen, Wallet } from '@phosphor-icons/react'
 import { addressErrors, blankAddress, setAddress, useAddress } from '../lib/address'
 import { newIdempotencyKey, type Answer } from '../lib/api'
-import { basketSubtotal, emptyBasket, useBasket, type Basket } from '../lib/basket'
+import { basketSubtotal, emptyBasket, orderTotal, useBasket, type Basket } from '../lib/basket'
 import { rm } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
 import { useQuery } from '../lib/query'
@@ -54,9 +54,9 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
   const wallet = useQuery<{ balance_sen: number }>('/orders/wallet')
   const subtotal = basketSubtotal(basket)
   const fee = quote?.delivery_fee_sen ?? null
-  const total = subtotal + (fee ?? 0)
+  const total = orderTotal(subtotal, fee)
   const balance = wallet.data?.balance_sen ?? null
-  const walletShort = balance !== null && fee !== null && balance < total
+  const walletShort = balance !== null && total !== null && balance < total
 
   const errors = tried ? addressErrors(address) : {}
   const busy = pending?.state === 'sending'
@@ -189,7 +189,7 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
             <dd>{fee === null ? (quoteAnswer && !quote ? 'Unavailable' : '…') : quote?.free_delivery ? <span className="font-semibold text-brand">Free</span> : rm(fee)}</dd>
             {quote?.free_delivery && <dd className="w-full text-xs text-ink-3">Free because this is your first Fetch Mart order.</dd>}
           </div>
-          <div className="mt-2 flex justify-between text-base font-extrabold text-ink"><dt>Total</dt><dd>{rm(total)}</dd></div>
+          <div className="mt-2 flex justify-between text-base font-extrabold text-ink"><dt>Total</dt><dd>{total === null ? `${rm(subtotal)} + delivery` : rm(total)}</dd></div>
         </dl>
 
         {problem && (
@@ -215,7 +215,7 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
           </p>
         ) : (
           <Button type="submit" size="lg" block className="mt-5" busy={busy} busyLabel="Placing your order…" disabled={fee === null}>
-            Place order · {rm(total)}
+            {total === null ? 'Place order' : `Place order · ${rm(total)}`}
           </Button>
         )}
         <p className="mt-3 text-center text-xs text-ink-3">{payment === 'cash' ? 'You’ll pay the rider in cash.' : 'Your Fetch wallet is charged now.'}</p>

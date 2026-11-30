@@ -1,7 +1,7 @@
 // How the app treats what it is given: a visitor's basket survives signing
 // in, a lapsed person's does not, an unusable Fetch Accounts answer never becomes a session, a
-// rider's board shows its page limit and delivery cap, and an error code the app does not know is
-// shown in plain words. The odd answers are written over real ones in the browser, as no Fetch
+// rider's board shows its page limit and delivery cap, a total whose delivery fee is unknown says so,
+// and an error code the app does not know is shown in plain words. The odd answers are written over real ones in the browser, as no Fetch
 // service sends them.
 
 import { expect, test, type Browser, type Page } from '@playwright/test'
@@ -34,6 +34,15 @@ async function riderTab(browser: Browser): Promise<Page> {
 
 test.describe.serial('Answers the app is given', () => {
   useRoles()
+
+  test('a total whose delivery fee is not known yet says so instead of passing off the subtotal as the price', async ({ browser }) => {
+    const visitor = await person(browser, null)
+    await addToBasket(visitor, siteURL, 'MER-005', 'Full Cream Milk 1 L')
+    await follow(visitor, '/cart')
+    const total = visitor.getByRole('complementary', { name: 'Order total' })
+    await expect(total.getByRole('definition').filter({ hasText: 'After sign-in' })).toBeVisible()
+    await expect(total.getByRole('definition').last()).toHaveText(/^RM ?\d+\.\d{2} \+ delivery$/)
+  })
 
   test('a visitor keeps the basket and address they filled in when they sign in', async ({ browser }) => {
     const visitor = await person(browser, null)

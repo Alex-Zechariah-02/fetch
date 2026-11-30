@@ -1,10 +1,10 @@
-import { useSyncExternalStore } from 'react'
-import { lapsedAtLoad, onIdentityChange } from './session'
-import type { Item, Merchant } from './types'
-
 // The basket for this tab: one shop at a time, as on GrabFood and
 // foodpanda. It is a convenience held in this tab's sessionStorage; prices
 // and stock are checked again by the Orders service when the order is placed.
+
+import { useSyncExternalStore } from 'react'
+import { lapsedAtLoad, onIdentityChange } from './session'
+import type { Item, Merchant } from './types'
 
 export interface Line {
   item: string
@@ -108,4 +108,10 @@ export function basketCount(b: Basket | null): number {
 
 export function basketSubtotal(b: Basket | null): number {
   return b ? b.lines.reduce((sum, line) => sum + line.quantity * line.price_sen, 0) : 0
+}
+
+// orderTotal is what an order costs, the subtotal and the delivery fee, or
+// null while the fee is not known, so no page shows the subtotal as the price.
+export function orderTotal(subtotal: number, fee: number | null): number | null {
+  return fee === null ? null : subtotal + fee
 }

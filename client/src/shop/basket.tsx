@@ -1,5 +1,8 @@
+// The basket page: this tab's basket lines and their total, which adds the
+// delivery fee once the Orders quote gives it.
+
 import { ShoppingBagOpen, Storefront } from '@phosphor-icons/react'
-import { basketCount, basketSubtotal, emptyBasket, maxQuantity, setQuantity, useBasket } from '../lib/basket'
+import { basketCount, basketSubtotal, emptyBasket, maxQuantity, orderTotal, setQuantity, useBasket } from '../lib/basket'
 import { rm } from '../lib/format'
 import { Link } from '../lib/router'
 import { useSession } from '../lib/session'
@@ -27,6 +30,7 @@ export function BasketPage() {
   }
   const subtotal = basketSubtotal(basket)
   const fee = quote?.delivery_fee_sen ?? null
+  const total = orderTotal(subtotal, fee)
   return (
     <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-[1fr_380px]">
       <section aria-labelledby="basket-heading">
@@ -64,7 +68,7 @@ export function BasketPage() {
             <dd>{fee === null ? <span className="text-ink-3">{session ? '…' : 'After sign-in'}</span> : quote?.free_delivery ? <span className="font-semibold text-brand">Free</span> : rm(fee)}</dd>
             {quote?.free_delivery && <dd className="w-full text-xs text-ink-3">Free because this is your first Fetch Mart order.</dd>}
           </div>
-          <div className="mt-2 flex justify-between border-t border-line pt-3 text-base font-extrabold text-ink"><dt>To pay</dt><dd>{rm(subtotal + (fee ?? 0))}</dd></div>
+          <div className="mt-2 flex justify-between border-t border-line pt-3 text-base font-extrabold text-ink"><dt>To pay</dt><dd>{total === null ? `${rm(subtotal)} + delivery` : rm(total)}</dd></div>
         </dl>
         <ButtonLink to="/checkout" block size="lg" className="mt-5">Go to checkout</ButtonLink>
         <p className="mt-3 text-center text-xs text-ink-3">Cash on delivery or your Fetch wallet. No card details needed.</p>
