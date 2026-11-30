@@ -9,19 +9,49 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestServiceCommandValidation(t *testing.T) {
-	for _, args := range [][]string{{}, {"-service", "unknown"}, {"-service", "inventory"}, {"-service", "inventory", "-control-secret", "missing.secret"}} {
-		if err := Command(context.Background(), "", args, io.Discard); err == nil {
-			t.Fatalf("invalid command accepted: %v", args)
+	dir := t.TempDir()
+	secretFile := filepath.Join(dir, "control.secret")
+	if err := os.WriteFile(secretFile, testSecret, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "orders.key"), testKeyset["orders"], 0600); err != nil {
+		t.Fatal(err)
+	}
+	valid := []string{"-control-secret", secretFile, "-keys", dir}
+	cases := []struct {
+		args   []string
+		want   string
+		prefix bool
+	}{
+		{valid, "choose a known service", false},
+		{append([]string{"-service", "unknown"}, valid...), "choose a known service", false},
+		{[]string{"-service", "inventory", "-control-secret", secretFile}, "inventory needs -keys, the folder of its internal call keys", false},
+		{[]string{"-service", "inventory", "-control-secret", filepath.Join(dir, "missing.secret"), "-keys", dir}, "reading the control secret:", true},
+	}
+	t.Setenv("EAT_PORT_OFFSET", "")
+	for _, c := range cases {
+		err := Command(context.Background(), "", c.args, io.Discard)
+		if err == nil {
+			t.Fatalf("invalid command accepted: %v", c.args)
+		}
+		match := err.Error() == c.want
+		if c.prefix {
+			match = strings.HasPrefix(err.Error(), c.want)
+		}
+		if !match {
+			t.Fatalf("%v: got %q, want %q", c.args, err, c.want)
 		}
 	}
 	t.Setenv("EAT_PORT_OFFSET", "65535")
-	if err := Command(context.Background(), "", []string{"-service", "inventory"}, io.Discard); err == nil {
-		t.Fatal("overflowing offset accepted")
+	err := Command(context.Background(), "", append([]string{"-service", "inventory"}, valid...), io.Discard)
+	if err == nil || err.Error() != "EAT_PORT_OFFSET exceeds the available port range" {
+		t.Fatalf("overflowing offset: %v", err)
 	}
 }
 

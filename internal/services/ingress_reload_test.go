@@ -106,7 +106,9 @@ func TestIngressCertificateReload(t *testing.T) {
 			}
 			go func(conn net.Conn) {
 				defer conn.Close()
-				_ = conn.(*tls.Conn).Handshake()
+				if err := conn.(*tls.Conn).Handshake(); err == nil {
+					_, _ = conn.Write([]byte("ok"))
+				}
 			}(c)
 		}
 	}()
@@ -128,6 +130,10 @@ func TestIngressCertificateReload(t *testing.T) {
 			return "", err
 		}
 		defer conn.Close()
+		var reply [2]byte
+		if _, err := conn.Read(reply[:]); err != nil {
+			return "", err
+		}
 		return conn.ConnectionState().PeerCertificates[0].Subject.CommonName, nil
 	}
 
@@ -145,7 +151,7 @@ func TestIngressCertificateReload(t *testing.T) {
 	if cn, err := dial(ca2, cliCert2, cliKey2); err != nil || cn != "gen2-server" {
 		t.Fatalf("reloaded handshake: cn=%q err=%v, want gen2-server", cn, err)
 	}
-	if _, err := dial(ca1, cliCert1, cliKey1); err == nil {
+	if _, err := dial(ca2, cliCert1, cliKey1); err == nil {
 		t.Fatal("old gen1 client cert still accepted after reload")
 	}
 

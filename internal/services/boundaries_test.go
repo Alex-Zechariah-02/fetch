@@ -92,10 +92,18 @@ func TestServiceBodyLimitsAndResetIsolation(t *testing.T) {
 		t.Errorf("widest reply: %d %s", w.Code, w.Body)
 	}
 	before := stateSum(t, orders)
-	serviceRequest(inventory, "PATCH", "/inventory/stock/ITM-501", `{"delta":1}`, "ops-01", "OPERATIONS", "")
+	seed := stateSum(t, inventory)
+	w := serviceRequest(inventory, "PATCH", "/inventory/stock/ITM-501", `{"delta":1}`, "ops-01", "OPERATIONS", "")
+	if w.Code != http.StatusOK || stateSum(t, inventory) == seed {
+		t.Fatalf("stock change: %d %s", w.Code, w.Body)
+	}
 	reset := httptest.NewRequest("POST", "/reset", nil)
 	reset.Header.Set("Authorization", "Bearer "+string(testSecret))
-	inventory.Control(testSecret).ServeHTTP(httptest.NewRecorder(), reset)
+	response := httptest.NewRecorder()
+	inventory.Control(testSecret).ServeHTTP(response, reset)
+	if response.Code != http.StatusOK || stateSum(t, inventory) != seed {
+		t.Fatalf("reset: %d %s", response.Code, response.Body)
+	}
 	if stateSum(t, orders) != before {
 		t.Fatal("Inventory reset changed Orders")
 	}
@@ -115,10 +123,7 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 		inventory.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	service, err := New(Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
+	service := ordersService(t, server.URL)
 	if w := serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "cancel-uncertain-key"); w.Code != http.StatusCreated {
 		t.Fatalf("checkout: %d %s", w.Code, w.Body)
 	}
@@ -127,9 +132,13 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"cancelled"`) {
 		t.Errorf("a completed cancel was answered %d %s", w.Code, w.Body)
 	}
-	order := service.data.(*orders).find("ORD-1005")
-	if order.Status != "cancelled" || service.data.(*orders).wallets["cust-003"] != 10000 {
-		t.Fatal("cancelled order/refund did not remain authoritative during cleanup")
+	w = serviceRequest(service, "GET", "/orders/detail/ORD-1005", "", "cust-003", "CUSTOMER", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"cancelled"`) {
+		t.Fatalf("cancelled order: %d %s", w.Code, w.Body)
+	}
+	w = serviceRequest(service, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"balance_sen":10000`) {
+		t.Fatalf("refunded wallet: %d %s", w.Code, w.Body)
 	}
 	fail.Store(false)
 	body := awaitReleased(t, inventory)
@@ -144,9 +153,9 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 func TestServiceControlKeyBound(t *testing.T) {
 	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := Run(ctx, s, "127.0.0.1:0", "127.0.0.1:0", nil, Ingress{}); err == nil {
-		t.Fatal("an empty control credential was accepted")
+	defer cancel()
+	if err := Run(ctx, s, "127.0.0.1:0", "127.0.0.1:0", nil, Ingress{}); err == nil || err.Error() != "control secret must contain 32 to 4096 bytes" {
+		t.Fatalf("an empty control credential was answered %v", err)
 	}
 }
 
@@ -166,10 +175,27 @@ func TestEveryServiceResetReproducesSeed(t *testing.T) {
 	for i, service := range services {
 		before[i] = stateSum(t, service)
 	}
-	serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "reset-checkout-identity")
-	serviceRequest(supportService, "POST", "/support/tickets", `{"subject":"Delivery question","message":"Please help"}`, "cust-001", "CUSTOMER", "")
-	serviceRequest(reportService, "GET", "/reports/summary", "", "ops-01", "OPERATIONS", "")
-	serviceRequest(accountsService, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", "")
+	if w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "reset-checkout-identity"); w.Code != http.StatusCreated {
+		t.Fatalf("checkout: %d %s", w.Code, w.Body)
+	}
+	if w := serviceRequest(supportService, "POST", "/support/tickets", `{"subject":"Delivery question","message":"Please help"}`, "cust-001", "CUSTOMER", ""); w.Code != http.StatusCreated {
+		t.Fatalf("ticket: %d %s", w.Code, w.Body)
+	}
+	if w := serviceRequest(reportService, "GET", "/reports/summary", "", "ops-01", "OPERATIONS", ""); w.Code != http.StatusOK {
+		t.Fatalf("summary: %d %s", w.Code, w.Body)
+	}
+	if w := serviceRequest(accountsService, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", ""); w.Code != http.StatusOK {
+		t.Fatalf("account: %d %s", w.Code, w.Body)
+	}
+	if stateSum(t, stockService) == before[0] {
+		t.Fatal("the checkout's reservation left Inventory at its seed")
+	}
+	if stateSum(t, orderService) == before[1] {
+		t.Fatal("the checkout left Orders at its seed")
+	}
+	if stateSum(t, supportService) == before[3] {
+		t.Fatal("the ticket left Support at its seed")
+	}
 	for i, service := range services {
 		if len(service.recent.receipts)+len(service.calls.receipts) == 0 {
 			t.Fatalf("%s arrival was not recorded", service.name)
@@ -182,4 +208,12 @@ func TestEveryServiceResetReproducesSeed(t *testing.T) {
 			t.Fatalf("%s did not reproduce its seed and clear receipts", service.name)
 		}
 	}
+}
+
+// ordersService is an Orders service at url, closed when the test ends.
+func ordersService(t *testing.T, url string) *Service {
+	t.Helper()
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
+	t.Cleanup(s.data.(*orders).close)
+	return s
 }

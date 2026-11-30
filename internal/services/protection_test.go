@@ -104,18 +104,27 @@ func sign(t *testing.T, key *rsa.PrivateKey, kid string, claims map[string]any, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, _ := json.Marshal(claims)
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatal(err)
+	}
 	signed, err := signer.Sign(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _ := signed.CompactSerialize()
+	token, err := signed.CompactSerialize()
+	if err != nil {
+		t.Fatal(err)
+	}
 	return token
 }
 
 func TestProtectionRefusesBeforeHandler(t *testing.T) {
 	p := newProtectedStack(t)
-	other, _ := rsa.GenerateKey(rand.Reader, 2048)
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now().Unix()
 	claims := func(change map[string]any) map[string]any {
 		c := map[string]any{"iss": "fetch-accounts", "aud": "fetch-gateway", "sub": "cust-001", "roles": []string{"CUSTOMER"}, "nbf": now, "exp": now + 600}
@@ -128,7 +137,7 @@ func TestProtectionRefusesBeforeHandler(t *testing.T) {
 	if w := call(p.orders, "GET", "/orders/wallet", "", valid); w.Code != http.StatusOK || w.Header().Get("X-Request-Id") == "" {
 		t.Fatalf("a valid token was refused: %d %s", w.Code, w.Body)
 	}
-	p.orders.recent = ring{}
+	before := len(p.orders.recent.receipts)
 	checkout := `{"merchant":"MER-001","items":[{"item":"ITM-001","quantity":0}],"address":{"line1":"1 Jalan","postcode":"50000","city":"KL","state":"Selangor"},"payment":"cash"}`
 	for _, c := range []struct {
 		name, method, path, body, token string
@@ -154,13 +163,15 @@ func TestProtectionRefusesBeforeHandler(t *testing.T) {
 	} {
 		w := call(p.orders, c.method, c.path, c.body, c.token, c.headers...)
 		var reply struct{ Error string }
-		json.Unmarshal(w.Body.Bytes(), &reply)
+		if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
+			t.Fatalf("%s: refusal not decoded: %d", c.name, w.Code)
+		}
 		if w.Code != c.status || reply.Error != c.code {
 			t.Errorf("%s: %d %q, want %d %q", c.name, w.Code, reply.Error, c.status, c.code)
 		}
 	}
-	if len(p.orders.recent.receipts) != 0 {
-		t.Fatalf("refused requests reached the handler: %d receipts", len(p.orders.recent.receipts))
+	if got := len(p.orders.recent.receipts) - before; got != 0 {
+		t.Fatalf("refused requests reached the handler: %d receipts", got)
 	}
 }
 
@@ -176,7 +187,10 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 	}
 
 	w := call(p.orders, "GET", "/orders/wallet", "", token)
-	log, _ := os.ReadFile(filepath.Join(p.dir, guard.LogFile("orders")))
+	log, err := os.ReadFile(filepath.Join(p.dir, guard.LogFile("orders")))
+	if err != nil {
+		t.Fatal(err)
+	}
 	admitted := `"kind":"request.admitted","request_id":"` + w.Header().Get("X-Request-Id") + `"`
 	if w.Code != http.StatusOK || !strings.Contains(string(log), admitted) {
 		t.Fatalf("admission not synced before the answer: %d", w.Code)
@@ -210,8 +224,12 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 	// orders.cancel allows 10 per minute per account; only admitted requests count.
 	for i := range 11 {
 		w := call(p.orders, "POST", "/orders/cancel/ORD-0000", "", token)
-		if limited := w.Code == http.StatusTooManyRequests; limited != (i == 10) {
-			t.Fatalf("cancel %d: status %d", i+1, w.Code)
+		want := http.StatusNotFound
+		if i == 10 {
+			want = http.StatusTooManyRequests
+		}
+		if w.Code != want {
+			t.Fatalf("cancel %d: status %d, want %d", i+1, w.Code, want)
 		}
 	}
 }

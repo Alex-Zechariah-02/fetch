@@ -5,6 +5,7 @@ package services
 
 import (
 	"bytes"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,14 +17,20 @@ import (
 func TestServiceLogsResetAndSigningFailure(t *testing.T) {
 	t.Parallel()
 	var record bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&record, nil))
+	log := slog.New(slog.NewJSONHandler(&record, nil))
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, Log: log})
 	serviceRequest(s, "GET", "/support/mine", "", "cust-002", "CUSTOMER", "")
 	reset := httptest.NewRequest("POST", "/reset", nil)
 	reset.Header.Set("Authorization", "Bearer "+string(testSecret))
 	w := httptest.NewRecorder()
 	s.Control(testSecret).ServeHTTP(w, reset)
-	if w.Code != http.StatusOK || !strings.Contains(record.String(), "reset to the seed") || !strings.Contains(record.String(), "answers=1") {
+	var entry struct {
+		Answers int `json:"answers"`
+	}
+	if err := json.Unmarshal(record.Bytes(), &entry); err != nil {
+		t.Fatalf("reset record not parsed: %v", err)
+	}
+	if w.Code != http.StatusOK || !strings.Contains(record.String(), "reset to the seed") || entry.Answers != 1 {
 		t.Fatalf("reset %d, recorded %q", w.Code, record.String())
 	}
 

@@ -28,6 +28,7 @@ func TestReportsContractAndLiveOrders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer reportService.data.(*reports).close()
 	for _, tc := range []struct{ path, subject, roles string }{
 		{"/reports/merchant?" + seedWindow(), "merchant-001", "MERCHANT"},
 		{"/reports/summary?" + seedWindow(), "ops-01", "OPERATIONS"},

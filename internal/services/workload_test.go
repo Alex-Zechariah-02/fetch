@@ -7,6 +7,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -79,13 +80,35 @@ func TestSignInBusyRefused(t *testing.T) {
 	for range cap(d.hashing) {
 		d.hashing <- struct{}{}
 	}
+	// started fires when the sign-in's hashing wait begins, the lock released.
+	started := make(chan struct{})
+	outside := d.outside
+	d.outside = func(ctx context.Context, call func()) {
+		outside(ctx, func() {
+			close(started)
+			call()
+		})
+	}
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		done <- serviceRequest(s, "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`, "", "", "")
 	}()
-	time.Sleep(200 * time.Millisecond)
-	if w := serviceRequest(s, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", ""); w.Code != http.StatusOK {
-		t.Fatalf("a profile read during a sign-in's wait: %d", w.Code)
+	select {
+	case <-started:
+	case <-time.After(hashWait):
+		t.Fatal("the sign-in never waited for a hashing slot")
+	}
+	read := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		read <- serviceRequest(s, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", "")
+	}()
+	select {
+	case w := <-read:
+		if w.Code != http.StatusOK {
+			t.Fatalf("a profile read during a sign-in's wait: %d", w.Code)
+		}
+	case <-time.After(hashWait / 2):
+		t.Fatal("a profile read waited out a sign-in's hashing wait")
 	}
 	w := <-done
 	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "1" || !strings.Contains(w.Body.String(), "accounts_busy") {
@@ -106,12 +129,30 @@ func TestMerchantOrdersPage(t *testing.T) {
 		t.Fatalf("first page: %d items, next %q", len(page.Items), page.Next)
 	}
 	total := len(page.Items)
-	for page.Next != "" {
+	seen := map[string]bool{}
+	for _, order := range page.Items {
+		seen[order.ID] = true
+	}
+	cursors := map[string]bool{}
+	for pages := 1; page.Next != ""; pages++ {
+		if pages > historyDays+1 {
+			t.Fatalf("more than %d pages for %d orders", pages, historyDays+1)
+		}
 		after := page.Next
+		if cursors[after] {
+			t.Fatalf("the cursor %q came twice", after)
+		}
+		cursors[after] = true
 		page.Next = ""
 		w = serviceRequest(s, "GET", "/orders/merchant?limit=100&after="+after, "", "merchant-001", "MERCHANT", "")
 		if json.Unmarshal(w.Body.Bytes(), &page) != nil || w.Code != http.StatusOK {
 			t.Fatalf("page after %s: %d %s", after, w.Code, w.Body)
+		}
+		for _, order := range page.Items {
+			if seen[order.ID] {
+				t.Fatalf("order %s came on two pages", order.ID)
+			}
+			seen[order.ID] = true
 		}
 		total += len(page.Items)
 	}

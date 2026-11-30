@@ -65,7 +65,10 @@ func TestServiceSecuritySettings(t *testing.T) {
 		}
 		defer client.close()
 		tr, ok := client.http.Transport.(*http.Transport)
-		if !ok || tr.ResponseHeaderTimeout != 2*time.Second {
+		if !ok {
+			t.Fatalf("transport is %T, want *http.Transport", client.http.Transport)
+		}
+		if tr.ResponseHeaderTimeout != 2*time.Second {
 			t.Fatalf("ResponseHeaderTimeout = %v, want 2s", tr.ResponseHeaderTimeout)
 		}
 	})
@@ -141,7 +144,10 @@ func TestIngressSingleFileReloads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cert, _ := x509.ParseCertificate(der)
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
 		return cert, k, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	}
 	issueFor := func(caCert *x509.Certificate, caKey, leafKey *ecdsa.PrivateKey, cn string, serial int64, usage x509.ExtKeyUsage) []byte {
@@ -172,8 +178,14 @@ func TestIngressSingleFileReloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cli1Key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	cli2Key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	cli1Key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli2Key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	srvCert1 := issueFor(ca1Cert, ca1Key, srvKey, "srv-v1", 2, x509.ExtKeyUsageServerAuth)
 	srvCert2 := issueFor(ca1Cert, ca1Key, srvKey, "srv-v2", 3, x509.ExtKeyUsageServerAuth)
@@ -226,6 +238,22 @@ func TestIngressSingleFileReloads(t *testing.T) {
 		return conn.ConnectionState().PeerCertificates[0].Subject.CommonName, nil
 	}
 
+	// Handshakes drive the throttled reload: dial until the new files answer.
+	waitReload := func(phase string, cliCert, cliKey []byte, want string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			cn, err := dial(cliCert, cliKey)
+			if err == nil && cn == want {
+				return
+			}
+			if !time.Now().Before(deadline) {
+				t.Fatalf("%s: cn=%q err=%v, want %s", phase, cn, err, want)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+
 	// Replace only the server certificate (key and CA unchanged).
 	if cn, err := dial(cli1Cert, keyPEM(cli1Key)); err != nil || cn != "srv-v1" {
 		t.Fatalf("initial: cn=%q err=%v", cn, err)
@@ -234,22 +262,20 @@ func TestIngressSingleFileReloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	t1 := time.Now().Add(2 * time.Second)
-	_ = os.Chtimes(certPath, t1, t1)
-	time.Sleep(1100 * time.Millisecond)
-	if cn, err := dial(cli1Cert, keyPEM(cli1Key)); err != nil || cn != "srv-v2" {
-		t.Fatalf("cert-only reload: cn=%q err=%v, want srv-v2", cn, err)
+	if err := os.Chtimes(certPath, t1, t1); err != nil {
+		t.Fatal(err)
 	}
+	waitReload("cert-only reload", cli1Cert, keyPEM(cli1Key), "srv-v2")
 
 	// Replace only the client CA (server cert and key unchanged).
 	if err := os.WriteFile(caPath, ca2PEM, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t2 := time.Now().Add(4 * time.Second)
-	_ = os.Chtimes(caPath, t2, t2)
-	time.Sleep(1100 * time.Millisecond)
-	if cn, err := dial(cli2Cert, keyPEM(cli2Key)); err != nil || cn != "srv-v2" {
-		t.Fatalf("ca-only reload with new client: cn=%q err=%v, want srv-v2", cn, err)
+	if err := os.Chtimes(caPath, t2, t2); err != nil {
+		t.Fatal(err)
 	}
+	waitReload("ca-only reload with new client", cli2Cert, keyPEM(cli2Key), "srv-v2")
 	if _, err := dial(cli1Cert, keyPEM(cli1Key)); err == nil {
 		t.Fatal("ca-only reload still accepted old client cert")
 	}

@@ -4,6 +4,7 @@
 package services
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -19,6 +20,8 @@ import (
 func TestServiceCallsReleaseLock(t *testing.T) {
 	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
 	held := make(chan struct{})
+	var heldOnce sync.Once
+	release := func() { heldOnce.Do(func() { close(held) }) }
 	arrived := make(chan struct{}, 8)
 	var reservations atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -29,11 +32,13 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 		<-held
 		inventory.ServeHTTP(w, r)
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	t.Cleanup(release)
 	orderService, err := New(Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(orderService.data.(*orders).close)
 	reached := func(what string) {
 		t.Helper()
 		select {
@@ -70,7 +75,7 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 		t.Fatal("Orders answered nothing while a call to Inventory waited")
 	}
 
-	close(held)
+	release()
 	wg.Wait()
 	if first.Code != http.StatusCreated || quote.Code != http.StatusOK {
 		t.Fatalf("after Inventory answered: checkout %d %s, quote %d %s", first.Code, first.Body, quote.Code, quote.Body)
@@ -81,7 +86,30 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 	if n := reservations.Load(); n != 1 {
 		t.Fatalf("%d reservations for one checkout key", n)
 	}
-	if n := len(orderService.data.(*orders).list); n != len(seedOrders())+1 {
-		t.Fatalf("%d orders, want one more than the seed", n)
+	seeded := 0
+	for _, order := range seedOrders() {
+		if order.Customer == "cust-003" {
+			seeded++
+		}
+	}
+	count := 0
+	after := ""
+	for {
+		w := serviceRequest(orderService, "GET", "/orders/mine?limit=100"+after, "", "cust-003", "CUSTOMER", "")
+		var page struct {
+			Items []Order `json:"items"`
+			Next  string  `json:"next"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("orders/mine: %d %s", w.Code, w.Body)
+		}
+		count += len(page.Items)
+		if page.Next == "" {
+			break
+		}
+		after = "&after=" + page.Next
+	}
+	if count != seeded+1 {
+		t.Fatalf("%d orders of cust-003, want one more than the seed", count)
 	}
 }

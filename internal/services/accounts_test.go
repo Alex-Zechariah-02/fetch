@@ -125,8 +125,8 @@ func TestAccountsCredentialFailures(t *testing.T) {
 	// A body with both fields at their schema maxima in four-byte characters
 	// is read, so it is answered as a failed sign-in, not as too large.
 	widest := `{"email":"` + strings.Repeat("\U0001F600", 254) + `","password":"` + strings.Repeat("\U0001F600", 256) + `"}`
-	if w := serviceRequest(s, "POST", "/accounts/login", widest, "", "", ""); w.Code == http.StatusRequestEntityTooLarge {
-		t.Errorf("a %d-byte login body within the schema refused as too large", len(widest))
+	if w := serviceRequest(s, "POST", "/accounts/login", widest, "", "", ""); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "invalid_credentials") {
+		t.Errorf("a %d-byte login body within the schema: %d %s", len(widest), w.Code, w.Body)
 	}
 }
 

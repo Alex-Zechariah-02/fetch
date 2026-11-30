@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestSupportContract(t *testing.T) {
@@ -70,7 +71,7 @@ func TestSupportContract(t *testing.T) {
 func TestSupportListsPage(t *testing.T) {
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	for i := range 3 {
-		body := fmt.Sprintf(`{"subject":"Question %d","message":"%s"}`, i, strings.Repeat("m", 200))
+		body := fmt.Sprintf(`{"subject":"Question %d","message":"%s"}`, i, strings.Repeat("é", 200))
 		if w := serviceRequest(s, "POST", "/support/tickets", body, "cust-001", "CUSTOMER", ""); w.Code != http.StatusCreated {
 			t.Fatalf("ticket %d: %d %s", i, w.Code, w.Body)
 		}
@@ -83,7 +84,8 @@ func TestSupportListsPage(t *testing.T) {
 	if json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Items) != 2 || page.Next != "TKT-1003" || string(page.Items[0]["id"]) != `"TKT-1004"` {
 		t.Fatalf("first page: %s", w.Body)
 	}
-	if _, found := page.Items[0]["messages"]; found || len(page.Items[0]["preview"]) > 130*3 || string(page.Items[0]["message_count"]) != "1" {
+	var previewText string
+	if _, found := page.Items[0]["messages"]; found || json.Unmarshal(page.Items[0]["preview"], &previewText) != nil || utf8.RuneCountInString(previewText) > previewRunes+1 || string(page.Items[0]["message_count"]) != "1" {
 		t.Fatalf("a list item is not a summary: %s", w.Body)
 	}
 	w = serviceRequest(s, "GET", "/support/queue?limit=2&after="+page.Next, "", "support-01", "SUPPORT", "")
@@ -109,14 +111,46 @@ func TestSupportBounds(t *testing.T) {
 	if w := serviceRequest(s, "POST", "/support/reply/TKT-1001", `{"message":"One more."}`, "cust-002", "CUSTOMER", ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "ticket_full") {
 		t.Fatalf("reply past the message limit: %d %s", w.Code, w.Body)
 	}
+	placed := []string{}
 	for i := range keptTickets {
-		if w := serviceRequest(s, "POST", "/support/tickets", `{"subject":"Question","message":"Hello"}`, "cust-001", "CUSTOMER", ""); w.Code != http.StatusCreated {
+		w := serviceRequest(s, "POST", "/support/tickets", `{"subject":"Question","message":"Hello"}`, "cust-001", "CUSTOMER", "")
+		var created struct {
+			Ticket struct {
+				ID string `json:"id"`
+			} `json:"ticket"`
+		}
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &created) != nil {
 			t.Fatalf("ticket %d: %d %s", i, w.Code, w.Body)
 		}
+		placed = append(placed, created.Ticket.ID)
 	}
-	tickets := s.data.(*support).tickets
-	if len(tickets) != keptTickets || tickets[0].ID != "TKT-1002" || tickets[len(tickets)-1].ID != "TKT-2001" {
-		t.Fatalf("kept %d tickets, %s to %s", len(tickets), tickets[0].ID, tickets[len(tickets)-1].ID)
+	retained := []string{}
+	after := ""
+	for range keptTickets {
+		w := serviceRequest(s, "GET", "/support/queue?limit=100"+after, "", "support-01", "SUPPORT", "")
+		var page struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+			Next string `json:"next"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("queue?limit=100%s: %d %s", after, w.Code, w.Body)
+		}
+		for _, item := range page.Items {
+			retained = append(retained, item.ID)
+		}
+		if page.Next == "" {
+			break
+		}
+		after = "&after=" + page.Next
+	}
+	oldest, newest := "", ""
+	if len(retained) > 0 {
+		oldest, newest = retained[len(retained)-1], retained[0]
+	}
+	if len(retained) != keptTickets || oldest != placed[0] || newest != placed[len(placed)-1] {
+		t.Fatalf("kept %d tickets, %s to %s, want %s to %s", len(retained), oldest, newest, placed[0], placed[len(placed)-1])
 	}
 }
 

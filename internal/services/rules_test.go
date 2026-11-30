@@ -44,8 +44,8 @@ func TestEachAPIBodyLimit(t *testing.T) {
 			t.Errorf("bodyLimit(%q) = %d, want %d", api, got, limit)
 		}
 	}
-	// Inventory accepts an internal reservation larger than its own public
-	// itemBody (512) up to orderBody (4096) and refuses one byte past it.
+	// Inventory accepts an internal reservation of orderBody (4096) bytes,
+	// larger than its own public itemBody (512), and refuses one byte past it.
 	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
 	call := func(body, key string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/internal/reservations", strings.NewReader(body))
@@ -57,9 +57,9 @@ func TestEachAPIBodyLimit(t *testing.T) {
 		return w
 	}
 	base := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
-	within := strings.Repeat(" ", 1024-len(base)) + base
+	within := strings.Repeat(" ", orderBody-len(base)) + base
 	if w := call(within, "body-limit-within-01"); w.Code != http.StatusOK {
-		t.Fatalf("1024-byte internal reservation: status=%d body=%s, want 200", w.Code, w.Body.String())
+		t.Fatalf("%d-byte internal reservation: status=%d body=%s, want 200", len(within), w.Code, w.Body.String())
 	}
 	over := strings.Repeat(" ", orderBody+1-len(base)) + base
 	if w := call(over, "body-limit-over-0001"); w.Code != http.StatusRequestEntityTooLarge {

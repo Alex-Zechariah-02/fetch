@@ -12,8 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -30,10 +30,20 @@ func TestInternalKeyPrecedesUntrustedBody(t *testing.T) {
 
 func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 	stockService, orderService := newCommerce(t)
-	for _, key := range []string{"short", strings.Repeat("x", 65), "this key has invalid spaces"} {
+	probe := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "short")
+	var refusal apiError
+	if probe.Code != http.StatusBadRequest || json.Unmarshal(probe.Body.Bytes(), &refusal) != nil || refusal.Error != "invalid_request" || refusal.Field != "Idempotency-Key" {
+		t.Fatalf("short checkout key: %d %s", probe.Code, probe.Body)
+	}
+	var minimum, maximum int
+	if n, _ := fmt.Sscanf(refusal.Message, "Use an idempotency key of %d to %d", &minimum, &maximum); n != 2 {
+		t.Fatalf("the refusal does not name the key limits: %q", refusal.Message)
+	}
+	for _, key := range []string{strings.Repeat("x", minimum-1), strings.Repeat("x", maximum+1), "this key has invalid spaces"} {
 		w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", key)
-		if w.Code != http.StatusBadRequest {
-			t.Errorf("invalid checkout identity: %d", w.Code)
+		var problem apiError
+		if w.Code != http.StatusBadRequest || json.Unmarshal(w.Body.Bytes(), &problem) != nil || problem.Error != "invalid_request" || problem.Field != "Idempotency-Key" {
+			t.Errorf("invalid checkout identity: %d %s", w.Code, w.Body)
 		}
 	}
 	for _, body := range []string{strings.Replace(checkoutBody, `"quantity":2`, `"quantity":0`, 1), strings.Replace(checkoutBody, `"payment":"wallet"`, `"payment":"other"`, 1), strings.Replace(checkoutBody, `"postcode":"59100"`, `"postcode":"1"`, 1)} {
@@ -48,20 +58,35 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "merchant_closed") {
 		t.Fatalf("closed merchant: %d %s", w.Code, w.Body)
 	}
-	closed := httptest.NewServer(nil)
-	origin := closed.URL
-	closed.Close()
-	service, err := New(Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: origin})
-	if err != nil {
-		t.Fatal(err)
-	}
+	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	var down atomic.Bool
+	down.Store(true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		inventory.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	service := ordersService(t, server.URL)
 	w = serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "inventory-offline-key")
-	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") || service.data.(*orders).wallets["cust-003"] != 10000 || len(service.data.(*orders).list) != len(seedOrders()) {
-		t.Fatalf("unavailable Inventory changed checkout: %d %s", w.Code, w.Body)
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
+		t.Fatalf("unavailable Inventory: %d %s", w.Code, w.Body)
+	}
+	w = serviceRequest(service, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"balance_sen":10000`) {
+		t.Fatalf("an unavailable Inventory changed the wallet: %d %s", w.Code, w.Body)
+	}
+	w = serviceRequest(service, "GET", "/orders/mine?limit=1", "", "cust-003", "CUSTOMER", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"ORD-1004"`) {
+		t.Fatalf("an unavailable Inventory changed the order list: %d %s", w.Code, w.Body)
 	}
 	// The outage is not kept as the key's answer: a retry tries again.
-	if kept := len(service.data.(*orders).idempotency); kept != 0 {
-		t.Fatalf("an Inventory outage was kept as %d checkout answers", kept)
+	down.Store(false)
+	w = serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "inventory-offline-key")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("an Inventory outage was kept as the key's answer: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -69,43 +94,78 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 // checkout rather than forget one a client may still retry.
 func TestCheckoutRefusesWhenKeysFull(t *testing.T) {
 	_, orderService := newCommerce(t)
-	orderService.data.(*orders).recent = arrivals{limit: 1, life: time.Hour}
+	d := orderService.data.(*orders)
+	d.recent.limit = 1
 	cash := strings.Replace(checkoutBody, `"wallet"`, `"cash"`, 1)
-	for i := range 4 {
-		if w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", fmt.Sprintf("full-memory-key-%02d", i)); w.Code != http.StatusCreated {
+	var first, last string
+	for i := 0; i < 8 && !d.recent.full(); i++ {
+		w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", fmt.Sprintf("full-memory-key-%02d", i))
+		if w.Code != http.StatusCreated {
 			t.Fatalf("checkout %d: %d %s", i, w.Code, w.Body)
 		}
+		var created struct {
+			Order Order `json:"order"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+			t.Fatal(err)
+		}
+		if first == "" {
+			first = created.Order.ID
+		}
+		last = created.Order.ID
 	}
-	w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", "full-memory-key-04")
+	w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", "full-memory-key-next")
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "checkout_busy") {
 		t.Fatalf("checkout past a full memory: %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", "full-memory-key-00"); w.Code != http.StatusCreated {
-		t.Fatalf("a kept key no longer replays: %d %s", w.Code, w.Body)
+	w = serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", "full-memory-key-00")
+	var replayed struct {
+		Order Order `json:"order"`
+	}
+	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &replayed) != nil || replayed.Order.ID != first {
+		t.Fatalf("the replay did not return the first order: %d %s", w.Code, w.Body)
+	}
+	w = serviceRequest(orderService, "GET", "/orders/mine?limit=1", "", "cust-001", "CUSTOMER", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"`+last+`"`) {
+		t.Fatalf("the replay changed the order list: %d %s", w.Code, w.Body)
+	}
+	w = serviceRequest(orderService, "GET", "/orders/wallet", "", "cust-001", "CUSTOMER", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"balance_sen":10000`) {
+		t.Fatalf("the replay changed the wallet: %d %s", w.Code, w.Body)
 	}
 }
 
 func TestAccountsSigningReloadAndCredentialWork(t *testing.T) {
 	s, _, file := accountService(t)
+	d := s.data.(*accounts)
+	slots := d.hashing
+	derived := make(chan struct{})
+	d.hashing = derived
 	login := func(email string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{"email": email, "password": "wrong-password"})
 		return serviceRequest(s, "POST", "/accounts/login", string(body), "", "", "")
 	}
-	known, unknown := []time.Duration{}, []time.Duration{}
-	for range 7 {
-		start := time.Now()
-		login("customer1@fetch.test")
-		known = append(known, time.Since(start))
-		start = time.Now()
-		login("nobody@fetch.test")
-		unknown = append(unknown, time.Since(start))
+	for _, email := range []string{"customer1@fetch.test", "nobody@fetch.test"} {
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- login(email) }()
+		select {
+		case <-derived:
+			derived <- struct{}{}
+		case w := <-done:
+			t.Fatalf("%s answered %d without deriving a password key", email, w.Code)
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: sign-in never took a hashing slot", email)
+		}
+		select {
+		case w := <-done:
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("%s: %d %s", email, w.Code, w.Body)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: sign-in did not finish", email)
+		}
 	}
-	slices.Sort(known)
-	slices.Sort(unknown)
-	if known[3] > 3*unknown[3] || unknown[3] > 3*known[3] {
-		t.Fatalf("credential work gap: known median %s, unknown median %s", known[3], unknown[3])
-	}
-	t.Logf("same password-work paths: known median %s, unknown median %s", known[3], unknown[3])
+	d.hashing = slots
 	data, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)

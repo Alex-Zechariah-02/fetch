@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -195,14 +197,18 @@ func TestServiceRunStopsOwnedListeners(t *testing.T) {
 	if err := Run(ctx, s, "127.0.0.1:0", "127.0.0.1:0", testSecret, tls); err == nil || !strings.Contains(err.Error(), refused) {
 		t.Fatalf("TLS on 127.0.0.1: %v", err)
 	}
-	if err := Run(ctx, s, "127.0.0.3:0", "127.0.0.1:0", testSecret, tls); err == nil || strings.Contains(err.Error(), refused) {
+	if err := Run(ctx, s, "127.0.0.3:0", "127.0.0.1:0", testSecret, tls); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("TLS on 127.0.0.3: %v", err)
 	}
 	// Every interface, and a network address this machine could bind, are
 	// refused without TLS.
-	for _, listen := range []string{"0.0.0.0:0", networkAddress(t)} {
-		if err := Run(ctx, s, listen, "127.0.0.1:0", testSecret, Ingress{}); err == nil {
-			t.Fatalf("service listener %s accepted without TLS", listen)
+	network := networkAddress(t)
+	for _, tc := range []struct{ listen, want string }{
+		{"0.0.0.0:0", `"0.0.0.0:0": an API listens on one interface's literal IP address and a port`},
+		{network, network + " is not a loopback address: set -tls-cert, -tls-key and -client-ca so only the gateway can connect"},
+	} {
+		if err := Run(ctx, s, tc.listen, "127.0.0.1:0", testSecret, Ingress{}); err == nil || err.Error() != tc.want {
+			t.Fatalf("service listener %s: %v", tc.listen, err)
 		}
 	}
 }

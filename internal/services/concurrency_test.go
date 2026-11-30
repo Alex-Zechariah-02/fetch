@@ -124,9 +124,13 @@ func TestConcurrentWalletAndRiderClaims(t *testing.T) {
 				}
 			}
 			together(claim(0), claim(1))
+			success := http.StatusOK
+			if wallet {
+				success = http.StatusCreated
+			}
 			wins, conflicts := 0, 0
 			for _, code := range statuses {
-				if code == http.StatusOK || code == http.StatusCreated {
+				if code == success {
 					wins++
 				} else if code == http.StatusConflict {
 					conflicts++
@@ -149,15 +153,28 @@ func TestConcurrentWalletAndRiderClaims(t *testing.T) {
 
 func TestCancelAcceptRace(t *testing.T) {
 	for range 15 {
-		_, orders := newCommerce(t)
+		_, orderService := newCommerce(t)
+		w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "")
+		if w.Code != http.StatusCreated {
+			t.Fatalf("race order checkout: %d %s", w.Code, w.Body)
+		}
 		statuses := make([]int, 2)
 		together(func() {
-			statuses[0] = serviceRequest(orders, "POST", "/orders/cancel/ORD-1001", "", "cust-001", "CUSTOMER", "").Code
+			statuses[0] = serviceRequest(orderService, "POST", "/orders/cancel/ORD-1005", "", "cust-003", "CUSTOMER", "").Code
 		}, func() {
-			statuses[1] = serviceRequest(orders, "POST", "/orders/accept/ORD-1001", "", "merchant-001", "MERCHANT", "").Code
+			statuses[1] = serviceRequest(orderService, "POST", "/orders/accept/ORD-1005", "", "merchant-005", "MERCHANT", "").Code
 		})
 		if !(statuses[0] == http.StatusOK && statuses[1] == http.StatusConflict || statuses[0] == http.StatusConflict && statuses[1] == http.StatusOK) {
 			t.Fatalf("cancel/accept race: %v", statuses)
+		}
+		data := orderService.data.(*orders)
+		order := data.find("ORD-1005")
+		if statuses[0] == http.StatusOK {
+			if order.Status != "cancelled" || data.wallets["cust-003"] != walletSeed {
+				t.Fatalf("cancel won: status %q, wallet %d", order.Status, data.wallets["cust-003"])
+			}
+		} else if order.Status != "accepted" || data.wallets["cust-003"] != walletSeed-order.Total {
+			t.Fatalf("accept won: status %q, wallet %d", order.Status, data.wallets["cust-003"])
 		}
 	}
 }
