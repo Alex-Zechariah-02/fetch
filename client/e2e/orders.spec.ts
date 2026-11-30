@@ -61,6 +61,8 @@ test.describe.serial('Orders on the real services', () => {
     await expect(customer3.getByText('Balance RM 100.00. Charged when you place the order.')).toBeVisible()
     await shot(customer3, 'flows-01-checkout')
     const wallet = await placeOrder(customer3, siteURL, 'Fetch wallet')
+    const placed = (await since('orders', before)).filter((r) => r.method === 'POST' && r.target === '/orders')
+    expect(placed.map((r) => [r.status, r.subject])).toEqual([[201, 'cust-003'], [201, 'cust-003']])
     await customer3.goto(siteURL + '/my-orders', { waitUntil: 'networkidle' })
     for (const id of [cash, wallet]) await expect(customer3.getByRole('link', { name: new RegExp(`#${id.replace(/^ORD-/, '')}(?!\\d)`) })).toBeVisible()
     await customer3.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
@@ -269,6 +271,7 @@ test.describe.serial('Orders on the real services', () => {
     await expect(oil.getByText('Stock updated.')).toBeVisible()
 
     const before = (await demo.receipts('orders')).length
+    const reserved = (await demo.receipts('inventory')).length
     await customer1.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
     await customer1.getByLabel('Street address').fill('12 Jalan Telawi 3')
     await customer1.getByLabel('Postcode').fill('59100')
@@ -276,6 +279,7 @@ test.describe.serial('Orders on the real services', () => {
     const refusal = customer1.getByRole('alert').filter({ hasText: 'Something in your basket has run out.' })
     await expect(refusal).toContainText('Answered by Orders · 409')
     expect((await since('orders', before)).filter((r) => r.method === 'POST').map((r) => r.status)).toEqual([409])
+    expect((await since('inventory', reserved)).filter((r) => r.method === 'POST').map((r) => r.status)).toEqual([409])
     await oil.getByLabel('Change stock by').fill('12')
     await oil.getByRole('button', { name: 'Adjust' }).click()
     await expect(oil.getByText('Stock updated.')).toBeVisible()

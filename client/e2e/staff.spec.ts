@@ -140,19 +140,23 @@ test.describe.serial('Staff and accounts on the real services', () => {
     baseline.permits = baseline.permits.filter((permit: { role: string; operation: string }) => !(permit.role === 'RIDER' && permit.operation === 'orders.jobs'))
     await api.activate(await api.stage(JSON.stringify(baseline)), 300)
     const stale = rider1.getByRole('alert').filter({ hasText: 'What’s shown below is from the last successful check.' })
-    await expect(stale).toContainText('Your account can’t do this right now.')
-    await expect(stale).toContainText('Answered by the Fetch gateway · 403')
-    await expect(stale.getByTitle(/^Full reference [0-9a-f]{32}$/)).toBeVisible()
-    await expect(board).toBeVisible()
-    await shot(rider1, 'flows-07-refresh-refused')
-    // Where the browser refuses to copy, the full reference is shown to select.
-    await rider1.evaluate(() => {
-      navigator.clipboard.writeText = () => Promise.reject(new Error('refused'))
-    })
-    await stale.getByRole('button', { name: 'Copy full reference' }).click()
-    await expect(stale.getByText('Copying isn’t available here.')).toBeVisible()
-    await expect(stale.getByText(/^[0-9a-f]{32}$/)).toBeVisible()
-    await api.resolve('rollback')
+    // The trial is rolled back however the checks end, so no later test runs under it.
+    try {
+      await expect(stale).toContainText('Your account can’t do this right now.')
+      await expect(stale).toContainText('Answered by the Fetch gateway · 403')
+      await expect(stale.getByTitle(/^Full reference [0-9a-f]{32}$/)).toBeVisible()
+      await expect(board).toBeVisible()
+      await shot(rider1, 'flows-07-refresh-refused')
+      // Where the browser refuses to copy, the full reference is shown to select.
+      await rider1.evaluate(() => {
+        navigator.clipboard.writeText = () => Promise.reject(new Error('refused'))
+      })
+      await stale.getByRole('button', { name: 'Copy full reference' }).click()
+      await expect(stale.getByText('Copying isn’t available here.')).toBeVisible()
+      await expect(stale.getByText(/^[0-9a-f]{32}$/)).toBeVisible()
+    } finally {
+      await api.resolve('rollback')
+    }
     await expect(stale).toHaveCount(0)
   })
 
@@ -161,10 +165,13 @@ test.describe.serial('Staff and accounts on the real services', () => {
     const baseline = JSON.parse(demo.file('baseline.json'))
     baseline.permits = baseline.permits.filter((permit: { role: string; operation: string }) => !(permit.role === 'MERCHANT' && permit.operation === 'inventory.stock.read'))
     await api.activate(await api.stage(JSON.stringify(baseline)), 300)
-    await merchant5.goto(siteURL + '/merchant?view=menu', { waitUntil: 'networkidle' })
     const bread = merchant5.getByRole('listitem').filter({ hasText: 'Wholemeal Bread' })
-    await expect(bread.getByText('Stock not loaded')).toBeVisible()
-    await api.resolve('rollback')
+    try {
+      await merchant5.goto(siteURL + '/merchant?view=menu', { waitUntil: 'networkidle' })
+      await expect(bread.getByText('Stock not loaded')).toBeVisible()
+    } finally {
+      await api.resolve('rollback')
+    }
     await bread.getByRole('button', { name: 'Try again' }).click()
     await expect(bread.getByText(/in stock/)).toBeVisible()
 
