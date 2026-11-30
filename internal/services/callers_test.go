@@ -7,6 +7,7 @@ package services
 import (
 	"context"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -36,23 +37,23 @@ func TestInternalCallers(t *testing.T) {
 		key    []byte
 		status int
 	}{
-		{"reports reads the order list", orders, "GET", "/internal/orders", testKeyset["reports"], 200},
-		{"support reads one order", orders, "GET", "/internal/orders/ORD-1001", testKeyset["support"], 200},
-		{"support may not read the list", orders, "GET", "/internal/orders", testKeyset["support"], 403},
-		{"reports may not read one order", orders, "GET", "/internal/orders/ORD-1001", testKeyset["reports"], 403},
-		{"orders' own key is no caller of orders", orders, "GET", "/internal/orders", testKeyset["orders"], 401},
-		{"the control secret is no service key", orders, "GET", "/internal/orders", testSecret, 401},
-		{"no key", orders, "GET", "/internal/orders", nil, 401},
-		{"orders reads a merchant", inventory, "GET", "/internal/merchants/MER-001", testKeyset["orders"], 200},
-		{"orders places a reservation", inventory, "POST", "/internal/reservations", testKeyset["orders"], 400},
-		{"orders releases a reservation", inventory, "DELETE", "/internal/reservations/reservation-none-01", testKeyset["orders"], 200},
-		{"orders commits a reservation", inventory, "POST", "/internal/reservations/reservation-none-01/commit", testKeyset["orders"], 404},
-		{"orders may not read a reservation", inventory, "GET", "/internal/reservations/reservation-none-01", testKeyset["orders"], 403},
-		{"orders may not list merchants", inventory, "GET", "/internal/merchants", testKeyset["orders"], 403},
-		{"orders may not call an undeclared endpoint", inventory, "POST", "/internal/stock", testKeyset["orders"], 403},
-		{"orders may not commit with a deeper path", inventory, "POST", "/internal/reservations/a/b/commit", testKeyset["orders"], 403},
-		{"reports may not call inventory", inventory, "GET", "/internal/merchants/MER-001", testKeyset["reports"], 401},
-		{"support may not release a reservation", inventory, "DELETE", "/internal/reservations/reservation-none-01", testKeyset["support"], 401},
+		{"reports reads the order list", orders, "GET", "/internal/orders", testKeyset["reports"], http.StatusOK},
+		{"support reads one order", orders, "GET", "/internal/orders/ORD-1001", testKeyset["support"], http.StatusOK},
+		{"support may not read the list", orders, "GET", "/internal/orders", testKeyset["support"], http.StatusForbidden},
+		{"reports may not read one order", orders, "GET", "/internal/orders/ORD-1001", testKeyset["reports"], http.StatusForbidden},
+		{"orders' own key is no caller of orders", orders, "GET", "/internal/orders", testKeyset["orders"], http.StatusUnauthorized},
+		{"the control secret is no service key", orders, "GET", "/internal/orders", testSecret, http.StatusUnauthorized},
+		{"no key", orders, "GET", "/internal/orders", nil, http.StatusUnauthorized},
+		{"orders reads a merchant", inventory, "GET", "/internal/merchants/MER-001", testKeyset["orders"], http.StatusOK},
+		{"orders places a reservation", inventory, "POST", "/internal/reservations", testKeyset["orders"], http.StatusBadRequest},
+		{"orders releases a reservation", inventory, "DELETE", "/internal/reservations/reservation-none-01", testKeyset["orders"], http.StatusOK},
+		{"orders commits a reservation", inventory, "POST", "/internal/reservations/reservation-none-01/commit", testKeyset["orders"], http.StatusNotFound},
+		{"orders may not read a reservation", inventory, "GET", "/internal/reservations/reservation-none-01", testKeyset["orders"], http.StatusForbidden},
+		{"orders may not list merchants", inventory, "GET", "/internal/merchants", testKeyset["orders"], http.StatusForbidden},
+		{"orders may not call an undeclared endpoint", inventory, "POST", "/internal/stock", testKeyset["orders"], http.StatusForbidden},
+		{"orders may not commit with a deeper path", inventory, "POST", "/internal/reservations/a/b/commit", testKeyset["orders"], http.StatusForbidden},
+		{"reports may not call inventory", inventory, "GET", "/internal/merchants/MER-001", testKeyset["reports"], http.StatusUnauthorized},
+		{"support may not release a reservation", inventory, "DELETE", "/internal/reservations/reservation-none-01", testKeyset["support"], http.StatusUnauthorized},
 	} {
 		if status := internalCall(tc.s, tc.method, tc.path, tc.key); status != tc.status {
 			t.Errorf("%s: %d, want %d", tc.name, status, tc.status)
@@ -63,7 +64,7 @@ func TestInternalCallers(t *testing.T) {
 	r.Header.Set("Authorization", "Bearer "+string(testKeyset["reports"]))
 	w := httptest.NewRecorder()
 	orders.Control(testSecret).ServeHTTP(w, r)
-	if w.Code != 401 {
+	if w.Code != http.StatusUnauthorized {
 		t.Errorf("a service key opened the control listener: %d", w.Code)
 	}
 }

@@ -6,6 +6,7 @@ package services
 import (
 	"bytes"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -22,7 +23,7 @@ func TestServiceLogsResetAndSigningFailure(t *testing.T) {
 	reset.Header.Set("Authorization", "Bearer "+string(testSecret))
 	w := httptest.NewRecorder()
 	s.Control(testSecret).ServeHTTP(w, reset)
-	if w.Code != 200 || !strings.Contains(record.String(), "reset to the seed") || !strings.Contains(record.String(), "answers=1") {
+	if w.Code != http.StatusOK || !strings.Contains(record.String(), "reset to the seed") || !strings.Contains(record.String(), "answers=1") {
 		t.Fatalf("reset %d, recorded %q", w.Code, record.String())
 	}
 
@@ -32,7 +33,7 @@ func TestServiceLogsResetAndSigningFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	login := serviceRequest(accounts, "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`, "", "", "")
-	if login.Code != 503 || strings.Contains(login.Body.String(), settings) {
+	if login.Code != http.StatusServiceUnavailable || strings.Contains(login.Body.String(), settings) {
 		t.Fatalf("sign-in without signing settings: %d %s", login.Code, login.Body)
 	}
 	if !strings.Contains(record.String(), "token not signed") || !strings.Contains(record.String(), "accounts.json") {

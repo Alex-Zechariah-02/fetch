@@ -17,12 +17,12 @@ func TestServiceJSONBoundaries(t *testing.T) {
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	for _, body := range []string{`null`, `{"subject":"A valid title","message":"\ud800"}`, `{"subject":"A valid title","message":"\udc00"}`, "{\"subject\":\"A valid title\",\"message\":\"" + string([]byte{255}) + "\"}", `{"Subject":"A valid title","message":"text"}`, `{"subject":"A valid title","message":"text","message":"again"}`} {
 		w := serviceRequest(s, "POST", "/support/tickets", body, "cust-001", "CUSTOMER", "")
-		if w.Code != 400 {
+		if w.Code != http.StatusBadRequest {
 			t.Errorf("ambiguous JSON accepted: %d %s", w.Code, w.Body)
 		}
 	}
 	w := serviceRequest(s, "POST", "/support/tickets", `{"subject":"A valid title","message":"The literal \\ud800 is printed."}`, "cust-001", "CUSTOMER", "")
-	if w.Code != 201 {
+	if w.Code != http.StatusCreated {
 		t.Fatalf("literal escape refused: %d %s", w.Code, w.Body)
 	}
 }
@@ -32,7 +32,7 @@ func TestServiceRequestFieldsAreNotNullable(t *testing.T) {
 	for _, member := range []string{`"order":null`, `"request_ref":null`} {
 		body := `{"subject":"Delivery question","message":"Please help",` + member + `}`
 		w := serviceRequest(s, "POST", "/support/tickets", body, "cust-001", "CUSTOMER", "")
-		if w.Code != 400 {
+		if w.Code != http.StatusBadRequest {
 			t.Errorf("nullable request member accepted: %d", w.Code)
 		}
 	}
@@ -41,7 +41,7 @@ func TestServiceRequestFieldsAreNotNullable(t *testing.T) {
 func TestServiceWriteQueryAndMediaBoundaries(t *testing.T) {
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	body := `{"subject":"Delivery question","message":"Where is my order?"}`
-	if w := serviceRequest(s, "POST", "/support/tickets?unknown=x", body, "cust-001", "CUSTOMER", ""); w.Code != 400 {
+	if w := serviceRequest(s, "POST", "/support/tickets?unknown=x", body, "cust-001", "CUSTOMER", ""); w.Code != http.StatusBadRequest {
 		t.Errorf("write query accepted: %d", w.Code)
 	}
 	for _, types := range [][]string{{"application/json", "text/plain"}, {"application/json; charset=latin1"}, {"application/json; unknown=x"}} {
@@ -53,7 +53,7 @@ func TestServiceWriteQueryAndMediaBoundaries(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)
-		if w.Code != 415 {
+		if w.Code != http.StatusUnsupportedMediaType {
 			t.Errorf("media %v accepted: %d", types, w.Code)
 		}
 	}
@@ -78,17 +78,17 @@ func TestServiceBodyLimitsAndResetIsolation(t *testing.T) {
 			method = "PATCH"
 		}
 		w := serviceRequest(tc.s, method, tc.path, strings.Repeat(" ", tc.limit)+`{}`, tc.subject, tc.roles, "")
-		if w.Code != 413 {
+		if w.Code != http.StatusRequestEntityTooLarge {
 			t.Errorf("%s limit: %d %s", tc.path, w.Code, w.Body)
 		}
 	}
 	// Every field at its declared maximum in four-byte characters fits.
 	wide := func(n int) string { return strings.Repeat("\U0001F600", n) }
 	ticket := `{"subject":"` + wide(120) + `","message":"` + wide(2000) + `","order":"ORD-1002","request_ref":"` + wide(64) + `"}`
-	if w := serviceRequest(support, "POST", "/support/tickets", ticket, "cust-002", "CUSTOMER", ""); w.Code != 201 {
+	if w := serviceRequest(support, "POST", "/support/tickets", ticket, "cust-002", "CUSTOMER", ""); w.Code != http.StatusCreated {
 		t.Errorf("widest ticket: %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(support, "POST", "/support/reply/TKT-1001", `{"message":"`+wide(2000)+`"}`, "cust-002", "CUSTOMER", ""); w.Code != 200 {
+	if w := serviceRequest(support, "POST", "/support/reply/TKT-1001", `{"message":"`+wide(2000)+`"}`, "cust-002", "CUSTOMER", ""); w.Code != http.StatusOK {
 		t.Errorf("widest reply: %d %s", w.Code, w.Body)
 	}
 	before := stateSum(t, orders)
@@ -109,7 +109,7 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 	var fail atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if fail.Load() && r.Method == "DELETE" {
-			w.WriteHeader(503)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		inventory.ServeHTTP(w, r)
@@ -119,12 +119,12 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "cancel-uncertain-key"); w.Code != 201 {
+	if w := serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "cancel-uncertain-key"); w.Code != http.StatusCreated {
 		t.Fatalf("checkout: %d %s", w.Code, w.Body)
 	}
 	fail.Store(true)
 	w := serviceRequest(service, "POST", "/orders/cancel/ORD-1005", "", "cust-003", "CUSTOMER", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"cancelled"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"cancelled"`) {
 		t.Errorf("a completed cancel was answered %d %s", w.Code, w.Body)
 	}
 	order := service.data.(*orders).find("ORD-1005")
@@ -178,7 +178,7 @@ func TestEveryServiceResetReproducesSeed(t *testing.T) {
 		request.Header.Set("Authorization", "Bearer "+string(testSecret))
 		response := httptest.NewRecorder()
 		service.Control(testSecret).ServeHTTP(response, request)
-		if response.Code != 200 || stateSum(t, service) != before[i] || len(service.recent.receipts)+len(service.calls.receipts) != 0 {
+		if response.Code != http.StatusOK || stateSum(t, service) != before[i] || len(service.recent.receipts)+len(service.calls.receipts) != 0 {
 			t.Fatalf("%s did not reproduce its seed and clear receipts", service.name)
 		}
 	}

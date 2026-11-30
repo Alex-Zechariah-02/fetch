@@ -45,17 +45,17 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var res result
 	switch {
 	case keyRequired:
-		res = failure(401, "service_key_required", "A service key is required.", "")
+		res = failure(http.StatusUnauthorized, "service_key_required", "A service key is required.", "")
 	case refused:
-		res = failure(403, "service_not_permitted", "This service may not make that call.", "")
+		res = failure(http.StatusForbidden, "service_not_permitted", "This service may not make that call.", "")
 	case unasserted:
-		res = failure(401, "gateway_assertion_required", "A valid gateway assertion is required.", "")
+		res = failure(http.StatusUnauthorized, "gateway_assertion_required", "A valid gateway assertion is required.", "")
 	case errors.As(err, &tooLarge):
-		res = failure(413, "payload_too_large", "The request body is too large.", "")
+		res = failure(http.StatusRequestEntityTooLarge, "payload_too_large", "The request body is too large.", "")
 	case err != nil:
-		res = failure(400, "invalid_request", "The request body could not be read.", "")
+		res = failure(http.StatusBadRequest, "invalid_request", "The request body could not be read.", "")
 	case !takesBody && declared:
-		res = failure(400, "invalid_request", "This operation accepts no request body.", "")
+		res = failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
 	case r.Method != "GET" && r.Method != "HEAD" && r.URL.RawQuery != "":
 		res = invalidQuery()
 	case !internal && !routed(s.name, r.Method, r.URL.Path):
@@ -69,7 +69,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	encoded, err := res.encode()
 	if err != nil {
 		s.log.Error("answer not encoded", "path", r.URL.Path, "error", err)
-		res = failure(500, "internal_error", "The service could not form its answer.", "")
+		res = failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
 		encoded, _ = res.encode()
 	}
 	s.note(r, res, len(body), internal)
@@ -117,7 +117,7 @@ func bounded(value string, n int) string {
 func writeJSON(w http.ResponseWriter, res result) {
 	encoded, err := res.encode()
 	if err != nil {
-		res = failure(500, "internal_error", "The service could not form its answer.", "")
+		res = failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
 		encoded, _ = res.encode()
 	}
 	write(w, res, encoded)

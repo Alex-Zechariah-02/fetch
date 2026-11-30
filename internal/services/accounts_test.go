@@ -1,3 +1,6 @@
+// Fetch Accounts: tokens and profiles, credential failures, and the methods
+// and bodies each route accepts.
+
 package services
 
 import (
@@ -6,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,7 +52,7 @@ func TestAccountsTokensAndProfiles(t *testing.T) {
 	for _, user := range Users() {
 		body, _ := json.Marshal(map[string]string{"email": user.Email, "password": "FetchDemo2026!"})
 		w := serviceRequest(s, "POST", "/accounts/login", string(body), "", "", "")
-		if w.Code != 200 || w.Header().Get("X-Service") != "accounts" {
+		if w.Code != http.StatusOK || w.Header().Get("X-Service") != "accounts" {
 			t.Fatalf("login %s: status %d, service %q", user.ID, w.Code, w.Header().Get("X-Service"))
 		}
 		var reply struct {
@@ -85,7 +89,7 @@ func TestAccountsTokensAndProfiles(t *testing.T) {
 				method = "POST"
 			}
 			response := serviceRequest(s, method, path, "", user.ID, strings.Join(user.Roles, ","), "")
-			if response.Code != 200 {
+			if response.Code != http.StatusOK {
 				t.Fatalf("%s %s: %d %s", user.ID, path, response.Code, response.Body)
 			}
 		}
@@ -103,7 +107,7 @@ func TestAccountsCredentialFailures(t *testing.T) {
 	s, _, _ := accountService(t)
 	unknown := serviceRequest(s, "POST", "/accounts/login", `{"email":"nobody@fetch.test","password":"wrong-password"}`, "", "", "")
 	wrong := serviceRequest(s, "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"wrong-password"}`, "", "", "")
-	if unknown.Code != 401 || wrong.Code != 401 || unknown.Body.String() != wrong.Body.String() || !strings.Contains(unknown.Body.String(), "invalid_credentials") {
+	if unknown.Code != http.StatusUnauthorized || wrong.Code != http.StatusUnauthorized || unknown.Body.String() != wrong.Body.String() || !strings.Contains(unknown.Body.String(), "invalid_credentials") {
 		t.Fatalf("credential enumeration: %d %s / %d %s", unknown.Code, unknown.Body, wrong.Code, wrong.Body)
 	}
 	for _, path := range []string{"/accounts/refresh", "/accounts/me"} {
@@ -111,17 +115,17 @@ func TestAccountsCredentialFailures(t *testing.T) {
 		if strings.HasSuffix(path, "refresh") {
 			method = "POST"
 		}
-		if w := serviceRequest(s, method, path, "", "", "", ""); w.Code != 401 {
+		if w := serviceRequest(s, method, path, "", "", "", ""); w.Code != http.StatusUnauthorized {
 			t.Errorf("anonymous %s: %d", path, w.Code)
 		}
 	}
-	if w := serviceRequest(s, "POST", "/accounts/login", strings.Repeat(" ", loginBody)+`{}`, "", "", ""); w.Code != 413 {
+	if w := serviceRequest(s, "POST", "/accounts/login", strings.Repeat(" ", loginBody)+`{}`, "", "", ""); w.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("login body limit: %d", w.Code)
 	}
 	// A body with both fields at their schema maxima in four-byte characters
 	// is read, so it is answered as a failed sign-in, not as too large.
 	widest := `{"email":"` + strings.Repeat("\U0001F600", 254) + `","password":"` + strings.Repeat("\U0001F600", 256) + `"}`
-	if w := serviceRequest(s, "POST", "/accounts/login", widest, "", "", ""); w.Code == 413 {
+	if w := serviceRequest(s, "POST", "/accounts/login", widest, "", "", ""); w.Code == http.StatusRequestEntityTooLarge {
 		t.Errorf("a %d-byte login body within the schema refused as too large", len(widest))
 	}
 }
@@ -129,15 +133,15 @@ func TestAccountsCredentialFailures(t *testing.T) {
 func TestAccountRouteMethodsAndBodies(t *testing.T) {
 	s, _, _ := accountService(t)
 	me := serviceRequest(s, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", "")
-	if me.Code != 200 || !strings.Contains(me.Body.String(), `"user":`) || strings.Contains(me.Body.String(), `"token":`) {
+	if me.Code != http.StatusOK || !strings.Contains(me.Body.String(), `"user":`) || strings.Contains(me.Body.String(), `"token":`) {
 		t.Fatalf("GET /accounts/me: %d %s", me.Code, me.Body)
 	}
 	refresh := serviceRequest(s, "POST", "/accounts/refresh", "", "cust-001", "CUSTOMER", "")
-	if refresh.Code != 200 || !strings.Contains(refresh.Body.String(), `"token":`) {
+	if refresh.Code != http.StatusOK || !strings.Contains(refresh.Body.String(), `"token":`) {
 		t.Fatalf("POST /accounts/refresh: %d %s", refresh.Code, refresh.Body)
 	}
 	for _, bad := range [][2]string{{"POST", "/accounts/me"}, {"GET", "/accounts/refresh"}, {"GET", "/accounts/login"}} {
-		if w := serviceRequest(s, bad[0], bad[1], "", "cust-001", "CUSTOMER", ""); w.Code != 404 {
+		if w := serviceRequest(s, bad[0], bad[1], "", "cust-001", "CUSTOMER", ""); w.Code != http.StatusNotFound {
 			t.Errorf("%s %s: status=%d, want 404", bad[0], bad[1], w.Code)
 		}
 	}

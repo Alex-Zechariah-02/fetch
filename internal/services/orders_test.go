@@ -1,8 +1,12 @@
+// Orders: checkout and cancellation, route and error answers, and the order
+// status graph.
+
 package services
 
 import (
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -111,7 +115,7 @@ func serviceRequest(s *Service, method, path, body, subject, roles, key string) 
 func TestOrderCheckoutAndCancellation(t *testing.T) {
 	inventory, orders := newCommerce(t)
 	w := serviceRequest(orders, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-idempotent-01")
-	if w.Code != 201 || w.Header().Get("X-Service") != "orders" {
+	if w.Code != http.StatusCreated || w.Header().Get("X-Service") != "orders" {
 		t.Fatalf("checkout: %d %s", w.Code, w.Body)
 	}
 	var created struct {
@@ -125,15 +129,15 @@ func TestOrderCheckoutAndCancellation(t *testing.T) {
 	}
 	first := w.Body.String()
 	w = serviceRequest(orders, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-idempotent-01")
-	if w.Code != 201 || w.Body.String() != first {
+	if w.Code != http.StatusCreated || w.Body.String() != first {
 		t.Fatalf("replay: %d %s", w.Code, w.Body)
 	}
 	w = serviceRequest(orders, "POST", "/orders", strings.Replace(checkoutBody, `"quantity":2`, `"quantity":1`, 1), "cust-003", "CUSTOMER", "checkout-idempotent-01")
-	if w.Code != 409 || !strings.Contains(w.Body.String(), "idempotency_conflict") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "idempotency_conflict") {
 		t.Fatalf("conflict: %d %s", w.Code, w.Body)
 	}
 	w = serviceRequest(orders, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"balance_sen":4620`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"balance_sen":4620`) {
 		t.Fatalf("wallet: %d %s", w.Code, w.Body)
 	}
 	w = serviceRequest(inventory, "GET", "/inventory/stock/ITM-501", "", "ops-01", "OPERATIONS", "")
@@ -141,7 +145,7 @@ func TestOrderCheckoutAndCancellation(t *testing.T) {
 		t.Fatalf("reservation: %s", w.Body)
 	}
 	w = serviceRequest(orders, "POST", "/orders/cancel/ORD-1005", "", "cust-003", "CUSTOMER", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"cancelled"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"cancelled"`) {
 		t.Fatalf("cancel: %d %s", w.Code, w.Body)
 	}
 	w = serviceRequest(orders, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
@@ -153,7 +157,7 @@ func TestOrderCheckoutAndCancellation(t *testing.T) {
 		t.Fatalf("release: %s", w.Body)
 	}
 	w = serviceRequest(orders, "POST", "/orders/cancel/ORD-1005", "", "cust-003", "CUSTOMER", "")
-	if w.Code != 409 {
+	if w.Code != http.StatusConflict {
 		t.Fatalf("second refund: %d %s", w.Code, w.Body)
 	}
 }
@@ -164,20 +168,20 @@ func TestOrderRoutesAndErrors(t *testing.T) {
 		method, path, body, subject, roles, code string
 		status                                   int
 	}{
-		{"GET", "/orders/quote?merchant=MER-005", "", "cust-001", "CUSTOMER", "", 200},
-		{"GET", "/orders/mine?limit=1", "", "cust-001", "CUSTOMER", "", 200},
-		{"GET", "/orders/wallet", "", "cust-001", "CUSTOMER", "", 200},
-		{"GET", "/orders/detail/ORD-1002", "", "cust-002", "CUSTOMER", "", 200},
-		{"GET", "/orders/detail/ORD-1002", "", "cust-001", "CUSTOMER", "not_found", 404},
-		{"GET", "/orders/merchant?status=placed", "", "merchant-001", "MERCHANT", "", 200},
-		{"GET", "/orders/jobs", "", "rider-01", "RIDER", "", 200},
-		{"GET", "/orders?status=placed&limit=5", "", "support-01", "SUPPORT", "", 200},
-		{"GET", "/orders?status=unknown", "", "support-01", "SUPPORT", "invalid_query", 400},
-		{"POST", "/orders", strings.Replace(checkoutBody, "ITM-501", "ITM-503", 1), "cust-003", "CUSTOMER", "out_of_stock", 409},
-		{"POST", "/orders", strings.ReplaceAll(strings.ReplaceAll(checkoutBody, "MER-005", "MER-004"), "ITM-501", "ITM-033"), "cust-003", "CUSTOMER", "item_unavailable", 422},
-		{"POST", "/orders", strings.Replace(checkoutBody, "ITM-501", "ITM-001", 1), "cust-003", "CUSTOMER", "mixed_merchants", 422},
-		{"POST", "/orders", strings.Replace(checkoutBody, `"quantity":2`, `"quantity":4`, 1), "cust-003", "CUSTOMER", "insufficient_wallet", 409},
-		{"POST", "/orders/ready/ORD-1001", "", "merchant-001", "MERCHANT", "invalid_transition", 409},
+		{"GET", "/orders/quote?merchant=MER-005", "", "cust-001", "CUSTOMER", "", http.StatusOK},
+		{"GET", "/orders/mine?limit=1", "", "cust-001", "CUSTOMER", "", http.StatusOK},
+		{"GET", "/orders/wallet", "", "cust-001", "CUSTOMER", "", http.StatusOK},
+		{"GET", "/orders/detail/ORD-1002", "", "cust-002", "CUSTOMER", "", http.StatusOK},
+		{"GET", "/orders/detail/ORD-1002", "", "cust-001", "CUSTOMER", "not_found", http.StatusNotFound},
+		{"GET", "/orders/merchant?status=placed", "", "merchant-001", "MERCHANT", "", http.StatusOK},
+		{"GET", "/orders/jobs", "", "rider-01", "RIDER", "", http.StatusOK},
+		{"GET", "/orders?status=placed&limit=5", "", "support-01", "SUPPORT", "", http.StatusOK},
+		{"GET", "/orders?status=unknown", "", "support-01", "SUPPORT", "invalid_query", http.StatusBadRequest},
+		{"POST", "/orders", strings.Replace(checkoutBody, "ITM-501", "ITM-503", 1), "cust-003", "CUSTOMER", "out_of_stock", http.StatusConflict},
+		{"POST", "/orders", strings.ReplaceAll(strings.ReplaceAll(checkoutBody, "MER-005", "MER-004"), "ITM-501", "ITM-033"), "cust-003", "CUSTOMER", "item_unavailable", http.StatusUnprocessableEntity},
+		{"POST", "/orders", strings.Replace(checkoutBody, "ITM-501", "ITM-001", 1), "cust-003", "CUSTOMER", "mixed_merchants", http.StatusUnprocessableEntity},
+		{"POST", "/orders", strings.Replace(checkoutBody, `"quantity":2`, `"quantity":4`, 1), "cust-003", "CUSTOMER", "insufficient_wallet", http.StatusConflict},
+		{"POST", "/orders/ready/ORD-1001", "", "merchant-001", "MERCHANT", "invalid_transition", http.StatusConflict},
 	} {
 		w := serviceRequest(service, tc.method, tc.path, tc.body, tc.subject, tc.roles, "")
 		if w.Code != tc.status || tc.code != "" && !strings.Contains(w.Body.String(), `"error":"`+tc.code+`"`) {
@@ -211,7 +215,7 @@ func TestOrderRoutesAndErrors(t *testing.T) {
 				Items []Order `json:"items"`
 				Next  string  `json:"next"`
 			}
-			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
 				t.Fatalf("%s %s: %d %s", customer, after, w.Code, w.Body)
 			}
 			got := []string{}
@@ -235,13 +239,13 @@ func TestOrderStatusGraph(t *testing.T) {
 		path, subject, roles, status string
 		code                         int
 	}{
-		{"accept", "merchant-001", "MERCHANT", "accepted", 200},
-		{"ready", "merchant-001", "MERCHANT", "ready", 200},
-		{"pickup", "rider-01", "RIDER", "picked_up", 200},
-		{"pickup", "rider-02", "RIDER", "already_assigned", 409},
-		{"deliver", "rider-02", "RIDER", "not_found", 404},
-		{"deliver", "rider-01", "RIDER", "delivered", 200},
-		{"cancel", "cust-001", "CUSTOMER", "invalid_transition", 409},
+		{"accept", "merchant-001", "MERCHANT", "accepted", http.StatusOK},
+		{"ready", "merchant-001", "MERCHANT", "ready", http.StatusOK},
+		{"pickup", "rider-01", "RIDER", "picked_up", http.StatusOK},
+		{"pickup", "rider-02", "RIDER", "already_assigned", http.StatusConflict},
+		{"deliver", "rider-02", "RIDER", "not_found", http.StatusNotFound},
+		{"deliver", "rider-01", "RIDER", "delivered", http.StatusOK},
+		{"cancel", "cust-001", "CUSTOMER", "invalid_transition", http.StatusConflict},
 	} {
 		w := serviceRequest(orders, "POST", "/orders/"+tc.path+"/ORD-1001", "", tc.subject, tc.roles, "")
 		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.status) {

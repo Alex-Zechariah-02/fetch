@@ -1,3 +1,7 @@
+// Contract error answers: the internal key checked before an untrusted body,
+// Orders' errors and an Inventory outage, a full checkout key memory, and
+// Accounts' signing reload.
+
 package services
 
 import (
@@ -5,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
@@ -18,7 +23,7 @@ func TestInternalKeyPrecedesUntrustedBody(t *testing.T) {
 	request := httptest.NewRequest("POST", "/internal/reservations", strings.NewReader(strings.Repeat("x", 5000)))
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, request)
-	if w.Code != 401 || !strings.Contains(w.Body.String(), "service_key_required") {
+	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "service_key_required") {
 		t.Fatalf("unauthenticated internal request: %d %s", w.Code, w.Body)
 	}
 }
@@ -27,12 +32,12 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 	stockService, orderService := newCommerce(t)
 	for _, key := range []string{"short", strings.Repeat("x", 65), "this key has invalid spaces"} {
 		w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", key)
-		if w.Code != 400 {
+		if w.Code != http.StatusBadRequest {
 			t.Errorf("invalid checkout identity: %d", w.Code)
 		}
 	}
 	for _, body := range []string{strings.Replace(checkoutBody, `"quantity":2`, `"quantity":0`, 1), strings.Replace(checkoutBody, `"payment":"wallet"`, `"payment":"other"`, 1), strings.Replace(checkoutBody, `"postcode":"59100"`, `"postcode":"1"`, 1)} {
-		if w := serviceRequest(orderService, "POST", "/orders", body, "cust-003", "CUSTOMER", ""); w.Code != 400 {
+		if w := serviceRequest(orderService, "POST", "/orders", body, "cust-003", "CUSTOMER", ""); w.Code != http.StatusBadRequest {
 			t.Errorf("invalid checkout body: %d %s", w.Code, w.Body)
 		}
 	}
@@ -40,7 +45,7 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 	stockService.data.(*inventory).merchants[4].Open = false
 	stockService.mu.Unlock()
 	w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "")
-	if w.Code != 422 || !strings.Contains(w.Body.String(), "merchant_closed") {
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "merchant_closed") {
 		t.Fatalf("closed merchant: %d %s", w.Code, w.Body)
 	}
 	closed := httptest.NewServer(nil)
@@ -51,7 +56,7 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "inventory-offline-key")
-	if w.Code != 503 || !strings.Contains(w.Body.String(), "inventory_unavailable") || service.data.(*orders).wallets["cust-003"] != 10000 || len(service.data.(*orders).list) != len(seedOrders()) {
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") || service.data.(*orders).wallets["cust-003"] != 10000 || len(service.data.(*orders).list) != len(seedOrders()) {
 		t.Fatalf("unavailable Inventory changed checkout: %d %s", w.Code, w.Body)
 	}
 	// The outage is not kept as the key's answer: a retry tries again.
@@ -67,15 +72,15 @@ func TestCheckoutRefusesWhenKeysFull(t *testing.T) {
 	orderService.data.(*orders).recent = arrivals{limit: 1, life: time.Hour}
 	cash := strings.Replace(checkoutBody, `"wallet"`, `"cash"`, 1)
 	for i := range 4 {
-		if w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", fmt.Sprintf("full-memory-key-%02d", i)); w.Code != 201 {
+		if w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", fmt.Sprintf("full-memory-key-%02d", i)); w.Code != http.StatusCreated {
 			t.Fatalf("checkout %d: %d %s", i, w.Code, w.Body)
 		}
 	}
 	w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", "full-memory-key-04")
-	if w.Code != 503 || !strings.Contains(w.Body.String(), "checkout_busy") {
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "checkout_busy") {
 		t.Fatalf("checkout past a full memory: %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", "full-memory-key-00"); w.Code != 201 {
+	if w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", "full-memory-key-00"); w.Code != http.StatusCreated {
 		t.Fatalf("a kept key no longer replays: %d %s", w.Code, w.Body)
 	}
 }
@@ -113,7 +118,7 @@ func TestAccountsSigningReloadAndCredentialWork(t *testing.T) {
 	var response struct {
 		Token string `json:"token"`
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil {
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil {
 		t.Fatal("signing reload login failed")
 	}
 	parts := strings.Split(response.Token, ".")
@@ -134,7 +139,7 @@ func TestAccountsSigningReloadAndCredentialWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = serviceRequest(s, "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`, "", "", "")
-	if w.Code != 503 || strings.Contains(w.Body.String(), file) {
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), file) {
 		t.Fatal("invalid signing settings did not fail safely")
 	}
 }

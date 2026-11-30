@@ -94,7 +94,7 @@ func TestServiceCommandLifecycle(t *testing.T) {
 			response, err := client.Do(request)
 			if err == nil {
 				response.Body.Close()
-				if response.StatusCode != 200 || response.Header.Get("X-Service") != name {
+				if response.StatusCode != http.StatusOK || response.Header.Get("X-Service") != name {
 					t.Fatalf("%s readiness: %d", name, response.StatusCode)
 				}
 				break
@@ -117,7 +117,7 @@ func TestServiceCommandLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		response.Body.Close()
-		if response.StatusCode != 200 || response.Header.Get("X-Service") != name {
+		if response.StatusCode != http.StatusOK || response.Header.Get("X-Service") != name {
 			t.Fatalf("%s endpoint: %d", name, response.StatusCode)
 		}
 	}

@@ -16,7 +16,7 @@ import (
 )
 
 func inventoryUnavailable() result {
-	return failure(503, "inventory_unavailable", "Inventory could not confirm this request. Check the order before trying again.", "")
+	return failure(http.StatusServiceUnavailable, "inventory_unavailable", "Inventory could not confirm this request. Check the order before trying again.", "")
 }
 
 func (d *orders) create(r *http.Request, body []byte) result {
@@ -27,7 +27,7 @@ func (d *orders) create(r *http.Request, body []byte) result {
 	values := r.Header.Values("Idempotency-Key")
 	// One key names one checkout: with two, which one counts would be a guess.
 	if len(values) > 1 || len(values) == 1 && !idempotencyKey(values[0]) {
-		return failure(400, "invalid_request", "Use an idempotency key of 16 to 64 letters, digits, underscores or hyphens.", "Idempotency-Key")
+		return failure(http.StatusBadRequest, "invalid_request", "Use an idempotency key of 16 to 64 letters, digits, underscores or hyphens.", "Idempotency-Key")
 	}
 	key := r.Header.Get("Idempotency-Key")
 	scope := subject + ":" + key
@@ -37,7 +37,7 @@ func (d *orders) create(r *http.Request, body []byte) result {
 	for key != "" {
 		if previous, found := d.idempotency[scope]; found {
 			if previous.digest != digest {
-				return failure(409, "idempotency_conflict", "This checkout key was used for a different order.", "")
+				return failure(http.StatusConflict, "idempotency_conflict", "This checkout key was used for a different order.", "")
 			}
 			return result{status: previous.status, encoded: previous.body}
 		}
@@ -60,7 +60,7 @@ func (d *orders) create(r *http.Request, body []byte) result {
 			delete(d.idempotency, old)
 		}
 		if d.recent.full() {
-			return failure(503, "checkout_busy", "Too many recent checkouts are held. Try again later.", "")
+			return failure(http.StatusServiceUnavailable, "checkout_busy", "Too many recent checkouts are held. Try again later.", "")
 		}
 	}
 	epoch, placed := d.epoch, make(chan struct{})
@@ -79,7 +79,7 @@ func (d *orders) create(r *http.Request, body []byte) result {
 		// Encoded once: the stored bytes are also this answer's.
 		encoded, err := res.encode()
 		if err != nil {
-			return failure(500, "internal_error", "The service could not form its answer.", "")
+			return failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
 		}
 		// Answers are kept at least keyLife (recent) while this process
 		// runs, so a retry within it never places a second order; a restart
@@ -202,7 +202,7 @@ func (d *orders) place(r *http.Request, body []byte, key string) result {
 		return *rejected
 	}
 	if !validOrderRequest(request) {
-		return failure(400, "invalid_request", "Check the items, delivery address and payment choice.", "")
+		return failure(http.StatusBadRequest, "invalid_request", "Check the items, delivery address and payment choice.", "")
 	}
 	subject := r.Header.Get("X-Gateway-Subject")
 	// Each attempt reserves under its own identity: a failed attempt's
@@ -213,7 +213,7 @@ func (d *orders) place(r *http.Request, body []byte, key string) result {
 	reservationKey := hex.EncodeToString(hash[:])
 	data, err := json.Marshal(purchase{request.Merchant, request.Items})
 	if err != nil {
-		return failure(500, "internal_error", "The service could not form its request.", "")
+		return failure(http.StatusInternalServerError, "internal_error", "The service could not form its request.", "")
 	}
 	var status int
 	var reply []byte
@@ -243,7 +243,7 @@ func (d *orders) place(r *http.Request, body []byte, key string) result {
 	total := reserved.Subtotal + fee
 	if request.Payment == "wallet" && d.wallets[subject] < total {
 		d.release(r.Context(), reservationKey)
-		return failure(409, "insufficient_wallet", "Your Fetch wallet balance is too low for this order.", "payment")
+		return failure(http.StatusConflict, "insufficient_wallet", "Your Fetch wallet balance is too low for this order.", "payment")
 	}
 	now := time.Now().UTC()
 	created := Order{ID: fmt.Sprintf("ORD-%04d", d.next), Customer: subject, Merchant: request.Merchant, MerchantName: reserved.Merchant.Name, Items: reserved.Items, Subtotal: reserved.Subtotal, DeliveryFee: fee, Total: total, Payment: request.Payment, Address: request.Address, Note: request.Note, Status: "placed", Timeline: []TimelineEntry{{"placed", now}}, CreatedAt: now}
@@ -258,7 +258,7 @@ func (d *orders) place(r *http.Request, body []byte, key string) result {
 	d.next++
 	d.reservations[created.ID] = reservationKey
 	d.trim()
-	return result{status: 201, body: map[string]any{"order": created}, effect: "created " + created.ID}
+	return result{status: http.StatusCreated, body: map[string]any{"order": created}, effect: "created " + created.ID}
 }
 
 // Shared order and address bounds matching the policy's checkout schema.

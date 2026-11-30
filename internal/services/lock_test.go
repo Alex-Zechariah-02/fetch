@@ -63,7 +63,7 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 	}()
 	select {
 	case w := <-answered:
-		if w.Code != 200 {
+		if w.Code != http.StatusOK {
 			t.Fatalf("wallet while Inventory waits: %d %s", w.Code, w.Body)
 		}
 	case <-time.After(5 * time.Second):
@@ -72,10 +72,10 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 
 	close(held)
 	wg.Wait()
-	if first.Code != 201 || quote.Code != 200 {
+	if first.Code != http.StatusCreated || quote.Code != http.StatusOK {
 		t.Fatalf("after Inventory answered: checkout %d %s, quote %d %s", first.Code, first.Body, quote.Code, quote.Body)
 	}
-	if second.Code != 201 || second.Body.String() != first.Body.String() {
+	if second.Code != http.StatusCreated || second.Body.String() != first.Body.String() {
 		t.Fatalf("the same key while the first waited: %d %s", second.Code, second.Body)
 	}
 	if n := reservations.Load(); n != 1 {

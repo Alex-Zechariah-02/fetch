@@ -87,7 +87,7 @@ func (p protectedStack) login(t *testing.T, email string) string {
 	t.Helper()
 	w := call(p.accounts, "POST", "/accounts/login", `{"email":"`+email+`","password":"FetchDemo2026!"}`, "")
 	var reply struct{ Token string }
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Token == "" {
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Token == "" {
 		t.Fatalf("login through built-in protection: %d %s", w.Code, w.Body)
 	}
 	return reply.Token
@@ -125,7 +125,7 @@ func TestProtectionRefusesBeforeHandler(t *testing.T) {
 		return c
 	}
 	valid := sign(t, p.key, "fetch-test-a", claims(nil), nil)
-	if w := call(p.orders, "GET", "/orders/wallet", "", valid); w.Code != 200 || w.Header().Get("X-Request-Id") == "" {
+	if w := call(p.orders, "GET", "/orders/wallet", "", valid); w.Code != http.StatusOK || w.Header().Get("X-Request-Id") == "" {
 		t.Fatalf("a valid token was refused: %d %s", w.Code, w.Body)
 	}
 	p.orders.recent = ring{}
@@ -136,21 +136,21 @@ func TestProtectionRefusesBeforeHandler(t *testing.T) {
 		status                          int
 		code                            string
 	}{
-		{"no token", "GET", "/orders/wallet", "", "", nil, 401, "unauthenticated"},
-		{"identity headers only", "GET", "/orders/wallet", "", "", []string{"X-Gateway-Subject", "cust-001", "X-Gateway-Roles", "CUSTOMER"}, 401, "unauthenticated"},
-		{"another key", "GET", "/orders/wallet", "", sign(t, other, "fetch-test-a", claims(nil), nil), nil, 401, "unauthenticated"},
-		{"unknown key ID", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-b", claims(nil), nil), nil, 401, "unauthenticated"},
-		{"expired past the 60 s leeway", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"exp": now - 61}), nil), nil, 401, "unauthenticated"},
-		{"not yet valid", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"nbf": now + 300}), nil), nil, 401, "unauthenticated"},
-		{"wrong audience", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"aud": "orders"}), nil), nil, 401, "unauthenticated"},
-		{"wrong issuer", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"iss": "elsewhere"}), nil), nil, 401, "unauthenticated"},
-		{"key URL header", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(nil), map[jose.HeaderKey]any{"jku": "https://example.com/keys"}), nil, 401, "unauthenticated"},
-		{"role only in a header", "GET", "/orders", "", valid, []string{"X-Gateway-Roles", "OPERATIONS"}, 403, "forbidden"},
-		{"undefined role", "GET", "/orders", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"roles": []string{"ADMIN"}}), nil), nil, 403, "forbidden"},
-		{"schema", "POST", "/orders", checkout, valid, nil, 400, "bad_request"},
-		{"media type", "POST", "/orders", checkout, valid, []string{"Content-Type", "text/plain"}, 415, "unsupported_media_type"},
-		{"body on a read", "GET", "/orders/wallet", "{}", valid, nil, 400, "bad_request"},
-		{"no operation", "GET", "/orders/unknown", "", valid, nil, 404, "not_found"},
+		{"no token", "GET", "/orders/wallet", "", "", nil, http.StatusUnauthorized, "unauthenticated"},
+		{"identity headers only", "GET", "/orders/wallet", "", "", []string{"X-Gateway-Subject", "cust-001", "X-Gateway-Roles", "CUSTOMER"}, http.StatusUnauthorized, "unauthenticated"},
+		{"another key", "GET", "/orders/wallet", "", sign(t, other, "fetch-test-a", claims(nil), nil), nil, http.StatusUnauthorized, "unauthenticated"},
+		{"unknown key ID", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-b", claims(nil), nil), nil, http.StatusUnauthorized, "unauthenticated"},
+		{"expired past the 60 s leeway", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"exp": now - 61}), nil), nil, http.StatusUnauthorized, "unauthenticated"},
+		{"not yet valid", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"nbf": now + 300}), nil), nil, http.StatusUnauthorized, "unauthenticated"},
+		{"wrong audience", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"aud": "orders"}), nil), nil, http.StatusUnauthorized, "unauthenticated"},
+		{"wrong issuer", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"iss": "elsewhere"}), nil), nil, http.StatusUnauthorized, "unauthenticated"},
+		{"key URL header", "GET", "/orders/wallet", "", sign(t, p.key, "fetch-test-a", claims(nil), map[jose.HeaderKey]any{"jku": "https://example.com/keys"}), nil, http.StatusUnauthorized, "unauthenticated"},
+		{"role only in a header", "GET", "/orders", "", valid, []string{"X-Gateway-Roles", "OPERATIONS"}, http.StatusForbidden, "forbidden"},
+		{"undefined role", "GET", "/orders", "", sign(t, p.key, "fetch-test-a", claims(map[string]any{"roles": []string{"ADMIN"}}), nil), nil, http.StatusForbidden, "forbidden"},
+		{"schema", "POST", "/orders", checkout, valid, nil, http.StatusBadRequest, "bad_request"},
+		{"media type", "POST", "/orders", checkout, valid, []string{"Content-Type", "text/plain"}, http.StatusUnsupportedMediaType, "unsupported_media_type"},
+		{"body on a read", "GET", "/orders/wallet", "{}", valid, nil, http.StatusBadRequest, "bad_request"},
+		{"no operation", "GET", "/orders/unknown", "", valid, nil, http.StatusNotFound, "not_found"},
 	} {
 		w := call(p.orders, c.method, c.path, c.body, c.token, c.headers...)
 		var reply struct{ Error string }
@@ -168,17 +168,17 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 	p := newProtectedStack(t)
 	token := p.login(t, "customer1@fetch.test")
 	// Accounts itself no longer believes an identity header.
-	if w := call(p.accounts, "GET", "/accounts/me", "", "", "X-Gateway-Subject", "ops-01"); w.Code != 401 {
+	if w := call(p.accounts, "GET", "/accounts/me", "", "", "X-Gateway-Subject", "ops-01"); w.Code != http.StatusUnauthorized {
 		t.Fatalf("forged identity reached Accounts: %d", w.Code)
 	}
-	if w := call(p.accounts, "GET", "/accounts/me", "", token, "X-Gateway-Subject", "ops-01"); w.Code != 200 || !strings.Contains(w.Body.String(), `"id":"cust-001"`) {
+	if w := call(p.accounts, "GET", "/accounts/me", "", token, "X-Gateway-Subject", "ops-01"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"cust-001"`) {
 		t.Fatalf("verified identity not used: %d %s", w.Code, w.Body)
 	}
 
 	w := call(p.orders, "GET", "/orders/wallet", "", token)
 	log, _ := os.ReadFile(filepath.Join(p.dir, guard.LogFile("orders")))
 	admitted := `"kind":"request.admitted","request_id":"` + w.Header().Get("X-Request-Id") + `"`
-	if w.Code != 200 || !strings.Contains(string(log), admitted) {
+	if w.Code != http.StatusOK || !strings.Contains(string(log), admitted) {
 		t.Fatalf("admission not synced before the answer: %d", w.Code)
 	}
 
@@ -193,7 +193,7 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 		}
 	}
 	setBlocked(`["cust-001"]`)
-	if w := call(p.orders, "GET", "/orders/wallet", "", token); w.Code != 403 || !strings.Contains(w.Body.String(), "account_blocked") {
+	if w := call(p.orders, "GET", "/orders/wallet", "", token); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "account_blocked") {
 		t.Fatalf("blocked account admitted: %d", w.Code)
 	}
 	setBlocked(`[]`)
@@ -210,7 +210,7 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 	// orders.cancel allows 10 per minute per account; only admitted requests count.
 	for i := range 11 {
 		w := call(p.orders, "POST", "/orders/cancel/ORD-0000", "", token)
-		if limited := w.Code == 429; limited != (i == 10) {
+		if limited := w.Code == http.StatusTooManyRequests; limited != (i == 10) {
 			t.Fatalf("cancel %d: status %d", i+1, w.Code)
 		}
 	}

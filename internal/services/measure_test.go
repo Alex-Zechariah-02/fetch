@@ -19,7 +19,7 @@ func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range maxReceipts + 1 {
-		if w := serviceRequest(orders, "GET", "/orders/wallet", "", "load-1000", "CUSTOMER", ""); w.Code != 200 {
+		if w := serviceRequest(orders, "GET", "/orders/wallet", "", "load-1000", "CUSTOMER", ""); w.Code != http.StatusOK {
 			t.Fatalf("wallet of a load account: status %d %s", w.Code, w.Body)
 		}
 	}
@@ -27,7 +27,7 @@ func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
 	w := httptest.NewRecorder()
 	orders.Control(testSecret).ServeHTTP(w, controlRequest("GET", "/receipts"))
 	var got counts
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Mode != "count" || got.Total != maxReceipts+2 || got.ByStatus[200] != maxReceipts+1 || got.ByStatus[404] != 1 {
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Mode != "count" || got.Total != maxReceipts+2 || got.ByStatus[http.StatusOK] != maxReceipts+1 || got.ByStatus[http.StatusNotFound] != 1 {
 		t.Fatalf("receipt counts: %s", w.Body)
 	}
 	orders.Control(testSecret).ServeHTTP(httptest.NewRecorder(), controlRequest("POST", "/reset"))
@@ -49,7 +49,7 @@ func TestReceiptsKeepNewest(t *testing.T) {
 	}
 	const extra = 3
 	for range maxReceipts + extra {
-		if w := serviceRequest(support, "GET", "/nowhere", "", "", "", ""); w.Code != 404 {
+		if w := serviceRequest(support, "GET", "/nowhere", "", "", "", ""); w.Code != http.StatusNotFound {
 			t.Fatalf("a request past the receipt limit: status %d %s", w.Code, w.Body)
 		}
 	}
@@ -81,10 +81,10 @@ func TestLoadAccountsOnlyInMeasureMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	login := `{"email":"load0001@fetch.test","password":"` + demoPassword + `"}`
-	if w := serviceRequest(measured, "POST", "/accounts/login", login, "", "", ""); w.Code != 200 {
+	if w := serviceRequest(measured, "POST", "/accounts/login", login, "", "", ""); w.Code != http.StatusOK {
 		t.Fatalf("load account in measurement mode: status %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(plain, "POST", "/accounts/login", login, "", "", ""); w.Code != 401 {
+	if w := serviceRequest(plain, "POST", "/accounts/login", login, "", "", ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("load account outside measurement mode: status %d", w.Code)
 	}
 }

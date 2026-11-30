@@ -6,6 +6,7 @@ package services
 
 import (
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -45,24 +46,24 @@ func TestReservationConcurrencyAndLatePrepare(t *testing.T) {
 		}
 	}
 	together(reserve(0), reserve(1))
-	if !(statuses[0] == 200 && statuses[1] == 409 || statuses[0] == 409 && statuses[1] == 200) {
+	if !(statuses[0] == http.StatusOK && statuses[1] == http.StatusConflict || statuses[0] == http.StatusConflict && statuses[1] == http.StatusOK) {
 		t.Fatalf("oversell or duplicate-line undercount: %v", statuses)
 	}
 	if s.data.(*inventory).item("ITM-502").Reserved != 8 {
 		t.Fatal("duplicate lines did not reserve their total quantity")
 	}
-	if got := receiptsOf(s, "/internal/reservations"); got[200] != 1 || got[409] != 1 {
+	if got := receiptsOf(s, "/internal/reservations"); got[http.StatusOK] != 1 || got[http.StatusConflict] != 1 {
 		t.Fatalf("reservation receipts %v, want one 200 and one 409", got)
 	}
-	winner := fmt.Sprintf("reservation-race-%d", map[bool]int{true: 0, false: 1}[statuses[0] == 200])
-	if w := reserveRequest(s, "DELETE", "/internal/reservations/"+winner, "", winner); w.Code != 200 || s.data.(*inventory).item("ITM-502").Reserved != 0 {
+	winner := fmt.Sprintf("reservation-race-%d", map[bool]int{true: 0, false: 1}[statuses[0] == http.StatusOK])
+	if w := reserveRequest(s, "DELETE", "/internal/reservations/"+winner, "", winner); w.Code != http.StatusOK || s.data.(*inventory).item("ITM-502").Reserved != 0 {
 		t.Fatalf("release of the winner: %d, %d still reserved", w.Code, s.data.(*inventory).item("ITM-502").Reserved)
 	}
 	key := "reservation-late-prepare"
-	if w := reserveRequest(s, "DELETE", "/internal/reservations/"+key, "", key); w.Code != 200 {
+	if w := reserveRequest(s, "DELETE", "/internal/reservations/"+key, "", key); w.Code != http.StatusOK {
 		t.Fatalf("release before prepare: %d", w.Code)
 	}
-	if w := reserveRequest(s, "POST", "/internal/reservations", body, key); w.Code != 409 {
+	if w := reserveRequest(s, "POST", "/internal/reservations", body, key); w.Code != http.StatusConflict {
 		t.Fatalf("late prepare survived the release tombstone: %d", w.Code)
 	}
 }
@@ -78,7 +79,7 @@ func TestConcurrentCheckoutReplayAndScope(t *testing.T) {
 	}
 	together(calls...)
 	for _, response := range responses {
-		if response.Code != 201 || response.Body.String() != responses[0].Body.String() {
+		if response.Code != http.StatusCreated || response.Body.String() != responses[0].Body.String() {
 			t.Fatal("concurrent checkout did not replay the frozen first result")
 		}
 	}
@@ -89,15 +90,15 @@ func TestConcurrentCheckoutReplayAndScope(t *testing.T) {
 	if placed := len(orderService.data.(*orders).list) - seeded; placed != 1 {
 		t.Fatalf("six replays placed %d orders", placed)
 	}
-	if got := receiptsOf(stockService, "/internal/reservations"); got[200] != 1 || len(got) != 1 {
+	if got := receiptsOf(stockService, "/internal/reservations"); got[http.StatusOK] != 1 || len(got) != 1 {
 		t.Fatalf("Inventory reservation receipts %v, want one 200", got)
 	}
-	if got := receiptsOf(orderService, "/orders"); got[201] != 6 || len(got) != 1 {
+	if got := receiptsOf(orderService, "/orders"); got[http.StatusCreated] != 6 || len(got) != 1 {
 		t.Fatalf("checkout receipts %v, want six 201", got)
 	}
 	// Another account has an independent checkout identity even with the same key.
 	body := strings.Replace(checkoutBody, `"wallet"`, `"cash"`, 1)
-	if w := serviceRequest(orderService, "POST", "/orders", body, "cust-001", "CUSTOMER", "concurrent-same-checkout"); w.Code != 201 {
+	if w := serviceRequest(orderService, "POST", "/orders", body, "cust-001", "CUSTOMER", "concurrent-same-checkout"); w.Code != http.StatusCreated {
 		t.Fatalf("checkout key was shared between accounts: %d", w.Code)
 	}
 	if placed := len(orderService.data.(*orders).list) - seeded; placed != 2 || stockService.data.(*inventory).item("ITM-501").Reserved != 4 {

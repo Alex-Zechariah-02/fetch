@@ -23,7 +23,7 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 			t.Error("internal identity was not the Orders key")
 		}
 		if r.Method == "DELETE" && refuseRelease.Load() {
-			w.WriteHeader(503)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		if r.Method == "POST" && r.URL.Path == "/internal/reservations" && !prompt.Load() {
@@ -47,7 +47,7 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 	}
 	orderService.data.(*orders).inventory.http.Timeout = 25 * time.Millisecond
 	w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-timeout-01")
-	if w.Code != 503 || !strings.Contains(w.Body.String(), "inventory_unavailable") {
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
 		t.Fatalf("timeout: %d %s", w.Code, w.Body)
 	}
 	if len(orderService.data.(*orders).list) != len(seedOrders()) || orderService.data.(*orders).wallets["cust-003"] != 10000 {
@@ -58,14 +58,14 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 		t.Fatalf("orphan reservation survived recovery: %s", body)
 	}
 	w = serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-timeout-01")
-	if w.Code != 503 {
+	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("failed checkout identity unexpectedly re-applied: %d %s", w.Code, w.Body)
 	}
 	// Once Inventory answers in time, the same checkout key places the order:
 	// the released reservations of the failed attempts do not block it.
 	prompt.Store(true)
 	w = serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-timeout-01")
-	if w.Code != 201 {
+	if w.Code != http.StatusCreated {
 		t.Fatalf("retry after failed attempts: %d %s", w.Code, w.Body)
 	}
 }
@@ -126,9 +126,9 @@ func TestConcurrentWalletAndRiderClaims(t *testing.T) {
 			together(claim(0), claim(1))
 			wins, conflicts := 0, 0
 			for _, code := range statuses {
-				if code == 200 || code == 201 {
+				if code == http.StatusOK || code == http.StatusCreated {
 					wins++
-				} else if code == 409 {
+				} else if code == http.StatusConflict {
 					conflicts++
 				} else {
 					t.Errorf("unexpected status %d", code)
@@ -156,7 +156,7 @@ func TestCancelAcceptRace(t *testing.T) {
 		}, func() {
 			statuses[1] = serviceRequest(orders, "POST", "/orders/accept/ORD-1001", "", "merchant-001", "MERCHANT", "").Code
 		})
-		if !(statuses[0] == 200 && statuses[1] == 409 || statuses[0] == 409 && statuses[1] == 200) {
+		if !(statuses[0] == http.StatusOK && statuses[1] == http.StatusConflict || statuses[0] == http.StatusConflict && statuses[1] == http.StatusOK) {
 			t.Fatalf("cancel/accept race: %v", statuses)
 		}
 	}

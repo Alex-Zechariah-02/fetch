@@ -202,7 +202,7 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 	}
 	if r.Method == "POST" {
 		if len(body) != 0 {
-			return failure(400, "invalid_request", "This operation accepts no request body.", "")
+			return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
 		}
 		for _, action := range []string{"cancel", "accept", "ready", "pickup", "deliver"} {
 			if id, ok := oneID(r.URL.Path, "/orders/"+action+"/"); ok {
@@ -223,7 +223,7 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 		if !found || !hasRole(r, "CUSTOMER") {
 			return notFound()
 		}
-		return result{status: 200, body: map[string]any{"balance_sen": balance}}
+		return result{status: http.StatusOK, body: map[string]any{"balance_sen": balance}}
 	}
 	if path == "/orders/quote" {
 		return d.quote(r, subject)
@@ -236,7 +236,7 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 		if order == nil || !seesOrder(r, *order) {
 			return notFound()
 		}
-		return result{status: 200, body: map[string]any{"order": *order}}
+		return result{status: http.StatusOK, body: map[string]any{"order": *order}}
 	}
 	if id, ok := oneID(path, "/internal/orders/"); ok {
 		// Support checks a ticket's order reference: the order and its customer only.
@@ -244,7 +244,7 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 		if order == nil {
 			return notFound()
 		}
-		return result{status: 200, body: map[string]any{"order": map[string]string{"id": order.ID, "customer": order.Customer}}}
+		return result{status: http.StatusOK, body: map[string]any{"order": map[string]string{"id": order.ID, "customer": order.Customer}}}
 	}
 	if path == "/orders/jobs" {
 		return d.jobs(r, subject)
@@ -285,5 +285,5 @@ func (d *orders) quote(r *http.Request, subject string) result {
 		return inventoryUnavailable()
 	}
 	fee, reason := d.fee(subject, response.Merchant)
-	return result{status: 200, body: map[string]any{"merchant": response.Merchant.ID, "delivery_fee_sen": fee, "free_delivery": reason != nil, "reason": reason}}
+	return result{status: http.StatusOK, body: map[string]any{"merchant": response.Merchant.ID, "delivery_fee_sen": fee, "free_delivery": reason != nil, "reason": reason}}
 }

@@ -110,7 +110,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 		}
 		// The lengths bound one stored ticket; a value outside them is refused with 400.
 		if !length(request.Subject, minSubject, maxSubject) || !length(request.Message, 1, maxMessage) || request.Order != nil && !orderReference(*request.Order) || request.RequestRef != nil && !length(*request.RequestRef, minRef, maxRef) {
-			return failure(400, "invalid_request", "Check the ticket subject, message and references.", "")
+			return failure(http.StatusBadRequest, "invalid_request", "Check the ticket subject, message and references.", "")
 		}
 		if request.Order != nil {
 			if refused := d.ownOrder(r.Context(), subject, *request.Order); refused != nil {
@@ -127,7 +127,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			d.tickets = slices.Delete(d.tickets, 0, len(d.tickets)-keptTickets+1)
 		}
 		d.tickets = append(d.tickets, ticket)
-		return result{status: 201, body: map[string]any{"ticket": ticket}, effect: "created " + ticket.ID}
+		return result{status: http.StatusCreated, body: map[string]any{"ticket": ticket}, effect: "created " + ticket.ID}
 	}
 	if (r.URL.Path == "/support/mine" || r.URL.Path == "/support/queue") && r.Method == "GET" {
 		return d.list(r, subject)
@@ -140,7 +140,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 		if ticket == nil || !seesTicket(r, *ticket) {
 			return notFound()
 		}
-		return result{status: 200, body: map[string]any{"ticket": *ticket}}
+		return result{status: http.StatusOK, body: map[string]any{"ticket": *ticket}}
 	}
 	if id, ok := oneID(r.URL.Path, "/support/reply/"); ok && r.Method == "POST" {
 		ticket := d.find(id)
@@ -148,10 +148,10 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			return notFound()
 		}
 		if ticket.Status == "resolved" {
-			return failure(409, "invalid_transition", "This ticket is resolved. Start a new ticket for another question.", "")
+			return failure(http.StatusConflict, "invalid_transition", "This ticket is resolved. Start a new ticket for another question.", "")
 		}
 		if len(ticket.Messages) >= maxMessages {
-			return failure(409, "ticket_full", "This ticket has reached its message limit. Start a new ticket to continue.", "")
+			return failure(http.StatusConflict, "ticket_full", "This ticket has reached its message limit. Start a new ticket to continue.", "")
 		}
 		var request struct {
 			Message string `json:"message"`
@@ -160,7 +160,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			return *rejected
 		}
 		if !length(request.Message, 1, maxMessage) {
-			return failure(400, "invalid_request", "Enter a message of one to two thousand characters.", "message")
+			return failure(http.StatusBadRequest, "invalid_request", "Enter a message of one to two thousand characters.", "message")
 		}
 		from := "customer"
 		ticket.Status = "open"
@@ -169,7 +169,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			ticket.Status = "answered"
 		}
 		ticket.Messages = append(ticket.Messages, newMessage(from, subject, request.Message, time.Now().UTC()))
-		return result{status: 200, body: map[string]any{"ticket": *ticket}, effect: "replied " + id}
+		return result{status: http.StatusOK, body: map[string]any{"ticket": *ticket}, effect: "replied " + id}
 	}
 	if id, ok := oneID(r.URL.Path, "/support/resolve/"); ok && r.Method == "POST" {
 		ticket := d.find(id)
@@ -177,10 +177,10 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			return notFound()
 		}
 		if len(body) != 0 {
-			return failure(400, "invalid_request", "This operation accepts no request body.", "")
+			return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
 		}
 		ticket.Status = "resolved"
-		return result{status: 200, body: map[string]any{"ticket": *ticket}, effect: "resolved " + id}
+		return result{status: http.StatusOK, body: map[string]any{"ticket": *ticket}, effect: "resolved " + id}
 	}
 	return notFound()
 }

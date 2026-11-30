@@ -20,27 +20,27 @@ import (
 
 func decodeBody(r *http.Request, body []byte, limit int, value any) *result {
 	if len(body) > limit {
-		v := failure(413, "payload_too_large", "The request body is too large.", "")
+		v := failure(http.StatusRequestEntityTooLarge, "payload_too_large", "The request body is too large.", "")
 		return &v
 	}
 	if !jsonMedia(r.Header.Values("Content-Type")) {
-		v := failure(415, "unsupported_media_type", "Send a JSON request body.", "")
+		v := failure(http.StatusUnsupportedMediaType, "unsupported_media_type", "Send a JSON request body.", "")
 		return &v
 	}
 	// The member names are checked by one token walk before the typed decode:
 	// no repeated or uppercase names, no null, at most maxDepth levels.
 	if !utf8.Valid(body) || guard.LoneSurrogate(body) || !strictObject(body) {
-		v := failure(400, "invalid_request", "The JSON request is invalid.", "")
+		v := failure(http.StatusBadRequest, "invalid_request", "The JSON request is invalid.", "")
 		return &v
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(value) != nil {
-		v := failure(400, "invalid_request", "The JSON request is invalid.", "")
+		v := failure(http.StatusBadRequest, "invalid_request", "The JSON request is invalid.", "")
 		return &v
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		v := failure(400, "invalid_request", "Send exactly one JSON value.", "")
+		v := failure(http.StatusBadRequest, "invalid_request", "Send exactly one JSON value.", "")
 		return &v
 	}
 	return nil
@@ -169,7 +169,9 @@ func pagination(q url.Values, def int) (int, string, bool) {
 	}
 	return n, q.Get("after"), err == nil && n >= 1 && n <= maxPage
 }
-func invalidQuery() result { return failure(400, "invalid_query", "Check the query parameters.", "") }
+func invalidQuery() result {
+	return failure(http.StatusBadRequest, "invalid_query", "Check the query parameters.", "")
+}
 func length(value string, min, max int) bool {
 	return utf8.ValidString(value) && utf8.RuneCountInString(value) >= min && utf8.RuneCountInString(value) <= max
 }

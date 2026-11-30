@@ -109,7 +109,7 @@ func TestMeasurementRefusesIncompleteOrNonEquivalentAnswers(t *testing.T) {
 			t.Error("measurement reported non-equivalent answers")
 		}
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }))
 	defer server.Close()
 	if _, err := measure(server.Client(), pair(server.URL), "cust-001", 1); err == nil {
 		t.Fatal("rate refusal emitted a latency result")

@@ -46,14 +46,14 @@ type reservation struct {
 func (d *inventory) reserve(r *http.Request, body []byte) result {
 	key := r.Header.Get("Idempotency-Key")
 	if !idempotencyKey(key) {
-		return failure(400, "invalid_request", "A valid idempotency key is required.", "Idempotency-Key")
+		return failure(http.StatusBadRequest, "invalid_request", "A valid idempotency key is required.", "Idempotency-Key")
 	}
 	digest := sha256.Sum256(body)
 	if previous, found := d.reservations[key]; found {
 		if previous.digest != digest || previous.state == reservationReleased {
-			return failure(409, "idempotency_conflict", "That reservation identity is already used.", "")
+			return failure(http.StatusConflict, "idempotency_conflict", "That reservation identity is already used.", "")
 		}
-		return result{status: 200, body: previous.response}
+		return result{status: http.StatusOK, body: previous.response}
 	}
 	var request purchase
 	if rejected := decodeBody(r, body, orderBody, &request); rejected != nil {
@@ -64,11 +64,11 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 		return notFound()
 	}
 	if !merchant.Open {
-		return failure(422, "merchant_closed", "This merchant is closed.", "merchant")
+		return failure(http.StatusUnprocessableEntity, "merchant_closed", "This merchant is closed.", "merchant")
 	}
 	// One to maxItems lines, the same bound the policy's checkout schema sets.
 	if len(request.Items) < 1 || len(request.Items) > maxItems {
-		return failure(422, "invalid_change", "Choose from one to twenty items.", "items")
+		return failure(http.StatusUnprocessableEntity, "invalid_change", "Choose from one to twenty items.", "items")
 	}
 	response := reservationResult{Merchant: merchant, Items: []PricedLine{}}
 	counts := map[string]int{}
@@ -76,18 +76,18 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 		field := fmt.Sprintf("items[%d].item", i)
 		stock := d.item(line.Item)
 		if stock == nil || !stock.Item.Available {
-			return failure(422, "item_unavailable", "This item is unavailable.", field)
+			return failure(http.StatusUnprocessableEntity, "item_unavailable", "This item is unavailable.", field)
 		}
 		if stock.Item.Merchant != request.Merchant {
-			return failure(422, "mixed_merchants", "Choose items from one merchant.", field)
+			return failure(http.StatusUnprocessableEntity, "mixed_merchants", "Choose items from one merchant.", field)
 		}
 		// A line holds one to maxQuantity, as the policy's line schema allows.
 		if line.Quantity < 1 || line.Quantity > maxQuantity {
-			return failure(422, "invalid_change", "Choose a quantity from one to fifty.", fmt.Sprintf("items[%d].quantity", i))
+			return failure(http.StatusUnprocessableEntity, "invalid_change", "Choose a quantity from one to fifty.", fmt.Sprintf("items[%d].quantity", i))
 		}
 		counts[line.Item] += line.Quantity
 		if stock.Stock != nil && counts[line.Item] > *stock.Stock-stock.Reserved {
-			return failure(409, "out_of_stock", stock.Item.Name+" is out of stock.", field)
+			return failure(http.StatusConflict, "out_of_stock", stock.Item.Name+" is out of stock.", field)
 		}
 		response.Items = append(response.Items, PricedLine{line.Item, stock.Item.Name, line.Quantity, stock.Item.Price})
 		response.Subtotal += int64(line.Quantity) * stock.Item.Price
@@ -101,7 +101,7 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 	for _, old := range d.recent.add(key, reservationSize(len(request.Items)), time.Now()) {
 		d.forget(old)
 	}
-	return result{status: 200, body: response, effect: "reserved stock"}
+	return result{status: http.StatusOK, body: response, effect: "reserved stock"}
 }
 
 // forget drops a reservation the key memory no longer holds, returning the
@@ -121,11 +121,11 @@ func (d *inventory) forget(key string) {
 
 func (d *inventory) release(key string) result {
 	if !idempotencyKey(key) {
-		return failure(400, "invalid_request", "A valid reservation identity is required.", "")
+		return failure(http.StatusBadRequest, "invalid_request", "A valid reservation identity is required.", "")
 	}
 	entry, found := d.reservations[key]
 	if found && entry.state == reservationCommitted {
-		return failure(409, "invalid_transition", "This reservation was already consumed.", "")
+		return failure(http.StatusConflict, "invalid_transition", "This reservation was already consumed.", "")
 	}
 	if found && entry.state == reservationHeld {
 		for id, quantity := range entry.counts {
@@ -145,7 +145,7 @@ func (d *inventory) release(key string) result {
 			d.forget(old)
 		}
 	}
-	return result{status: 200, body: map[string]any{"released": true}}
+	return result{status: http.StatusOK, body: map[string]any{"released": true}}
 }
 
 func (d *inventory) commit(key string) result {
@@ -163,7 +163,7 @@ func (d *inventory) commit(key string) result {
 		entry.state = reservationCommitted
 		d.reservations[key] = entry
 	}
-	return result{status: 200, body: map[string]any{"committed": true}}
+	return result{status: http.StatusOK, body: map[string]any{"committed": true}}
 }
 
 // reservationSize estimates the memory of a reservation of lines: its key,

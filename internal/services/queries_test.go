@@ -7,6 +7,7 @@ package services
 
 import (
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -62,18 +63,18 @@ func TestContractsDeclareQueries(t *testing.T) {
 			w := serviceRequest(s, "GET", tc.path+"?"+q.Encode(), "", tc.subject, tc.roles, "")
 			return w.Code, w.Body.String()
 		}
-		if status, body := send(tc.params); status != 200 {
+		if status, body := send(tc.params); status != http.StatusOK {
 			t.Errorf("%s with every declared parameter: %d %s", tc.path, status, body)
 		}
 		minimal := url.Values{}
 		for _, name := range tc.required {
 			minimal.Set(name, tc.params.Get(name))
 		}
-		if status, body := send(minimal); status != 200 {
+		if status, body := send(minimal); status != http.StatusOK {
 			t.Errorf("%s with only the required parameters: %d %s", tc.path, status, body)
 		}
 		minimal.Set("undeclared", "1")
-		if status, body := send(minimal); status != 400 || !strings.Contains(body, "invalid_query") {
+		if status, body := send(minimal); status != http.StatusBadRequest || !strings.Contains(body, "invalid_query") {
 			t.Errorf("%s with an undeclared parameter: %d %s", tc.path, status, body)
 		}
 		for _, name := range tc.required {
@@ -83,7 +84,7 @@ func TestContractsDeclareQueries(t *testing.T) {
 					partial[other] = values
 				}
 			}
-			if status, body := send(partial); status != 400 {
+			if status, body := send(partial); status != http.StatusBadRequest {
 				t.Errorf("%s without required %s: %d %s", tc.path, name, status, body)
 			}
 		}
@@ -112,7 +113,7 @@ func TestStockContractDeclaresZero(t *testing.T) {
 	}
 	// ITM-501 has a stock count, so only the zero can be refused.
 	w := serviceRequest(inventory, "PATCH", "/inventory/stock/ITM-501", `{"delta":0}`, "ops-01", "OPERATIONS", "")
-	if w.Code != 422 || !strings.Contains(w.Body.String(), `"field":"delta"`) {
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"field":"delta"`) {
 		t.Errorf("a zero delta: %d %s", w.Code, w.Body)
 	}
 }

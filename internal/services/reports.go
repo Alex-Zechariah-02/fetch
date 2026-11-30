@@ -158,9 +158,9 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 		}
 		d.log.Error("report not computed", "path", r.URL.Path, "error", err)
 		if errors.Is(err, errOrdersFailed) {
-			return failure(502, "orders_failed", "Orders answered the report wrongly. Try again later.", "")
+			return failure(http.StatusBadGateway, "orders_failed", "Orders answered the report wrongly. Try again later.", "")
 		}
-		return failure(503, "orders_unavailable", "Orders could not supply a complete report. Try again later.", "")
+		return failure(http.StatusServiceUnavailable, "orders_unavailable", "Orders could not supply a complete report. Try again later.", "")
 	}
 	summary := reportCount{}
 	customers, merchants := map[string]bool{}, map[string]bool{}
@@ -176,7 +176,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 		if summary.Orders > 0 {
 			average = (summary.Revenue + int64(summary.Orders)/2) / int64(summary.Orders)
 		}
-		return result{status: 200, body: map[string]any{"from": from.Format(time.DateOnly), "to": to.Format(time.DateOnly), "orders": summary.Orders, "revenue_sen": summary.Revenue, "customers": len(customers), "merchants": len(merchants), "average_order_sen": average}}
+		return result{status: http.StatusOK, body: map[string]any{"from": from.Format(time.DateOnly), "to": to.Format(time.DateOnly), "orders": summary.Orders, "revenue_sen": summary.Revenue, "customers": len(customers), "merchants": len(merchants), "average_order_sen": average}}
 	case "/reports/merchant":
 		type day struct {
 			Date string `json:"date"`
@@ -195,7 +195,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 		for _, date := range slices.Sorted(maps.Keys(days)) {
 			byDay = append(byDay, *days[date])
 		}
-		return result{status: 200, body: map[string]any{"merchant": merchantID, "from": from.Format(time.DateOnly), "to": to.Format(time.DateOnly), "orders": summary.Orders, "revenue_sen": summary.Revenue, "by_day": byDay}}
+		return result{status: http.StatusOK, body: map[string]any{"merchant": merchantID, "from": from.Format(time.DateOnly), "to": to.Format(time.DateOnly), "orders": summary.Orders, "revenue_sen": summary.Revenue, "by_day": byDay}}
 	case "/reports/sales":
 		type month struct {
 			Month   string `json:"month"`
@@ -221,7 +221,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 		for _, key := range slices.Sorted(maps.Keys(months)) {
 			items = append(items, *months[key])
 		}
-		return result{status: 200, body: map[string]any{"months": items}}
+		return result{status: http.StatusOK, body: map[string]any{"months": items}}
 	default:
 		type topItem struct {
 			Item     string `json:"item"`
@@ -250,6 +250,6 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 			}
 			return strings.Compare(a.Item, b.Item)
 		})
-		return result{status: 200, body: map[string]any{"items": items[:min(limit, len(items))]}}
+		return result{status: http.StatusOK, body: map[string]any{"items": items[:min(limit, len(items))]}}
 	}
 }

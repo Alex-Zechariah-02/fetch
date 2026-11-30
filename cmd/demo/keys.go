@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -148,7 +149,7 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (string, err
 	if err := identifyDemo(dir); err != nil {
 		return "", fmt.Errorf("settings written but not bound; check them and run demo rebind -dir %s: %w", dir, err)
 	}
-	if _, _, err := admin.send("POST", "/admin/keys/reload", nil, mutationHeaders(""), 200); err != nil {
+	if _, _, err := admin.send("POST", "/admin/keys/reload", nil, mutationHeaders(""), http.StatusOK); err != nil {
 		return "", fmt.Errorf("settings written; key reload was not confirmed, Accounts signing is unchanged; inspect /admin/keys before continuing: %w", err)
 	}
 	if action == "rotate" {
@@ -187,7 +188,7 @@ const recentKeyUse = 15 * time.Minute
 // verified a token with the key recently: tokens it signed stop working once
 // it is retired. A failed read is reported, not treated as "unused".
 func warnRecentKeyUse(admin *adminClient, kid string, now time.Time) {
-	_, body, err := admin.send("GET", "/admin/keys", nil, nil, 200)
+	_, body, err := admin.send("GET", "/admin/keys", nil, nil, http.StatusOK)
 	var keys struct {
 		Items []keyUse `json:"items"`
 	}

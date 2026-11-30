@@ -97,7 +97,7 @@ func (d *support) list(r *http.Request, subject string) result {
 	if len(items) > n {
 		response["next"] = items[n-1].ID
 	}
-	return result{status: 200, body: response}
+	return result{status: http.StatusOK, body: response}
 }
 
 // ownOrder checks with Orders that order is one of subject's, and returns

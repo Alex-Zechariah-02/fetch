@@ -65,7 +65,9 @@ type apiError struct {
 func failure(status int, code, message, field string) result {
 	return result{status: status, body: apiError{code, message, field}}
 }
-func notFound() result { return failure(404, "not_found", "That resource was not found.", "") }
+func notFound() result {
+	return failure(http.StatusNotFound, "not_found", "That resource was not found.", "")
+}
 
 // encode returns the answer as JSON.
 func (res result) encode() ([]byte, error) {

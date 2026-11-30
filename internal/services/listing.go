@@ -82,7 +82,7 @@ func (d *orders) page(r *http.Request, path, subject string) result {
 	if path == "/internal/orders" {
 		response["epoch"] = d.epoch
 	}
-	return result{status: 200, body: response}
+	return result{status: http.StatusOK, body: response}
 }
 
 // jobs is a rider's board: one page of ready, unassigned orders, oldest
@@ -119,7 +119,7 @@ func (d *orders) jobs(r *http.Request, subject string) result {
 	if len(available) > n {
 		response["next"] = available[n-1].ID
 	}
-	return result{status: 200, body: response}
+	return result{status: http.StatusOK, body: response}
 }
 
 // carried is every order rider has picked up and not yet delivered.

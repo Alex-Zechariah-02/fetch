@@ -4,6 +4,7 @@
 package services
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -22,14 +23,14 @@ func TestTicketOrderReference(t *testing.T) {
 		order, contains string
 		status          int
 	}{
-		{"ORD-10000", "TKT-", 201},
-		{"ORD-1001", "TKT-", 201},
+		{"ORD-10000", "TKT-", http.StatusCreated},
+		{"ORD-1001", "TKT-", http.StatusCreated},
 		// The longest form (19 digits) passes the form check; Orders has no such order.
-		{"ORD-1234567890123456789", "invalid_order", 422},
-		{"ORD-1", "invalid_request", 400},
-		{"ORD-12345678901234567890", "invalid_request", 400},
-		{"ORX-1001", "invalid_request", 400},
-		{"ORD-١٢٣٤", "invalid_request", 400},
+		{"ORD-1234567890123456789", "invalid_order", http.StatusUnprocessableEntity},
+		{"ORD-1", "invalid_request", http.StatusBadRequest},
+		{"ORD-12345678901234567890", "invalid_request", http.StatusBadRequest},
+		{"ORX-1001", "invalid_request", http.StatusBadRequest},
+		{"ORD-١٢٣٤", "invalid_request", http.StatusBadRequest},
 	} {
 		t.Run(tc.order, func(t *testing.T) {
 			body := `{"subject":"Delivery question","message":"Where is it?","order":"` + tc.order + `"}`

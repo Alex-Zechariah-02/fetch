@@ -262,7 +262,7 @@ func policy(args []string) error {
 		return err
 	}
 	defer admin.signOut(os.Stderr)
-	response, body, err := admin.send("GET", "/admin/policy", nil, nil, 200)
+	response, body, err := admin.send("GET", "/admin/policy", nil, nil, http.StatusOK)
 	if err != nil {
 		return err
 	}

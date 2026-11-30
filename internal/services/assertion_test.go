@@ -79,16 +79,16 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 		assertions []string
 		status     int
 	}{
-		{"valid", []string{valid}, 200},
-		{"none, identity headers only", nil, 401},
-		{"made for another API", []string{sign(gateway, "orders", "GET", "/support/mine", now)}, 401},
-		{"made for another method", []string{sign(gateway, "support", "POST", "/support/mine", now)}, 401},
-		{"made for another path", []string{sign(gateway, "support", "GET", "/support/tickets", now)}, 401},
-		{"expired", []string{sign(gateway, "support", "GET", "/support/mine", now.Add(-time.Minute))}, 401},
-		{"issued in the future", []string{sign(gateway, "support", "GET", "/support/mine", now.Add(time.Minute))}, 401},
-		{"signed by another key", []string{sign(other, "support", "GET", "/support/mine", now)}, 401},
-		{"two assertions", []string{valid, valid}, 401},
-		{"made by another issuer", []string{foreign}, 401},
+		{"valid", []string{valid}, http.StatusOK},
+		{"none, identity headers only", nil, http.StatusUnauthorized},
+		{"made for another API", []string{sign(gateway, "orders", "GET", "/support/mine", now)}, http.StatusUnauthorized},
+		{"made for another method", []string{sign(gateway, "support", "POST", "/support/mine", now)}, http.StatusUnauthorized},
+		{"made for another path", []string{sign(gateway, "support", "GET", "/support/tickets", now)}, http.StatusUnauthorized},
+		{"expired", []string{sign(gateway, "support", "GET", "/support/mine", now.Add(-time.Minute))}, http.StatusUnauthorized},
+		{"issued in the future", []string{sign(gateway, "support", "GET", "/support/mine", now.Add(time.Minute))}, http.StatusUnauthorized},
+		{"signed by another key", []string{sign(other, "support", "GET", "/support/mine", now)}, http.StatusUnauthorized},
+		{"two assertions", []string{valid, valid}, http.StatusUnauthorized},
+		{"made by another issuer", []string{foreign}, http.StatusUnauthorized},
 	} {
 		// The plain headers claim support staff, to whom a customer's own
 		// ticket list does not exist; the assertion names a customer.
@@ -103,7 +103,7 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 		if w.Code != tc.status {
 			t.Errorf("%s: %d %s, want %d", tc.name, w.Code, w.Body, tc.status)
 		}
-		if tc.status == 200 && (r.Header.Get("X-Gateway-Subject") != "cust-001" || r.Header.Get("X-Gateway-Roles") != "CUSTOMER") {
+		if tc.status == http.StatusOK && (r.Header.Get("X-Gateway-Subject") != "cust-001" || r.Header.Get("X-Gateway-Roles") != "CUSTOMER") {
 			t.Errorf("%s: the handler read subject %q and roles %q", tc.name, r.Header.Get("X-Gateway-Subject"), r.Header.Get("X-Gateway-Roles"))
 		}
 	}
@@ -139,14 +139,14 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 	me.Header.Set("X-Gateway-Subject", "cust-001")
 	w := httptest.NewRecorder()
 	accounts.ServeHTTP(w, me)
-	if w.Code != 401 {
+	if w.Code != http.StatusUnauthorized {
 		t.Errorf("me without an assertion: %d %s", w.Code, w.Body)
 	}
 	login := httptest.NewRequest("POST", "/accounts/login", strings.NewReader(`{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`))
 	login.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	accounts.ServeHTTP(w, login)
-	if w.Code != 200 {
+	if w.Code != http.StatusOK {
 		t.Errorf("login without an assertion: %d %s", w.Code, w.Body)
 	}
 }

@@ -27,7 +27,7 @@ func TestReadsShareTheLock(t *testing.T) {
 	}()
 	select {
 	case code := <-done:
-		if code != 200 {
+		if code != http.StatusOK {
 			t.Fatalf("read answered %d", code)
 		}
 	case <-time.After(5 * time.Second):
@@ -50,7 +50,7 @@ func TestBodyNotReadWhereNoneIsTaken(t *testing.T) {
 	r.ContentLength = 10
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
-	if w.Code != 400 || w.Header().Get("Connection") != "close" {
+	if w.Code != http.StatusBadRequest || w.Header().Get("Connection") != "close" {
 		t.Fatalf("GET with a body: %d %s", w.Code, w.Body)
 	}
 }
@@ -59,14 +59,14 @@ func TestBodyNotReadWhereNoneIsTaken(t *testing.T) {
 // would serve it; the gateway-facing TLS listener serves no internal path.
 func TestTableDecidesRoutes(t *testing.T) {
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
-	if w := serviceRequest(s, "HEAD", "/orders/wallet", "", "cust-001", "CUSTOMER", ""); w.Code != 404 {
+	if w := serviceRequest(s, "HEAD", "/orders/wallet", "", "cust-001", "CUSTOMER", ""); w.Code != http.StatusNotFound {
 		t.Fatalf("an unlisted method was served: %d", w.Code)
 	}
 	r := httptest.NewRequest("GET", "/internal/orders", nil)
 	r.Header.Set("X-Service-Key", string(testKeyset["reports"]))
 	w := httptest.NewRecorder()
 	s.external(s.api()).ServeHTTP(w, r)
-	if w.Code != 404 {
+	if w.Code != http.StatusNotFound {
 		t.Fatalf("the TLS listener served an internal path: %d %s", w.Code, w.Body)
 	}
 }
@@ -84,11 +84,11 @@ func TestSignInBusyRefused(t *testing.T) {
 		done <- serviceRequest(s, "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`, "", "", "")
 	}()
 	time.Sleep(200 * time.Millisecond)
-	if w := serviceRequest(s, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", ""); w.Code != 200 {
+	if w := serviceRequest(s, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", ""); w.Code != http.StatusOK {
 		t.Fatalf("a profile read during a sign-in's wait: %d", w.Code)
 	}
 	w := <-done
-	if w.Code != 503 || w.Header().Get("Retry-After") != "1" || !strings.Contains(w.Body.String(), "accounts_busy") {
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "1" || !strings.Contains(w.Body.String(), "accounts_busy") {
 		t.Fatalf("sign-in with no slot: %d %q %s", w.Code, w.Header().Get("Retry-After"), w.Body)
 	}
 }
@@ -110,7 +110,7 @@ func TestMerchantOrdersPage(t *testing.T) {
 		after := page.Next
 		page.Next = ""
 		w = serviceRequest(s, "GET", "/orders/merchant?limit=100&after="+after, "", "merchant-001", "MERCHANT", "")
-		if json.Unmarshal(w.Body.Bytes(), &page) != nil || w.Code != 200 {
+		if json.Unmarshal(w.Body.Bytes(), &page) != nil || w.Code != http.StatusOK {
 			t.Fatalf("page after %s: %d %s", after, w.Code, w.Body)
 		}
 		total += len(page.Items)
@@ -198,13 +198,13 @@ func TestReportRefusesMixedOrBadPages(t *testing.T) {
 		pages  []string
 		status int
 	}{
-		{[]string{`{"items":[{"id":"ORD-0002"}],"next":"ORD-0002","epoch":1}`, `{"items":[{"id":"ORD-0001"}],"epoch":2}`}, 503},
-		{[]string{`{"error":"invalid_query"}`}, 502},
+		{[]string{`{"items":[{"id":"ORD-0002"}],"next":"ORD-0002","epoch":1}`, `{"items":[{"id":"ORD-0001"}],"epoch":2}`}, http.StatusServiceUnavailable},
+		{[]string{`{"error":"invalid_query"}`}, http.StatusBadGateway},
 	} {
 		served := 0
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if tc.status == 502 {
-				w.WriteHeader(400)
+			if tc.status == http.StatusBadGateway {
+				w.WriteHeader(http.StatusBadRequest)
 			}
 			w.Write([]byte(tc.pages[min(served, len(tc.pages)-1)]))
 			served++

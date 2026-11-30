@@ -95,7 +95,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 		if !found {
 			return notFound()
 		}
-		return result{status: 200, body: map[string]any{"merchant": merchant}}
+		return result{status: http.StatusOK, body: map[string]any{"merchant": merchant}}
 	}
 	if id, ok := oneID(path, "/internal/reservations/"); ok && r.Method == "DELETE" {
 		return d.release(id)
@@ -107,7 +107,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 		if _, ok := query(r); !ok {
 			return invalidQuery()
 		}
-		return result{status: 200, body: map[string]any{"items": seedCategories()}}
+		return result{status: http.StatusOK, body: map[string]any{"items": seedCategories()}}
 	}
 	if r.Method == "GET" && path == "/inventory/merchants" {
 		q, ok := query(r, "section", "category", "limit", "after")
@@ -136,7 +136,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 		if len(items) > n {
 			response["next"] = items[n-1].ID
 		}
-		return result{status: 200, body: response}
+		return result{status: http.StatusOK, body: response}
 	}
 	if r.Method == "GET" && path == "/inventory/search" {
 		q, ok := query(r, "q", "section")
@@ -160,7 +160,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 				items = append(items, hit{publicItem(stock), merchant})
 			}
 		}
-		return result{status: 200, body: map[string]any{"items": items}}
+		return result{status: http.StatusOK, body: map[string]any{"items": items}}
 	}
 	if id, ok := oneID(path, "/inventory/merchants/"); ok && r.Method == "GET" {
 		if _, ok := query(r); !ok {
@@ -186,7 +186,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 			}
 			menu[index].Items = append(menu[index].Items, publicItem(stock))
 		}
-		return result{status: 200, body: map[string]any{"merchant": merchant, "menu": menu}}
+		return result{status: http.StatusOK, body: map[string]any{"merchant": merchant, "menu": menu}}
 	}
 	if id, ok := oneID(path, "/inventory/items/"); ok {
 		stock := d.item(id)
@@ -199,7 +199,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 				return invalidQuery()
 			}
 			merchant, _ := d.merchant(stock.Item.Merchant)
-			return result{status: 200, body: map[string]any{"item": publicItem(*stock), "merchant": merchant}}
+			return result{status: http.StatusOK, body: map[string]any{"item": publicItem(*stock), "merchant": merchant}}
 		case "PATCH":
 			if !ownsMerchant(r, stock.Item.Merchant) {
 				return notFound()
@@ -213,7 +213,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 			}
 			// Order totals multiply this price, so it stays between 50 and 100000 sen.
 			if change.Price == nil && change.Available == nil || change.Price != nil && (*change.Price < minPrice || *change.Price > maxPrice) {
-				return failure(422, "invalid_change", "Choose a price or availability change within the allowed range.", "")
+				return failure(http.StatusUnprocessableEntity, "invalid_change", "Choose a price or availability change within the allowed range.", "")
 			}
 			if change.Price != nil {
 				stock.Item.Price = *change.Price
@@ -221,7 +221,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 			if change.Available != nil {
 				stock.Item.Available = *change.Available
 			}
-			return result{status: 200, body: map[string]any{"item": publicItem(*stock)}, effect: "updated " + id}
+			return result{status: http.StatusOK, body: map[string]any{"item": publicItem(*stock)}, effect: "updated " + id}
 		}
 	}
 	if id, ok := oneID(path, "/inventory/stock/"); ok && (r.Method == "GET" || r.Method == "PATCH") {
@@ -235,7 +235,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 			return notFound()
 		}
 		if stock.Stock == nil {
-			return failure(422, "invalid_change", "This item is made to order and has no stock count.", "item")
+			return failure(http.StatusUnprocessableEntity, "invalid_change", "This item is made to order and has no stock count.", "item")
 		}
 		if r.Method == "PATCH" {
 			var change struct {
@@ -246,16 +246,16 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 			}
 			// One call moves stock by at most 100 units, and a zero change is refused.
 			if change.Delta == nil || *change.Delta == 0 || *change.Delta < -maxDelta || *change.Delta > maxDelta {
-				return failure(422, "invalid_change", "Choose a stock change from -100 to 100, excluding zero.", "delta")
+				return failure(http.StatusUnprocessableEntity, "invalid_change", "Choose a stock change from -100 to 100, excluding zero.", "delta")
 			}
 			if *stock.Stock+*change.Delta < stock.Reserved {
-				return failure(409, "insufficient_stock", "That change would remove stock reserved for orders.", "delta")
+				return failure(http.StatusConflict, "insufficient_stock", "That change would remove stock reserved for orders.", "delta")
 			}
 			*stock.Stock += *change.Delta
 		} else if _, ok := query(r); !ok {
 			return invalidQuery()
 		}
-		return result{status: 200, body: map[string]any{"item": id, "stock": *stock.Stock, "reserved": stock.Reserved}}
+		return result{status: http.StatusOK, body: map[string]any{"item": id, "stock": *stock.Stock, "reserved": stock.Reserved}}
 	}
 	return notFound()
 }

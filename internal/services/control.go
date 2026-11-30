@@ -39,10 +39,10 @@ func (s *Service) answerState(w http.ResponseWriter) {
 	state, err := s.state()
 	if err != nil {
 		s.log.Error("state not encoded", "error", err)
-		writeJSON(w, failure(500, "internal_error", "The state could not be encoded.", ""))
+		writeJSON(w, failure(http.StatusInternalServerError, "internal_error", "The state could not be encoded.", ""))
 		return
 	}
-	writeJSON(w, result{status: 200, body: state})
+	writeJSON(w, result{status: http.StatusOK, body: state})
 }
 
 // answerReceipts writes the receipts, or the counts in measurement mode,
@@ -53,15 +53,15 @@ func (s *Service) answerReceipts(w http.ResponseWriter) {
 		encoded, err := json.Marshal(s.counts)
 		s.records.Unlock()
 		if err != nil {
-			writeJSON(w, failure(500, "internal_error", "The counts could not be encoded.", ""))
+			writeJSON(w, failure(http.StatusInternalServerError, "internal_error", "The counts could not be encoded.", ""))
 			return
 		}
-		writeJSON(w, result{status: 200, encoded: encoded})
+		writeJSON(w, result{status: http.StatusOK, encoded: encoded})
 		return
 	}
 	s.records.Unlock()
 	receipts, dropped := s.kept()
-	writeJSON(w, result{status: 200, body: map[string]any{"service": s.name, "instance": s.instance, "receipts": receipts, "dropped": dropped}})
+	writeJSON(w, result{status: http.StatusOK, body: map[string]any{"service": s.name, "instance": s.instance, "receipts": receipts, "dropped": dropped}})
 }
 
 func (s *Service) Control(secret []byte) http.Handler {
@@ -70,7 +70,7 @@ func (s *Service) Control(secret []byte) http.Handler {
 		w.Header().Set("X-Service", s.name)
 		values := r.Header.Values("Authorization")
 		if len(secret) < minSecret || len(secret) > maxSecret || len(values) != 1 || subtle.ConstantTimeCompare([]byte(values[0]), append([]byte("Bearer "), secret...)) != 1 {
-			writeJSON(w, failure(401, "unauthenticated", "Control authentication is required.", ""))
+			writeJSON(w, failure(http.StatusUnauthorized, "unauthenticated", "Control authentication is required.", ""))
 			return
 		}
 		switch {

@@ -1,8 +1,13 @@
+// Reports: the contract answers over live orders, a caller's cancellation
+// kept apart from an Orders outage, and platform reports gated by the
+// gateway's permission.
+
 package services
 
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -30,18 +35,18 @@ func TestReportsContractAndLiveOrders(t *testing.T) {
 		{"/reports/top-items?" + seedWindow() + "&limit=3", "ops-01", "OPERATIONS"},
 	} {
 		w := serviceRequest(reportService, "GET", tc.path, "", tc.subject, tc.roles, "")
-		if w.Code != 200 || w.Header().Get("X-Service") != "reports" {
+		if w.Code != http.StatusOK || w.Header().Get("X-Service") != "reports" {
 			t.Fatalf("%s: %d %s", tc.path, w.Code, w.Body)
 		}
 	}
 	// Without from, the window is the 90 days ending at to, whatever today is.
 	w := serviceRequest(reportService, "GET", "/reports/summary?to=2026-03-31", "", "ops-01", "OPERATIONS", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"from":"2026-01-01"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"from":"2026-01-01"`) {
 		t.Errorf("to without from: %d %s", w.Code, w.Body)
 	}
 	for _, path := range []string{"/reports/summary?from=2026-02-30", "/reports/summary?from=2026-10-31&to=2026-10-01", "/reports/top-items?limit=101", "/reports/sales?from=x&from=y"} {
 		w := serviceRequest(reportService, "GET", path, "", "ops-01", "OPERATIONS", "")
-		if w.Code != 400 || !strings.Contains(w.Body.String(), "invalid_query") {
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid_query") {
 			t.Errorf("query %s: %d %s", path, w.Code, w.Body)
 		}
 	}
@@ -51,14 +56,14 @@ func TestReportsContractAndLiveOrders(t *testing.T) {
 			Orders  int
 			Revenue int64 `json:"revenue_sen"`
 		}
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil {
 			t.Fatalf("summary: %d %s", w.Code, w.Body)
 		}
 		return result.Orders, result.Revenue
 	}
 	before, revenue := read()
 	w = serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "reports-live-checkout")
-	if w.Code != 201 {
+	if w.Code != http.StatusCreated {
 		t.Fatalf("live order: %d %s", w.Code, w.Body)
 	}
 	after, total := read()
@@ -85,14 +90,14 @@ func TestReportsRecordCallerCancellation(t *testing.T) {
 	reportService.ServeHTTP(httptest.NewRecorder(), request)
 	server.Close()
 	outage := serviceRequest(reportService, "GET", "/reports/summary", "", "ops-01", "OPERATIONS", "")
-	if outage.Code != 503 || !strings.Contains(outage.Body.String(), "orders_unavailable") {
+	if outage.Code != http.StatusServiceUnavailable || !strings.Contains(outage.Body.String(), "orders_unavailable") {
 		t.Fatalf("Orders outage: %d %s", outage.Code, outage.Body)
 	}
 	statuses := []int{}
 	for _, receipt := range reportService.recent.receipts {
 		statuses = append(statuses, receipt.Status)
 	}
-	if !slices.Equal(statuses, []int{499, 503}) {
+	if !slices.Equal(statuses, []int{499, http.StatusServiceUnavailable}) {
 		t.Fatalf("receipt statuses %v, want cancellation 499 then outage 503", statuses)
 	}
 }
@@ -109,15 +114,15 @@ func TestPlatformReportsHonorGatewayPermission(t *testing.T) {
 	for _, caller := range []struct{ subject, roles string }{{"cust-001", "CUSTOMER"}, {"rider-01", "RIDER"}, {"merchant-001", "MERCHANT"}, {"support-01", "SUPPORT"}, {"ops-01", "OPERATIONS"}} {
 		for _, path := range []string{"/reports/summary", "/reports/sales", "/reports/top-items"} {
 			response := serviceRequest(reportService, "GET", path, "", caller.subject, caller.roles, "")
-			if response.Code != 200 {
+			if response.Code != http.StatusOK {
 				t.Errorf("gateway-permitted %s %s: %d", caller.roles, path, response.Code)
 			}
 		}
 	}
-	if response := serviceRequest(reportService, "GET", "/reports/summary", "", "", "OPERATIONS", ""); response.Code != 404 {
+	if response := serviceRequest(reportService, "GET", "/reports/summary", "", "", "OPERATIONS", ""); response.Code != http.StatusNotFound {
 		t.Fatal("Reports accepted missing forwarded identity")
 	}
-	if response := serviceRequest(reportService, "GET", "/reports/merchant", "", "cust-001", "CUSTOMER", ""); response.Code != 404 {
+	if response := serviceRequest(reportService, "GET", "/reports/merchant", "", "cust-001", "CUSTOMER", ""); response.Code != http.StatusNotFound {
 		t.Fatal("customer acquired an unowned merchant report")
 	}
 	for _, owner := range []struct{ subject, merchant string }{{"merchant-001", "MER-001"}, {"merchant-005", "MER-005"}} {
@@ -125,7 +130,7 @@ func TestPlatformReportsHonorGatewayPermission(t *testing.T) {
 		var view struct {
 			Merchant string `json:"merchant"`
 		}
-		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.Merchant != owner.merchant {
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.Merchant != owner.merchant {
 			t.Fatal("merchant report did not retain store ownership")
 		}
 	}

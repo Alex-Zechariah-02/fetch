@@ -6,6 +6,7 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,22 +20,22 @@ func TestSupportContract(t *testing.T) {
 		method, path, body, subject, roles, contains string
 		status                                       int
 	}{
-		{"GET", "/support/mine", "", "cust-002", "CUSTOMER", "TKT-1001", 200},
-		{"GET", "/support/queue?status=open", "", "support-01", "SUPPORT", "TKT-1001", 200},
-		{"GET", "/support/ticket/TKT-1001", "", "cust-001", "CUSTOMER", "not_found", 404},
-		{"GET", "/support/ticket/TKT-1001", "", "cust-002", "CUSTOMER", "Missing item", 200},
-		{"POST", "/support/reply/TKT-1001", `{"message":"We are checking this for you."}`, "support-01", "SUPPORT", `"status":"answered"`, 200},
-		{"POST", "/support/reply/TKT-1001", `{"message":"Thank you for checking."}`, "cust-002", "CUSTOMER", `"status":"open"`, 200},
-		{"POST", "/support/resolve/TKT-1001", "", "support-01", "SUPPORT", `"status":"resolved"`, 200},
-		{"POST", "/support/reply/TKT-1001", `{"message":"Another question"}`, "cust-002", "CUSTOMER", "invalid_transition", 409},
-		{"POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is my delivery?","order":"ORD-1001","request_ref":"0123456789abcdef"}`, "cust-001", "CUSTOMER", "TKT-1002", 201},
-		{"GET", "/support/queue?status=bad", "", "support-01", "SUPPORT", "invalid_query", 400},
-		{"GET", "/support/mine?status=open", "", "cust-001", "CUSTOMER", "invalid_query", 400},
+		{"GET", "/support/mine", "", "cust-002", "CUSTOMER", "TKT-1001", http.StatusOK},
+		{"GET", "/support/queue?status=open", "", "support-01", "SUPPORT", "TKT-1001", http.StatusOK},
+		{"GET", "/support/ticket/TKT-1001", "", "cust-001", "CUSTOMER", "not_found", http.StatusNotFound},
+		{"GET", "/support/ticket/TKT-1001", "", "cust-002", "CUSTOMER", "Missing item", http.StatusOK},
+		{"POST", "/support/reply/TKT-1001", `{"message":"We are checking this for you."}`, "support-01", "SUPPORT", `"status":"answered"`, http.StatusOK},
+		{"POST", "/support/reply/TKT-1001", `{"message":"Thank you for checking."}`, "cust-002", "CUSTOMER", `"status":"open"`, http.StatusOK},
+		{"POST", "/support/resolve/TKT-1001", "", "support-01", "SUPPORT", `"status":"resolved"`, http.StatusOK},
+		{"POST", "/support/reply/TKT-1001", `{"message":"Another question"}`, "cust-002", "CUSTOMER", "invalid_transition", http.StatusConflict},
+		{"POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is my delivery?","order":"ORD-1001","request_ref":"0123456789abcdef"}`, "cust-001", "CUSTOMER", "TKT-1002", http.StatusCreated},
+		{"GET", "/support/queue?status=bad", "", "support-01", "SUPPORT", "invalid_query", http.StatusBadRequest},
+		{"GET", "/support/mine?status=open", "", "cust-001", "CUSTOMER", "invalid_query", http.StatusBadRequest},
 		// Another customer's order is refused like one that does not exist.
-		{"POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1002"}`, "cust-001", "CUSTOMER", "invalid_order", 422},
-		{"POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is it?","order":"ORD-9999"}`, "cust-001", "CUSTOMER", "invalid_order", 422},
-		{"POST", "/support/tickets", `{"subject":"tiny","message":"Hello"}`, "cust-001", "CUSTOMER", "invalid_request", 400},
-		{"POST", "/support/reply/TKT-1002", `{"message":""}`, "cust-001", "CUSTOMER", "invalid_request", 400},
+		{"POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1002"}`, "cust-001", "CUSTOMER", "invalid_order", http.StatusUnprocessableEntity},
+		{"POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is it?","order":"ORD-9999"}`, "cust-001", "CUSTOMER", "invalid_order", http.StatusUnprocessableEntity},
+		{"POST", "/support/tickets", `{"subject":"tiny","message":"Hello"}`, "cust-001", "CUSTOMER", "invalid_request", http.StatusBadRequest},
+		{"POST", "/support/reply/TKT-1002", `{"message":""}`, "cust-001", "CUSTOMER", "invalid_request", http.StatusBadRequest},
 	} {
 		w := serviceRequest(s, tc.method, tc.path, tc.body, tc.subject, tc.roles, "")
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.contains) || w.Header().Get("X-Service") != "support" {
@@ -67,7 +68,7 @@ func TestSupportListsPage(t *testing.T) {
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	for i := range 3 {
 		body := fmt.Sprintf(`{"subject":"Question %d","message":"%s"}`, i, strings.Repeat("m", 200))
-		if w := serviceRequest(s, "POST", "/support/tickets", body, "cust-001", "CUSTOMER", ""); w.Code != 201 {
+		if w := serviceRequest(s, "POST", "/support/tickets", body, "cust-001", "CUSTOMER", ""); w.Code != http.StatusCreated {
 			t.Fatalf("ticket %d: %d %s", i, w.Code, w.Body)
 		}
 	}
@@ -98,15 +99,15 @@ func TestSupportBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range maxMessages - 1 {
-		if w := serviceRequest(s, "POST", "/support/reply/TKT-1001", `{"message":"More detail."}`, "cust-002", "CUSTOMER", ""); w.Code != 200 {
+		if w := serviceRequest(s, "POST", "/support/reply/TKT-1001", `{"message":"More detail."}`, "cust-002", "CUSTOMER", ""); w.Code != http.StatusOK {
 			t.Fatalf("reply %d: %d %s", i+2, w.Code, w.Body)
 		}
 	}
-	if w := serviceRequest(s, "POST", "/support/reply/TKT-1001", `{"message":"One more."}`, "cust-002", "CUSTOMER", ""); w.Code != 409 || !strings.Contains(w.Body.String(), "ticket_full") {
+	if w := serviceRequest(s, "POST", "/support/reply/TKT-1001", `{"message":"One more."}`, "cust-002", "CUSTOMER", ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "ticket_full") {
 		t.Fatalf("reply past the message limit: %d %s", w.Code, w.Body)
 	}
 	for i := range keptTickets {
-		if w := serviceRequest(s, "POST", "/support/tickets", `{"subject":"Question","message":"Hello"}`, "cust-001", "CUSTOMER", ""); w.Code != 201 {
+		if w := serviceRequest(s, "POST", "/support/tickets", `{"subject":"Question","message":"Hello"}`, "cust-001", "CUSTOMER", ""); w.Code != http.StatusCreated {
 			t.Fatalf("ticket %d: %d %s", i, w.Code, w.Body)
 		}
 	}

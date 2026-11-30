@@ -1,3 +1,8 @@
+// The demo tool's operator side: order floods under their own customer,
+// operator and key-command refusals, an admin client that neither retries an
+// unknown write nor follows a write redirect, the key-use warning and the
+// attack command's origin check.
+
 package main
 
 import (
@@ -128,7 +133,7 @@ func TestKeyOperatorRefusalsAndUnconfirmedReload(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatal("refused retirement changed operator settings")
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(422) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnprocessableEntity) }))
 	defer server.Close()
 	if _, err := changeKeys(dir, newAdminClientAt(strings.TrimPrefix(server.URL, "http://")), "rotate", ""); err == nil {
 		t.Fatal("unconfirmed reload reported success")
@@ -146,7 +151,7 @@ func TestAdminUnknownWriteIsNotRetried(t *testing.T) {
 	var writes atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
-			w.WriteHeader(200)
+			w.WriteHeader(http.StatusOK)
 			return
 		}
 		if writes.Add(1) == 1 {
@@ -158,15 +163,15 @@ func TestAdminUnknownWriteIsNotRetried(t *testing.T) {
 			connection.Close()
 			return
 		}
-		w.WriteHeader(200)
+		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
 	client := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
 	defer client.client.CloseIdleConnections()
-	if _, _, err := client.send("GET", "/warm", nil, nil, 200); err != nil {
+	if _, _, err := client.send("GET", "/warm", nil, nil, http.StatusOK); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := client.send("POST", "/write", nil, mutationHeaders(""), 200); err == nil {
+	if _, _, err := client.send("POST", "/write", nil, mutationHeaders(""), http.StatusOK); err == nil {
 		t.Fatal("lost answer was reported as success")
 	}
 	if writes.Load() != 1 {
@@ -180,15 +185,15 @@ func TestAdminDoesNotFollowWriteRedirect(t *testing.T) {
 		writes.Add(1)
 		if r.URL.Path == "/write" {
 			w.Header().Set("Location", "/repeated")
-			w.WriteHeader(307)
+			w.WriteHeader(http.StatusTemporaryRedirect)
 			return
 		}
-		w.WriteHeader(200)
+		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
 	client := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
 	defer client.client.CloseIdleConnections()
-	if _, _, err := client.send("POST", "/write", nil, mutationHeaders(""), 200); err == nil {
+	if _, _, err := client.send("POST", "/write", nil, mutationHeaders(""), http.StatusOK); err == nil {
 		t.Error("operator followed a write redirect")
 	}
 	if writes.Load() != 1 {

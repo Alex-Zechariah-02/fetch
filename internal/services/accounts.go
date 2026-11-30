@@ -118,7 +118,7 @@ func (d *accounts) issue(user User) result {
 	token, expires, err := d.sign(user, time.Now().UTC().Truncate(time.Second))
 	if err != nil {
 		d.log.Error("token not signed; sign-in refused", "settings", d.signingFile, "error", err)
-		return failure(503, "accounts_unavailable", "Sign-in is temporarily unavailable. Try again later.", "")
+		return failure(http.StatusServiceUnavailable, "accounts_unavailable", "Sign-in is temporarily unavailable. Try again later.", "")
 	}
 	return result{status: http.StatusOK, body: map[string]any{"token": token, "expires_at": expires, "user": user}}
 }
@@ -150,15 +150,15 @@ func (d *accounts) handle(r *http.Request, body []byte) result {
 	}
 	if r.URL.Path == "/accounts/refresh" && r.Method == "POST" || r.URL.Path == "/accounts/me" && r.Method == "GET" {
 		if len(body) != 0 {
-			return failure(400, "invalid_request", "This operation accepts no request body.", "")
+			return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
 		}
 		i, found := d.byID[r.Header.Get("X-Gateway-Subject")]
 		if !found {
-			return failure(401, "unauthenticated", "A valid signed-in account is required.", "")
+			return failure(http.StatusUnauthorized, "unauthenticated", "A valid signed-in account is required.", "")
 		}
 		user := d.users[i]
 		if r.Method == "GET" {
-			return result{status: 200, body: map[string]any{"user": user}}
+			return result{status: http.StatusOK, body: map[string]any{"user": user}}
 		}
 		var res result
 		d.outside(r.Context(), func() { res = d.issue(user) })
@@ -180,7 +180,7 @@ func (d *accounts) login(r *http.Request, body []byte) result {
 	}
 	// Lengths are checked before hashing, so no oversized credential reaches the password step.
 	if !length(request.Email, minEmail, maxEmail) || !length(request.Password, 1, maxPassword) {
-		return failure(400, "invalid_request", "Enter an email address and password within the allowed lengths.", "")
+		return failure(http.StatusBadRequest, "invalid_request", "Enter an email address and password within the allowed lengths.", "")
 	}
 	i, found := d.byEmail[strings.ToLower(strings.TrimSpace(request.Email))]
 	var selected User
@@ -194,10 +194,10 @@ func (d *accounts) login(r *http.Request, body []byte) result {
 		valid, busy := d.checkPassword(r.Context(), request.Password)
 		switch {
 		case busy:
-			res = failure(503, "accounts_busy", "Sign-in is busy. Try again in a moment.", "")
+			res = failure(http.StatusServiceUnavailable, "accounts_busy", "Sign-in is busy. Try again in a moment.", "")
 			res.retryAfter = 1
 		case !valid || !found:
-			res = failure(401, "invalid_credentials", "The email or password is incorrect.", "")
+			res = failure(http.StatusUnauthorized, "invalid_credentials", "The email or password is incorrect.", "")
 		default:
 			res = d.issue(selected)
 		}
