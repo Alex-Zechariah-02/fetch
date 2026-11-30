@@ -3,7 +3,7 @@
 package guard
 
 import (
-	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -56,16 +56,17 @@ func records(t *testing.T, dir string) []record {
 			}
 			reader = zr
 		}
-		lines := bufio.NewScanner(reader)
-		for lines.Scan() {
+		data, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		// A file closed without its trim keeps its zero-filled tail (fill.go).
+		for line := range bytes.Lines(bytes.TrimRight(data, "\x00")) {
 			var r record
-			if err := json.Unmarshal(lines.Bytes(), &r); err != nil {
+			if err := json.Unmarshal(line, &r); err != nil {
 				t.Fatalf("%s: %v", path, err)
 			}
 			all = append(all, r)
-		}
-		if err := lines.Err(); err != nil {
-			t.Fatalf("%s: %v", path, err)
 		}
 		return nil
 	})
