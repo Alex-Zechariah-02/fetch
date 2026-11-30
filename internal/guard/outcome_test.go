@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,10 +71,25 @@ func TestCommitWithdrawsOnTimeout(t *testing.T) {
 // Informational 1xx headers do not overwrite the final HTTP status recorded.
 func TestStatusRecorderIgnoresInformationalStatus(t *testing.T) {
 	t.Parallel()
-	rec := &statusRecorder{ResponseWriter: httptest.NewRecorder(), status: http.StatusOK}
+	inner := &headerLog{ResponseWriter: httptest.NewRecorder()}
+	rec := &statusRecorder{ResponseWriter: inner, status: http.StatusOK}
 	rec.WriteHeader(http.StatusEarlyHints)
 	rec.WriteHeader(http.StatusCreated)
 	if rec.status != http.StatusCreated {
 		t.Fatalf("recorded status %d, want %d", rec.status, http.StatusCreated)
 	}
+	if want := []int{http.StatusEarlyHints, http.StatusCreated}; !slices.Equal(inner.codes, want) {
+		t.Fatalf("forwarded statuses %v, want %v", inner.codes, want)
+	}
+}
+
+// headerLog keeps every status written to it; httptest.ResponseRecorder
+// keeps only the first, an informational one here.
+type headerLog struct {
+	http.ResponseWriter
+	codes []int
+}
+
+func (h *headerLog) WriteHeader(status int) {
+	h.codes = append(h.codes, status)
 }

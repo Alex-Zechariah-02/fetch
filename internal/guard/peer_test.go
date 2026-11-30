@@ -3,10 +3,18 @@
 package guard
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 // Only the configured trusted proxy may name the client; the last
@@ -79,20 +87,54 @@ func TestGuardTrustsForwardedForOnlyFromProxy(t *testing.T) {
 		t.Fatalf("untrusted loopback peer with X-Forwarded-For answered %d, want 429", code)
 	}
 
-	g.trustedProxy = netip.MustParseAddr("127.0.0.3")
-	if code := send("127.0.0.1:40004", "203.0.113.10"); code != http.StatusTooManyRequests {
+	// A guard built by New reads a settings folder: one key and an empty blocked list.
+	dir := t.TempDir()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := filepath.Join(dir, "accounts.pem")
+	keys, err := json.Marshal([]Key{{Kid: "k1", PublicKeyFile: pub}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string][]byte{
+		pub:                             pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}),
+		filepath.Join(dir, KeysFile):    keys,
+		filepath.Join(dir, BlockedFile): []byte("[]"),
+	} {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trusted, err := New(Config{Dir: dir, API: "orders", Operations: []Operation{{ID: "ping", API: "orders", Method: http.MethodGet, Target: "/ping", Count: 2, Window: time.Minute}}, TrustedProxy: "127.0.0.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(trusted.Close)
+	handler = trusted.Wrap(http.HandlerFunc(ok))
+	for range 2 {
+		if code := send("127.0.0.1:40004", ""); code != http.StatusOK {
+			t.Fatalf("within quota behind the trusted guard: %d, want 200", code)
+		}
+	}
+	if code := send("127.0.0.1:40005", "203.0.113.10"); code != http.StatusTooManyRequests {
 		t.Fatalf("non-proxy loopback peer with X-Forwarded-For answered %d, want 429", code)
 	}
-	if code := send("127.0.0.3:40005", "203.0.113.10"); code != http.StatusOK {
+	if code := send("127.0.0.3:40006", "203.0.113.10"); code != http.StatusOK {
 		t.Fatalf("trusted proxy forwarding new client answered %d, want 200", code)
 	}
-	if code := send("127.0.0.3:40006", "203.0.113.10"); code != http.StatusOK {
+	if code := send("127.0.0.3:40007", "203.0.113.10"); code != http.StatusOK {
 		t.Fatalf("trusted proxy second request answered %d, want 200", code)
 	}
-	if code := send("127.0.0.3:40007", "203.0.113.10"); code != http.StatusTooManyRequests {
+	if code := send("127.0.0.3:40008", "203.0.113.10"); code != http.StatusTooManyRequests {
 		t.Fatalf("trusted proxy third request for same client answered %d, want 429", code)
 	}
-	if _, err := New(Config{Dir: t.TempDir(), API: "orders", Operations: []Operation{{ID: "ping", API: "orders", Method: http.MethodGet, Target: "/ping", Count: 1, Window: 1}}, TrustedProxy: "not-an-ip"}); err == nil {
+	if _, err := New(Config{Dir: dir, API: "orders", Operations: []Operation{{ID: "ping", API: "orders", Method: http.MethodGet, Target: "/ping", Count: 1, Window: time.Minute}}, TrustedProxy: "not-an-ip"}); err == nil {
 		t.Fatal("invalid TrustedProxy accepted")
 	}
 }

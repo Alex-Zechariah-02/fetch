@@ -24,7 +24,10 @@ func TestGuardEvictionReserveRecoversFullDisk(t *testing.T) {
 		}
 	}
 	waitUntil(t, "archived files and both reserves", func() bool {
-		archivedFiles, _ := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
+		archivedFiles, err := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatalf("listing the archive: %v", err)
+		}
 		_, err1 := os.Stat(filepath.Join(dir, "orders-security.reserve"))
 		_, err2 := os.Stat(filepath.Join(dir, "orders-security.evict.reserve"))
 		return len(archivedFiles) >= 1 && err1 == nil && err2 == nil
@@ -34,7 +37,9 @@ func TestGuardEvictionReserveRecoversFullDisk(t *testing.T) {
 	}
 
 	// Simulate another writer taking the general reserve's space so noSpace is set.
-	_ = os.Remove(filepath.Join(dir, "orders-security.reserve"))
+	if err := os.Remove(filepath.Join(dir, "orders-security.reserve")); err != nil && !os.IsNotExist(err) {
+		t.Fatalf("removing the reserve: %v", err)
+	}
 	l.fail(&os.PathError{Op: "write", Err: fullDisk()})
 
 	if err := admit(l, "GET"); err == nil {
@@ -79,8 +84,11 @@ func TestGuardNoSpaceEvictsOneFile(t *testing.T) {
 		}
 	}
 	waitUntil(t, "three archived files and the eviction reserve", func() bool {
-		archivedFiles, _ := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
-		_, err := os.Stat(filepath.Join(dir, "orders-security.evict.reserve"))
+		archivedFiles, err := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatalf("listing the archive: %v", err)
+		}
+		_, err = os.Stat(filepath.Join(dir, "orders-security.evict.reserve"))
 		return len(archivedFiles) >= 3 && err == nil
 	})
 
@@ -88,7 +96,9 @@ func TestGuardNoSpaceEvictsOneFile(t *testing.T) {
 	waitUntil(t, "an eviction under noSpace", func() bool {
 		return l.archive.evictions.Load() >= 1
 	})
-	time.Sleep(300 * time.Millisecond)
+	waitUntil(t, "the writer to try again", func() bool {
+		return admit(l, "GET") == nil
+	})
 	if n := l.archive.evictions.Load(); n != 1 {
 		t.Fatalf("%d files evicted before the writer tried again, want 1", n)
 	}

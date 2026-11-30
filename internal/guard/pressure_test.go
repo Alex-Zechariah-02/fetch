@@ -45,15 +45,23 @@ func TestLogKeepsQuarterForAdmissions(t *testing.T) {
 func TestLogReportsLossAtClose(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	l, err := openLog(filepath.Join(dir, "orders-security.log"), Storage{})
-	if err != nil {
+	l := &securityLog{path: filepath.Join(dir, "orders-security.log"), limit: maxLogBytes, queue: make(chan entry, queueSize), done: make(chan struct{})}
+	if err := l.open(); err != nil {
 		t.Fatal(err)
 	}
-	if err := admit(l, "GET"); err != nil {
+	r := &record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: "request.admitted", Method: "GET", Path: "/orders"}
+	if err := l.write([]entry{{line: appendRecord(nil, r)}}); err != nil {
 		t.Fatal(err)
 	}
 	// Two refusals the queue could not take, as note counts them.
-	l.lost.Add(2)
+	for range queueSize - queueSize/4 {
+		state := new(atomic.Int32)
+		state.Store(entryWithdrawn)
+		l.enqueue(&record{Kind: "request.admitted"}, make(chan error, 1), state)
+	}
+	l.note(&record{Kind: "request.rejected"})
+	l.note(&record{Kind: "request.rejected"})
+	go l.run()
 	l.close()
 	if err := admit(l, "GET"); !errors.Is(err, errLogFailed) {
 		t.Fatalf("a commit after close: %v, want %v", err, errLogFailed)

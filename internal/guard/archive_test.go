@@ -95,8 +95,8 @@ func TestMeasureRecordsBothFreeSpacesWhenSameDir(t *testing.T) {
 	l := &securityLog{path: filepath.Join(dir, "orders-security.log")}
 	r := newArchiver(l, Storage{Archive: dir}, defaultReservePause)
 	r.measure(diskOf)
-	if r.freeLog.Load() != r.freeArchive.Load() || r.freeLog.Load() < 0 {
-		t.Fatalf("freeLog=%d freeArchive=%d, want both non-negative and equal", r.freeLog.Load(), r.freeArchive.Load())
+	if r.freeLog.Load() != r.freeArchive.Load() || r.freeLog.Load() <= 0 {
+		t.Fatalf("freeLog=%d freeArchive=%d, want both positive and equal", r.freeLog.Load(), r.freeArchive.Load())
 	}
 }
 

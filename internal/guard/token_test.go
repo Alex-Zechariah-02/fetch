@@ -102,8 +102,8 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	kid64 := strings.Repeat("k", 64)
-	keys := map[string]*rsa.PublicKey{"k1": &key.PublicKey, kid64: &key.PublicKey}
+	kidMax := strings.Repeat("k", maxKid)
+	keys := map[string]*rsa.PublicKey{"k1": &key.PublicKey, kidMax: &key.PublicKey}
 	now := time.Now()
 
 	// Segment counts in verify (missing second dot and extra fourth segment).
@@ -128,15 +128,15 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 		{"duplicate header member", `{"alg":"RS256","alg":"RS256","kid":"k1"}`, "malformed_credential"},
 		{"wrong alg", `{"alg":"ES256","kid":"k1"}`, "unsupported_header"},
 		{"empty kid", `{"alg":"RS256","kid":""}`, "unsupported_header"},
-		{"64-byte kid accepted", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, kid64), ""},
-		{"65-byte kid refused", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, kid64+"x"), "unsupported_header"},
+		{"64-byte kid accepted", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, kidMax), ""},
+		{"65-byte kid refused", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, strings.Repeat("k", maxKid+1)), "unsupported_header"},
 	} {
 		gotKid, reason := checkHeader(b64(tc.hdr))
 		if reason != tc.want {
 			t.Errorf("header %s: reason=%q, want %q", tc.name, reason, tc.want)
 		}
-		if tc.want == "" && gotKid != kid64 {
-			t.Errorf("header %s: kid=%q, want %q", tc.name, gotKid, kid64)
+		if tc.want == "" && gotKid != kidMax {
+			t.Errorf("header %s: kid=%q, want %q", tc.name, gotKid, kidMax)
 		}
 	}
 

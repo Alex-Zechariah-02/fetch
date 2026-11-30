@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -21,15 +22,17 @@ func TestRuleTableAndFileSizeLimits(t *testing.T) {
 		t.Fatalf("valid rule at lower bounds refused: %v", err)
 	}
 	for _, tc := range []struct {
-		name string
-		op   Operation
+		name  string
+		op    Operation
+		field string
 	}{
-		{"zero count", Operation{ID: "c", API: "orders", Method: http.MethodGet, Target: "/ok", Count: 0, Window: time.Second}},
-		{"sub-ms window", Operation{ID: "w", API: "orders", Method: http.MethodGet, Target: "/ok", Count: 1, Window: time.Millisecond - 1}},
-		{"missing slash", Operation{ID: "t", API: "orders", Method: http.MethodGet, Target: "ok", Count: 1, Window: time.Second}},
+		{"zero count", Operation{ID: "count", API: "orders", Method: http.MethodGet, Target: "/ok", Count: 0, Window: time.Second}, "count"},
+		{"sub-ms window", Operation{ID: "window", API: "orders", Method: http.MethodGet, Target: "/ok", Count: 1, Window: time.Millisecond - 1}, "window"},
+		{"missing slash", Operation{ID: "target", API: "orders", Method: http.MethodGet, Target: "ok", Count: 1, Window: time.Second}, "target"},
 	} {
-		if _, err := newTable([]Operation{tc.op}); err == nil {
-			t.Errorf("%s: invalid rule accepted, want error", tc.name)
+		_, err := newTable([]Operation{tc.op})
+		if err == nil || !strings.Contains(err.Error(), tc.field) {
+			t.Errorf("%s: newTable error %v, want a refusal naming %q", tc.name, err, tc.field)
 		}
 	}
 

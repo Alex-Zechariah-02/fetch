@@ -39,7 +39,7 @@ func archived(t *testing.T, s Storage, opts ...logOption) (*securityLog, string)
 func records(t *testing.T, dir string) []record {
 	t.Helper()
 	var all []record
-	filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.Contains(path, "security") || strings.HasSuffix(path, ".reserve") {
 			return err
 		}
@@ -59,12 +59,19 @@ func records(t *testing.T, dir string) []record {
 		lines := bufio.NewScanner(reader)
 		for lines.Scan() {
 			var r record
-			if json.Unmarshal(lines.Bytes(), &r) == nil {
-				all = append(all, r)
+			if err := json.Unmarshal(lines.Bytes(), &r); err != nil {
+				t.Fatalf("%s: %v", path, err)
 			}
+			all = append(all, r)
+		}
+		if err := lines.Err(); err != nil {
+			t.Fatalf("%s: %v", path, err)
 		}
 		return nil
 	})
+	if walkErr != nil {
+		t.Fatal(walkErr)
+	}
 	return all
 }
 

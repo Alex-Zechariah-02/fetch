@@ -55,7 +55,11 @@ func TestOverloadRefusedFirst(t *testing.T) {
 		t.Fatalf("overload not summarised: %+v", summary)
 	}
 	g.log.close()
-	if data, _ := os.ReadFile(path); len(data) != 0 {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != 0 {
 		t.Fatalf("an overload refusal wrote a record:\n%s", data)
 	}
 }
