@@ -100,6 +100,7 @@ func (d *orders) reset() {
 	d.list = seedOrders()
 	d.seeded = len(d.list)
 	d.reindex()
+	d.recount()
 	d.recent = measured(d.measure, keyLife)
 	d.wallets = map[string]int64{"cust-001": walletSeed, "cust-002": walletSeed, "cust-003": walletSeed}
 	if d.measure {
@@ -145,12 +146,19 @@ func (d *orders) owned() []string {
 	return slices.Compact(keys)
 }
 
-// reindex rebuilds the index and the mart counts from the list.
+// reindex rebuilds the position index from the list.
 func (d *orders) reindex() {
 	d.index = make(map[string]int, len(d.list))
-	d.martOrders = map[string]int{}
 	for i, order := range d.list {
 		d.index[order.ID] = i
+	}
+}
+
+// recount counts each customer's Mart orders in the list, at reset only:
+// retention drops orders but never a customer's count of them.
+func (d *orders) recount() {
+	d.martOrders = map[string]int{}
+	for _, order := range d.list {
 		if martOrder(order) {
 			d.martOrders[order.Customer]++
 		}
