@@ -40,8 +40,16 @@ func TestCertsAdmitOnlyGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })}
-	go server.Serve(listener)
-	defer server.Close()
+	served := make(chan error, 1)
+	go func() {
+		served <- server.Serve(listener)
+	}()
+	defer func() {
+		server.Close()
+		if err := <-served; err != http.ErrServerClosed {
+			t.Errorf("Serve returned %v, not http.ErrServerClosed", err)
+		}
+	}()
 	roots := x509.NewCertPool()
 	if data, err := os.ReadFile(filepath.Join(gateway, caFile)); err != nil || !roots.AppendCertsFromPEM(data) {
 		t.Fatal("reading the gateway's copy of the CA")

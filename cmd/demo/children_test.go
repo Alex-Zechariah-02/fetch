@@ -24,9 +24,13 @@ func TestNewKeysServeEachService(t *testing.T) {
 	if err := newKeys(dir); err != nil {
 		t.Fatal(err)
 	}
-	first, err := os.ReadFile(filepath.Join(dir, "orders.key"))
-	if err != nil {
-		t.Fatal(err)
+	first := map[string][]byte{}
+	for _, name := range keyFiles() {
+		key, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		first[name] = key
 	}
 	if err := newKeys(dir); err != nil {
 		t.Fatal(err)
@@ -37,9 +41,11 @@ func TestNewKeysServeEachService(t *testing.T) {
 			t.Fatalf("%s keys: %v", name, err)
 		}
 	}
-	again, err := os.ReadFile(filepath.Join(dir, "orders.key"))
-	if err != nil || bytes.Equal(first, again) {
-		t.Errorf("a new run kept the old orders key: %v", err)
+	for _, name := range keyFiles() {
+		again, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || bytes.Equal(first[name], again) {
+			t.Errorf("a new run kept the old %s: %v", name, err)
+		}
 	}
 }
 

@@ -151,8 +151,12 @@ func TestFetchStackLayout(t *testing.T) {
 		t.Errorf("service secret name=%s", secretFile)
 	}
 	config := gatewayConfig(t.TempDir(), t.TempDir())
-	if config["gateway"].(map[string]any)["metrics_listen"] == nil {
-		t.Error("metrics listener missing")
+	gateway, ok := config["gateway"].(map[string]any)
+	if !ok {
+		t.Fatal("gateway section missing")
+	}
+	if gateway["metrics_listen"] != metricsListen {
+		t.Errorf("metrics_listen=%v, want %s", gateway["metrics_listen"], metricsListen)
 	}
 }
 

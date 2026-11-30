@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -33,7 +34,9 @@ func accountsServer(t *testing.T, folder string, visitors *sync.Map) *httptest.S
 		t.Fatal(err)
 	}
 	clients := x509.NewCertPool()
-	clients.AppendCertsFromPEM(authority)
+	if !clients.AppendCertsFromPEM(authority) {
+		t.Fatalf("%s holds no certificate", filepath.Join(folder, caFile))
+	}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Email string }
 		if r.URL.Path != "/accounts/login" || json.NewDecoder(r.Body).Decode(&body) != nil || !strings.HasPrefix(r.RemoteAddr, "127.0.0.1:") {
@@ -45,7 +48,9 @@ func accountsServer(t *testing.T, folder string, visitors *sync.Map) *httptest.S
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"token": "t-" + body.Email, "expires_at": time.Now().Add(maxTokenTTL)})
+		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t-" + body.Email, "expires_at": time.Now().Add(maxTokenTTL)}); err != nil {
+			t.Error(err)
+		}
 	}))
 	// The refused handshakes of the other-CA case are expected; they are not logged.
 	server.Config.ErrorLog = log.New(io.Discard, "", 0)
@@ -55,6 +60,24 @@ func accountsServer(t *testing.T, folder string, visitors *sync.Map) *httptest.S
 	return server
 }
 
+// checkCustomers fails the test unless customers lists the first count
+// measurement customers in order, load-1000 skipped.
+func checkCustomers(t *testing.T, customers []signer, count int) {
+	t.Helper()
+	if len(customers) != count {
+		t.Fatalf("customers: %d", len(customers))
+	}
+	for i, customer := range customers {
+		n := i + 1
+		if n >= limited {
+			n++
+		}
+		if want := fmt.Sprintf("load-%04d", n); customer.ID != want {
+			t.Fatalf("customer %d: %s, want %s", i, customer.ID, want)
+		}
+	}
+}
+
 func TestTokensSignEveryAccountOnce(t *testing.T) {
 	t.Parallel()
 	root := writeDeployment(t, "host")
@@ -62,9 +85,11 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	server := accountsServer(t, filepath.Join(root, "fetch"), &visitors)
 	out := filepath.Join(t.TempDir(), "tokens.json")
 	address := strings.TrimPrefix(server.URL, "https://")
+	start := time.Now()
 	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", out}); err != nil {
 		t.Fatal(err)
 	}
+	finish := time.Now()
 	data, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
@@ -74,9 +99,9 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Customer 999 (index 998) is load-0999 and the next is load-1001: load-1000 is the limited account only.
-	if len(file.Customers) != loadAccounts-1 || file.Customers[0].ID != "load-0001" || file.Customers[0].Token != "t-load0001@fetch.test" ||
-		file.Customers[998].ID != "load-0999" || file.Customers[999].ID != "load-1001" || file.Customers[len(file.Customers)-1].ID != "load-10000" {
-		t.Fatalf("customers: %d, first %s", len(file.Customers), file.Customers[0].ID)
+	checkCustomers(t, file.Customers, loadAccounts-1)
+	if file.Customers[0].Token != "t-load0001@fetch.test" {
+		t.Fatalf("first token %s", file.Customers[0].Token)
 	}
 	if file.Limited.ID != "load-1000" || file.Limited.Token != "t-load1000@fetch.test" || len(file.Merchants) != 2 || file.Merchants[0].Merchant != "MER-005" || file.Merchants[0].Token == "" {
 		t.Fatalf("limited %s, %d merchants", file.Limited.ID, len(file.Merchants))
@@ -86,8 +111,8 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	if count != loadAccounts+2 {
 		t.Fatalf("%d visitors for %d sign-ins", count, loadAccounts+2)
 	}
-	if file.Expires.IsZero() {
-		t.Fatal("no expiry")
+	if file.Expires.Before(start.Add(maxTokenTTL)) || file.Expires.After(finish.Add(maxTokenTTL)) {
+		t.Fatalf("expiry %s outside the sign-in window", file.Expires)
 	}
 	// The token file is new: an existing one is never replaced.
 	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", out, "-customers", "1"}); err == nil || !strings.Contains(err.Error(), "already exists") {
@@ -103,11 +128,13 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	}
 	// A run that needs fewer customers signs in only the first ones, still
 	// skipping load-1000.
-	if few := measurementSigners(1000); len(few.Customers) != 1000 || few.Customers[999].ID != "load-1001" || few.Limited.ID != "load-1000" {
-		t.Fatalf("1,000 customers: %d, last %s, limited %s", len(few.Customers), few.Customers[len(few.Customers)-1].ID, few.Limited.ID)
+	few := measurementSigners(1000)
+	checkCustomers(t, few.Customers, 1000)
+	if few.Limited.ID != "load-1000" {
+		t.Fatalf("limited %s", few.Limited.ID)
 	}
-	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", out, "-customers", "0"}); err == nil {
-		t.Fatal("zero customers accepted")
+	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "zero.json"), "-customers", "0"}); err == nil || !strings.Contains(err.Error(), "use: demo tokens") {
+		t.Fatalf("zero customers: %v", err)
 	}
 
 	// A server whose certificate another CA issued is not Fetch's.

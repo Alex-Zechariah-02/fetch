@@ -62,6 +62,12 @@ func TestFreshKeepsStateWhenBuildFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, configFile), []byte(`{"version":1}`), 0600); err != nil {
 		t.Fatal(err)
 	}
+	files := map[string]string{databaseFile: "earlier database", auditFile: "earlier audit log"}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	identity := map[string]string{"format": "gateway-demo-1", "directory": dir, "config_sha256": digestOf(t, filepath.Join(dir, configFile))}
 	if err := os.WriteFile(filepath.Join(dir, identityFile), indented(identity), 0600); err != nil {
 		t.Fatal(err)
@@ -77,5 +83,11 @@ func TestFreshKeepsStateWhenBuildFails(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, configFile)); err != nil {
 		t.Fatalf("a failed build removed the earlier state: %v", err)
+	}
+	for name, data := range files {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(got) != data {
+			t.Errorf("a failed build changed %s: %v", name, err)
+		}
 	}
 }

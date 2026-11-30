@@ -41,6 +41,7 @@ func TestEventsActiveFileContract(t *testing.T) {
 	lines := `{"kind":"request.rejected","request_id":"one","stage":"JWT","authorization":"secret-value"}
 {"kind":"transition.committed"}
 bad complete record
+{"kind":"request.forwarded","request_id":"one2","status":200}
 {"kind":"request.forwarded","request_id":"two","status":200}
 {"kind":"request.rejected","request_id":"one","status":403}
 {"kind":`
@@ -78,7 +79,13 @@ bad complete record
 					t.Fatalf("events %q, want %v", output, tc.want)
 				}
 				for i, id := range tc.want {
-					if !strings.Contains(got[i], "request_id="+id) {
+					var requestID string
+					for _, field := range strings.Fields(got[i]) {
+						if value, found := strings.CutPrefix(field, "request_id="); found {
+							requestID = value
+						}
+					}
+					if requestID != id {
 						t.Fatalf("event order %q, want %v", output, tc.want)
 					}
 				}

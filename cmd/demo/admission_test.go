@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGatewayLogContinuesAndSkipsLongLines(t *testing.T) {
@@ -31,8 +32,12 @@ func TestGatewayLogContinuesAndSkipsLongLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file.WriteString(`mission unavailable","reason":"generation_expired"}` + "\n")
-	file.Close()
+	if _, err := file.WriteString(`mission unavailable","reason":"generation_expired"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
 	events, err = log.next()
 	if err != nil || admission(events) != "" {
 		t.Fatalf("second read repeated the start: %v %v", events, err)
@@ -92,7 +97,14 @@ func TestChildLogIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-c.exited
+	select {
+	case exit := <-c.exited:
+		if exit.err != nil {
+			t.Fatalf("the child exited with %v", exit.err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the child never exited")
+	}
 	previous, err := os.Stat(filepath.Join(dir, "child.previous.log"))
 	if err != nil || previous.Size() != logLimit || start != 0 {
 		t.Fatalf("the full log was not moved aside: %v, start %d", err, start)

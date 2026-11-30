@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"slices"
+	"strings"
 	"testing"
 )
 
@@ -68,6 +68,9 @@ func TestDenyAllDeniesEverything(t *testing.T) {
 	if _, exists := denyAll(baseline)["subjects"]; exists || len(p.Permits) != 0 {
 		t.Errorf("deny-all grants or contains removed membership: %+v", p)
 	}
+	if count := len(decode(t, baseline).Operations); len(p.Operations) != count || len(p.Operations) == 0 {
+		t.Fatalf("deny-all has %d operations, baseline %d", len(p.Operations), count)
+	}
 	for _, op := range p.Operations {
 		if op.Access != "deny" {
 			t.Errorf("%s access %s", op.ID, op.Access)
@@ -80,14 +83,14 @@ func TestDenyAllDeniesEverything(t *testing.T) {
 
 func TestValidSubject(t *testing.T) {
 	for subject, want := range map[string]bool{
-		"staff-01":                              true,
-		"":                                      false,
-		"has space":                             false,
-		"tab\there":                             false,
-		string(make([]byte, 129)):               false,
-		"é":                                     false,
-		"x" + string(rune(0x7f)):                false,
-		string(slices.Repeat([]byte{'a'}, 128)): true,
+		"staff-01":                        true,
+		"":                                false,
+		"has space":                       false,
+		"tab\there":                       false,
+		strings.Repeat("a", maxSubject+1): false,
+		"é":                               false,
+		"x" + string(rune(0x7f)):          false,
+		strings.Repeat("a", maxSubject):   true,
 	} {
 		if validSubject(subject) != want {
 			t.Errorf("validSubject(%q) = %v", subject, !want)
