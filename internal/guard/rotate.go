@@ -118,7 +118,7 @@ func (l *securityLog) setAside() error {
 			return err
 		}
 		if !taken {
-			if err := os.Rename(l.path, name); err != nil {
+			if err := rename(l.path, name); err != nil {
 				return err
 			}
 			l.suspect, l.lastName = filepath.Base(name), at

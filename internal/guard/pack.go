@@ -80,7 +80,7 @@ func pack(src, dir string) (record, error) {
 	if r.Archived, err = writePacked(src, temporary, r); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))
 	}
-	if err := os.Rename(temporary, target); err != nil {
+	if err := rename(temporary, target); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))
 	}
 	return r, syncDir(dir)

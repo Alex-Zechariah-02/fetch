@@ -128,14 +128,15 @@ func replaceFile(path string, data []byte) error {
 	if err := errors.Join(writeErr, file.Chmod(0o600), file.Sync(), file.Close()); err != nil {
 		return errors.Join(err, os.Remove(temporary))
 	}
-	if err := os.Rename(temporary, path); err != nil {
+	if err := rename(temporary, path); err != nil {
 		return errors.Join(err, os.Remove(temporary))
 	}
 	return nil
 }
 
 // syncDir makes a rename in dir durable. Windows cannot open a folder for a
-// sync, and NTFS journals the rename itself.
+// sync, so there it does nothing: rename writes a rename through itself, and a
+// removal is on disk only once NTFS writes its log.
 func syncDir(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil

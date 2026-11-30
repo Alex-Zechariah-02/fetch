@@ -172,7 +172,7 @@ func place(f logFile, dir string) (record, error) {
 	if err := copyFile(f.path(), target+".tmp"); err != nil {
 		return record{}, errors.Join(err, os.Remove(target+".tmp"))
 	}
-	if err := os.Rename(target+".tmp", target); err != nil {
+	if err := rename(target+".tmp", target); err != nil {
 		return record{}, errors.Join(err, os.Remove(target+".tmp"))
 	}
 	e.Archived = f.bytes
