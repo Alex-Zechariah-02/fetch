@@ -161,7 +161,7 @@ func checkHeader(segment string) (string, string) {
 	return kid, ""
 }
 
-// clockLeeway is the gateway's default gateway.jwt.leeway.
+// clockLeeway is the gateway's default gateway.jwt.clock_skew.
 const clockLeeway = 60 * time.Second
 
 // checkClaims applies the claim profile to a verified payload: the token is
@@ -189,7 +189,7 @@ func checkClaims(payload []byte, now time.Time) (identity, string) {
 		return identity{}, reason
 	}
 	// The gateway's default leeway for clock difference with the issuer, on
-	// both times, so setups B and C accept the same tokens.
+	// both times, so built-in protection and the gateway accept the same tokens.
 	if !now.Before(expires.Add(clockLeeway)) {
 		return identity{}, "expired"
 	}

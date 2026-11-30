@@ -71,8 +71,9 @@ func TestVerifyRefusesForgedTokens(t *testing.T) {
 }
 
 // Token times get the gateway's default 60 s leeway for clock difference,
-// so setups B and C accept the same tokens: expired 30 s ago passes, 90 s
-// ago does not; not valid until 30 s from now passes, 90 s does not.
+// so built-in protection and the gateway accept the same tokens: expired
+// 30 s ago passes, 90 s ago does not; not valid until 30 s from now
+// passes, 90 s does not.
 func TestClaimsLeeway(t *testing.T) {
 	now := time.Now()
 	claims := func(exp, nbf time.Time) []byte {
