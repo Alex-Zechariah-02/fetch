@@ -101,15 +101,15 @@ func TestEnrolmentSecret(t *testing.T) {
 	install := "installed C:\\demo\\state.db (installation 0011, mode bootstrap_locked)\n" +
 		"enrolment secret for root, valid until 2026-10-27T10:00:00Z: abc123secret\n"
 	if secret, err := enrolmentSecret(install); err != nil || secret != "abc123secret" {
-		t.Errorf("enrolmentSecret = %q, %v", secret, err)
+		t.Errorf("enrolmentSecret read another secret or failed: %v", err)
 	}
-	for _, output := range []string{
+	for i, output := range []string{
 		"",
 		"enrolment secret for rooted, valid until 2026-10-27T10:00:00Z: other\n",
 		"enrolment secret for root, valid until 2026-10-27T10:00:00Z: \n",
 	} {
-		if secret, err := enrolmentSecret(output); err == nil {
-			t.Errorf("enrolmentSecret(%q) = %q, want an error", output, secret)
+		if _, err := enrolmentSecret(output); err == nil {
+			t.Errorf("enrolmentSecret accepted case %d, want an error", i)
 		}
 	}
 }

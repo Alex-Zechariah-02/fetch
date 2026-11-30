@@ -29,7 +29,7 @@ func TestChoosePasswordCountsCharacters(t *testing.T) {
 				t.Fatalf("refused: %v", err)
 			}
 			if !c.accepted && !errors.Is(err, io.EOF) {
-				t.Fatalf("accepted %q, want a second prompt", password)
+				t.Fatalf("accepted a %d-byte password, want a second prompt", len(password))
 			}
 		})
 	}

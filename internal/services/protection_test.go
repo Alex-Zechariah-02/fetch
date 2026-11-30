@@ -88,7 +88,7 @@ func (p protectedStack) login(t *testing.T, email string) string {
 	w := call(p.accounts, "POST", "/accounts/login", `{"email":"`+email+`","password":"FetchDemo2026!"}`, "")
 	var reply struct{ Token string }
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Token == "" {
-		t.Fatalf("login through built-in protection: %d %s", w.Code, w.Body)
+		t.Fatalf("login through built-in protection: %d, token present %t", w.Code, reply.Token != "")
 	}
 	return reply.Token
 }

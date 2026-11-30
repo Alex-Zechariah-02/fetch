@@ -51,6 +51,6 @@ func TestStandaloneIdentity(t *testing.T) {
 	signed.Header.Set("X-Gateway-Subject", "ops-001")
 	copyIdentity(signed)
 	if signed.Header.Get("X-Gateway-Subject") != "cust-001" || signed.Header.Get("X-Gateway-Roles") != "CUSTOMER" {
-		t.Fatalf("token claims not copied: %v", signed.Header)
+		t.Fatalf("token claims not copied: subject %q, roles %q", signed.Header.Get("X-Gateway-Subject"), signed.Header.Get("X-Gateway-Roles"))
 	}
 }

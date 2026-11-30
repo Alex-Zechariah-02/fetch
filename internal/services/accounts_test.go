@@ -96,9 +96,9 @@ func TestAccountsTokensAndProfiles(t *testing.T) {
 	}
 	state, _ := json.Marshal(mustState(t, s))
 	receipts, _ := json.Marshal(s.recent.receipts)
-	for _, secret := range []string{"FetchDemo2026!", "PRIVATE KEY", `"token":`, `"password":`} {
+	for i, secret := range []string{"FetchDemo2026!", "PRIVATE KEY", `"token":`, `"password":`} {
 		if strings.Contains(string(state), secret) || strings.Contains(string(receipts), secret) {
-			t.Fatalf("Accounts control data leaked %q", secret)
+			t.Fatalf("Accounts control data leaked secret %d", i)
 		}
 	}
 }
@@ -134,11 +134,11 @@ func TestAccountRouteMethodsAndBodies(t *testing.T) {
 	s, _, _ := accountService(t)
 	me := serviceRequest(s, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", "")
 	if me.Code != http.StatusOK || !strings.Contains(me.Body.String(), `"user":`) || strings.Contains(me.Body.String(), `"token":`) {
-		t.Fatalf("GET /accounts/me: %d %s", me.Code, me.Body)
+		t.Fatalf("GET /accounts/me: %d, user %t, token %t", me.Code, strings.Contains(me.Body.String(), `"user":`), strings.Contains(me.Body.String(), `"token":`))
 	}
 	refresh := serviceRequest(s, "POST", "/accounts/refresh", "", "cust-001", "CUSTOMER", "")
 	if refresh.Code != http.StatusOK || !strings.Contains(refresh.Body.String(), `"token":`) {
-		t.Fatalf("POST /accounts/refresh: %d %s", refresh.Code, refresh.Body)
+		t.Fatalf("POST /accounts/refresh: %d, token %t", refresh.Code, strings.Contains(refresh.Body.String(), `"token":`))
 	}
 	for _, bad := range [][2]string{{"POST", "/accounts/me"}, {"GET", "/accounts/refresh"}, {"GET", "/accounts/login"}} {
 		if w := serviceRequest(s, bad[0], bad[1], "", "cust-001", "CUSTOMER", ""); w.Code != http.StatusNotFound {

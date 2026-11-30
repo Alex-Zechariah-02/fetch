@@ -103,7 +103,7 @@ test.describe.serial('How the gateway serves the Fetch app', () => {
     await site.getByRole('button', { name: 'Save address' }).click()
     await expect(site.getByRole('button', { name: /12 Jalan Telawi 3/ })).toBeVisible()
     expect(await storage(site)).toEqual({ session: ['fetch.address'], local: [], cookie: '' })
-    expect(await context.cookies(siteURL)).toEqual([])
+    expect((await context.cookies(siteURL)).length).toBe(0)
     // Another tab starts with nothing.
     const other = await context.newPage()
     await open(other, '/')
@@ -148,10 +148,10 @@ test.describe.serial('How the gateway serves the Fetch app', () => {
       for (const word of forbidden) if (text.includes(word)) found.push(`${word === secret ? 'service secret' : word} in ${path}`)
     }
     expect(found).toEqual([])
-    expect(consoleLines.filter((line) => line.includes(secret) || /eyJ[\w-]+\.[\w-]+\./.test(line))).toEqual([])
-    expect(requests.filter((url) => url.includes(secret))).toEqual([])
+    expect(consoleLines.filter((line) => line.includes(secret) || /eyJ[\w-]+\.[\w-]+\./.test(line)).length, 'console lines holding the secret or a token').toBe(0)
+    expect(requests.filter((url) => url.includes(secret)).length, 'requests holding the secret').toBe(0)
     await open(site, '/')
-    expect(await site.content()).not.toContain(secret)
+    expect((await site.content()).includes(secret), 'the page holds the service secret').toBe(false)
     record('no-secrets', { scanned: files(applicationDist).length, found })
   })
 })

@@ -76,10 +76,10 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	// Customer 999 (index 998) is load-0999 and the next is load-1001: load-1000 is the limited account only.
 	if len(file.Customers) != loadAccounts-1 || file.Customers[0].ID != "load-0001" || file.Customers[0].Token != "t-load0001@fetch.test" ||
 		file.Customers[998].ID != "load-0999" || file.Customers[999].ID != "load-1001" || file.Customers[len(file.Customers)-1].ID != "load-10000" {
-		t.Fatalf("customers: %d, first %+v", len(file.Customers), file.Customers[0])
+		t.Fatalf("customers: %d, first %s", len(file.Customers), file.Customers[0].ID)
 	}
 	if file.Limited.ID != "load-1000" || file.Limited.Token != "t-load1000@fetch.test" || len(file.Merchants) != 2 || file.Merchants[0].Merchant != "MER-005" || file.Merchants[0].Token == "" {
-		t.Fatalf("limited %+v merchants %+v", file.Limited, file.Merchants)
+		t.Fatalf("limited %s, %d merchants", file.Limited.ID, len(file.Merchants))
 	}
 	count := 0
 	visitors.Range(func(any, any) bool { count++; return true })
