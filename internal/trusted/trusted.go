@@ -40,29 +40,45 @@ func Private(info os.FileInfo) error {
 // ReadBounded reads at most limit bytes of a regular file at path, applying
 // check when not nil, and refuses a longer file.
 func ReadBounded(path string, limit int64, check func(os.FileInfo) error) ([]byte, error) {
-	file, err := os.Open(path)
+	data, _, err := ReadInfo(path, limit, check)
+	return data, err
+}
+
+// ReadInfo is ReadBounded that also returns the opened file's information,
+// so a caller can stamp the bytes with the version they were read from.
+func ReadInfo(path string, limit int64, check func(os.FileInfo) error) ([]byte, os.FileInfo, error) {
+	// Opening a FIFO with no writer blocks, so its kind is checked first;
+	// the check after opening covers a file replaced in between.
+	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: not a regular file", path)
+		return nil, nil, fmt.Errorf("%s: not a regular file", path)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer file.Close()
+	info, err = file.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("%s: not a regular file", path)
 	}
 	if check != nil {
 		if err := check(info); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if int64(len(data)) > limit {
-		return nil, errors.New(path + " is too large")
+		return nil, nil, errors.New(path + " is too large")
 	}
-	return data, nil
+	return data, info, nil
 }

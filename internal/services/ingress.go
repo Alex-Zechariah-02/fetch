@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -67,8 +68,9 @@ type ingressState struct {
 
 type ingressReloader struct {
 	ingress Ingress
+	start   time.Time
 	held    atomic.Pointer[ingressState]
-	checked atomic.Int64 // Unix ns of the last stat check
+	checked atomic.Int64 // ns since start of the last stat check
 	mu      sync.Mutex
 }
 
@@ -79,9 +81,9 @@ func (i Ingress) config() (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &ingressReloader{ingress: i}
+	r := &ingressReloader{ingress: i, start: time.Now()}
 	r.held.Store(state)
-	r.checked.Store(time.Now().UnixNano())
+	r.checked.Store(int64(time.Since(r.start)))
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS12,
 		NextProtos:         []string{"http/1.1"},
@@ -91,17 +93,17 @@ func (i Ingress) config() (*tls.Config, error) {
 
 func (r *ingressReloader) configForClient(*tls.ClientHelloInfo) (*tls.Config, error) {
 	held := r.held.Load()
-	now := time.Now().UnixNano()
-	if now-r.checked.Load() < int64(time.Second) {
+	elapsed := int64(time.Since(r.start))
+	if elapsed-r.checked.Load() < int64(time.Second) {
 		return held.cfg, nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	held = r.held.Load()
-	if now-r.checked.Load() < int64(time.Second) {
+	if elapsed-r.checked.Load() < int64(time.Second) {
 		return held.cfg, nil
 	}
-	r.checked.Store(now)
+	r.checked.Store(elapsed)
 	cs, err1 := stampOf(r.ingress.Certificate)
 	ks, err2 := stampOf(r.ingress.Key)
 	cas, err3 := stampOf(r.ingress.ClientCA)
@@ -121,28 +123,33 @@ func (r *ingressReloader) configForClient(*tls.ClientHelloInfo) (*tls.Config, er
 	return next.cfg, nil
 }
 
+// readStamped reads an operator file with the stamp of the same opened file,
+// so a replacement between the read and the stamp cannot pair old bytes with
+// a new stamp.
+func readStamped(path string, check func(os.FileInfo) error) ([]byte, stamp, error) {
+	data, info, err := trusted.ReadInfo(path, maxOperatorFile, check)
+	if err != nil {
+		return nil, stamp{}, err
+	}
+	return data, stamp{info.Size(), info.ModTime()}, nil
+}
+
 func loadIngressState(i Ingress) (*ingressState, error) {
 	// The key must be the service user's alone, and the certificate and CA
 	// not rewritable by another account, which could let it impersonate the
 	// API or admit its own clients.
-	certData, certErr := readBoundedFile(i.Certificate, trusted.Trusted)
-	keyData, keyErr := readBoundedFile(i.Key, trusted.Private)
+	certData, cs, certErr := readStamped(i.Certificate, trusted.Trusted)
+	keyData, ks, keyErr := readStamped(i.Key, trusted.Private)
 	if err := errors.Join(keyErr, certErr); err != nil {
 		return nil, err
 	}
-	cs, err1 := stampOf(i.Certificate)
-	ks, err2 := stampOf(i.Key)
-	cas, err3 := stampOf(i.ClientCA)
-	if err := errors.Join(err1, err2, err3); err != nil {
-		return nil, err
+	data, cas, err := readStamped(i.ClientCA, trusted.Trusted)
+	if err != nil {
+		return nil, fmt.Errorf("the client CA: %w", err)
 	}
 	certificate, err := tls.X509KeyPair(certData, keyData)
 	if err != nil {
 		return nil, fmt.Errorf("the API certificate: %w", err)
-	}
-	data, err := readBoundedFile(i.ClientCA, trusted.Trusted)
-	if err != nil {
-		return nil, fmt.Errorf("the client CA: %w", err)
 	}
 	clients := x509.NewCertPool()
 	if !clients.AppendCertsFromPEM(data) {
