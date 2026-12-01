@@ -142,11 +142,22 @@ func decodeJSON(data []byte) (any, string) {
 	if !utf8.Valid(data) || LoneSurrogate(data) {
 		return nil, "invalid_encoding"
 	}
+	type containerKind int
+	const (
+		object containerKind = iota
+		array
+	)
+	type containerPhase int
+	const (
+		expectName containerPhase = iota
+		expectValue
+	)
 	type container struct {
-		members map[string]any // nil for an array
+		kind    containerKind
+		phase   containerPhase
+		members map[string]any
 		items   []any
 		name    string
-		named   bool
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
@@ -161,7 +172,7 @@ func decodeJSON(data []byte) (any, string) {
 		if len(stack) > 0 {
 			top = stack[len(stack)-1]
 		}
-		if delim, isDelim := token.(json.Delim); top != nil && top.members != nil && !top.named && (!isDelim || delim != '}') {
+		if delim, isDelim := token.(json.Delim); top != nil && top.kind == object && top.phase == expectName && (!isDelim || delim != '}') {
 			name, ok := token.(string)
 			if !ok {
 				return nil, "malformed_json"
@@ -169,7 +180,7 @@ func decodeJSON(data []byte) (any, string) {
 			if _, exists := top.members[name]; exists {
 				return nil, "duplicate_member"
 			}
-			top.name, top.named = name, true
+			top.name, top.phase = name, expectValue
 			continue
 		}
 		values++
@@ -180,8 +191,10 @@ func decodeJSON(data []byte) (any, string) {
 				if values > maxValues || len(stack) == maxDepth {
 					return nil, "limit_exceeded"
 				}
-				opened := &container{}
+				opened := &container{kind: array, phase: expectValue, items: []any{}}
 				if t == '{' {
+					opened.kind = object
+					opened.phase = expectName
 					opened.members = map[string]any{}
 				}
 				stack = append(stack, opened)
@@ -189,12 +202,10 @@ func decodeJSON(data []byte) (any, string) {
 			}
 			values-- // a closing delimiter is not a new value
 			stack = stack[:len(stack)-1]
-			switch {
-			case top.members != nil:
+			switch top.kind {
+			case object:
 				value = top.members
-			case top.items == nil:
-				value = []any{}
-			default:
+			case array:
 				value = top.items
 			}
 		case json.Number:
@@ -215,10 +226,11 @@ func decodeJSON(data []byte) (any, string) {
 			return value, ""
 		}
 		parent := stack[len(stack)-1]
-		if parent.members != nil {
+		switch parent.kind {
+		case object:
 			parent.members[parent.name] = value
-			parent.named = false
-		} else {
+			parent.phase = expectName
+		case array:
 			parent.items = append(parent.items, value)
 		}
 	}

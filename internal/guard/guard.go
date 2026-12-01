@@ -80,6 +80,7 @@ type Guard struct {
 	refusals summary
 	stop     chan struct{}
 	stopped  chan struct{}
+	closing  sync.Once
 	inFlight atomic.Int64
 	// overloads and capacity count refusals past maxInFlight and past a
 	// full rate table, for the control listener.
@@ -132,9 +133,11 @@ func New(cfg Config) (*Guard, error) {
 // Close writes the last refusal summary and every queued record, then
 // closes the log.
 func (g *Guard) Close() {
-	close(g.stop)
-	<-g.stopped
-	g.log.close()
+	g.closing.Do(func() {
+		close(g.stop)
+		<-g.stopped
+		g.log.close()
+	})
 }
 
 func readFile(path string, limit int64) ([]byte, error) {
@@ -211,9 +214,13 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	r.Header.Del("X-Request-Id")
 	credentials := r.Header.Values("Authorization")
 	// A proxy and the API must read the same target: origin- or absolute-form, no CONNECT or Upgrade.
-	if (!strings.HasPrefix(r.RequestURI, "/") && !absoluteForm(r)) || r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" {
+	origin := strings.HasPrefix(r.RequestURI, "/")
+	if (!origin && !absoluteForm(r)) || r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" {
 		g.summarised(c, http.StatusBadRequest, codeBadRequest, "ingress")
 		return
+	}
+	if !origin {
+		r.Host = r.URL.Host
 	}
 	// Read any body within the global ceiling before taking an in-flight
 	// slot, so a slow upload holds only its own connection.

@@ -188,7 +188,9 @@ func (l *limiter) admit(key counterKey, count int, window time.Duration, now int
 		l.queue.fix(c.index)
 	}
 	if c.usage(now)+w > int64(count)*w {
-		return exceeded, max((c.wait(now, int64(count))+999)/1000, 1)
+		wait := c.wait(now, int64(count))
+		unit := time.Second.Milliseconds()
+		return exceeded, max((wait+unit-1)/unit, 1)
 	}
 	c.current++
 	l.admissions++

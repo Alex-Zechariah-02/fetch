@@ -44,9 +44,5 @@ func rateKey(client netip.Addr) string {
 	if !client.Is6() {
 		return client.String()
 	}
-	prefix, err := client.Prefix(ipv6Prefix)
-	if err != nil {
-		return client.String()
-	}
-	return prefix.String()
+	return netip.PrefixFrom(client, ipv6Prefix).Masked().String()
 }

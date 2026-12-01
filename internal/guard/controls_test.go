@@ -37,6 +37,23 @@ func testGuard(t *testing.T) (*Guard, string) {
 
 func ok(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 
+// A second Close neither panics nor blocks; the first writes the last summary.
+func TestGuardCloseIsIdempotent(t *testing.T) {
+	g, path := testGuard(t)
+	g.stop, g.stopped = make(chan struct{}), make(chan struct{})
+	go g.summarise(g.stop, g.stopped)
+	g.refusals.count("ingress", "192.0.2.7")
+	g.Close()
+	g.Close()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"counts":{"ingress":1}`) {
+		t.Fatalf("last summary missing:\n%s", data)
+	}
+}
+
 // Past maxInFlight requests a request is refused 503 with Retry-After before
 // any other check, and only counted in the minute's summary.
 func TestOverloadRefusedFirst(t *testing.T) {
@@ -191,6 +208,17 @@ func TestGuardAbsoluteFormTargets(t *testing.T) {
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status=%d, want 400", target, w.Code)
 		}
+	}
+}
+
+func TestAbsoluteFormLeavesHost(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "http://shop.test/ping", nil)
+	r.Host = "other.test"
+	if !absoluteForm(r) {
+		t.Fatal("absolute-form target refused")
+	}
+	if r.Host != "other.test" {
+		t.Fatalf("absoluteForm changed Host to %q", r.Host)
 	}
 }
 
