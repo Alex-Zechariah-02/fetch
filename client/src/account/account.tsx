@@ -1,9 +1,13 @@
+// The account page shows what Fetch Accounts returns for the signed-in person,
+// read through the gateway, and this tab's delivery address. Nothing here
+// grants or changes a role.
+
 import { useState } from 'react'
 import { Lifebuoy, MapPin, ShoppingBagOpen, SignOut, Wallet } from '@phosphor-icons/react'
 import { blankAddress, setAddress, useAddress } from '../lib/address'
+import { useAccountMe, useWallet } from '../lib/endpoints'
 import { rm } from '../lib/format'
 import { describe } from '../lib/messages'
-import { useQuery } from '../lib/query'
 import { navigate } from '../lib/router'
 import { hasRole, roleNames, signOut, useSession } from '../lib/session'
 import type { User } from '../lib/types'
@@ -11,13 +15,9 @@ import { AddressForm } from '../app/shell'
 import { Button, ButtonLink } from '../ui/button'
 import { Loading, ProblemNotice, Skeleton } from '../ui/notice'
 
-// The account page shows what Fetch Accounts returns for the signed-in person,
-// read through the gateway, and this tab's delivery address. Nothing here
-// grants or changes a role.
-
 export function AccountPage() {
   const { session } = useSession()
-  const me = useQuery<{ user: User }>('/accounts/me')
+  const me = useAccountMe()
   const problem = me.answer && !me.data ? describe(me.answer) : null
   const user = me.data?.user
   const customer = hasRole(session?.user, 'CUSTOMER')
@@ -77,7 +77,7 @@ function Profile({ user }: { user: User }) {
 }
 
 function WalletCard() {
-  const wallet = useQuery<{ balance_sen: number }>('/orders/wallet')
+  const wallet = useWallet()
   const balance = wallet.data?.balance_sen
   return (
     <section className="rounded-2xl bg-surface p-6 shadow-card" aria-labelledby="account-wallet">

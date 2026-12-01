@@ -3,12 +3,12 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { Money, PencilSimple, ShoppingBagOpen, Wallet } from '@phosphor-icons/react'
-import { addressErrors, blankAddress, setAddress, useAddress } from '../lib/address'
+import { addressErrors, addressLimits, blankAddress, cleanPostcode, defaultAddress, setAddress, trimAddress, useAddress } from '../lib/address'
 import { newIdempotencyKey, type Answer } from '../lib/api'
 import { basketSubtotal, emptyBasket, orderTotal, useBasket, type Basket } from '../lib/basket'
+import { useWallet } from '../lib/endpoints'
 import { rm } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
-import { useQuery } from '../lib/query'
 import { Link, navigate } from '../lib/router'
 import { call } from '../lib/session'
 import { states, type Address, type Order, type Payment } from '../lib/types'
@@ -20,9 +20,6 @@ import { Photo } from '../ui/photo'
 import { useQuote } from '../shop/parts'
 import { lost, orderWrite, sameOrder, settle, start, usePending, type Attempt, type Pending } from './pending'
 
-// defaultAddress fills the form in one step with a complete address the
-// order schema accepts.
-const defaultAddress: Address = { line1: '1 Jalan Ampang', line2: 'Level 10', postcode: '50450', city: 'Kuala Lumpur', state: 'Wilayah Persekutuan Kuala Lumpur' }
 // The Orders service's own note limit; the address fields below use its limits too.
 const noteLimit = 200
 
@@ -51,7 +48,7 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
   const [refusal, setRefusal] = useState<{ problem: Problem; line: string | null } | null>(null)
 
   const { quote, answer: quoteAnswer } = useQuote(basket.merchant.id)
-  const wallet = useQuery<{ balance_sen: number }>('/orders/wallet')
+  const wallet = useWallet()
   const subtotal = basketSubtotal(basket)
   const fee = quote?.delivery_fee_sen ?? null
   const total = orderTotal(subtotal, fee)
@@ -99,7 +96,7 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
       body: {
         merchant: basket.merchant.id,
         items: basket.lines.map((line) => ({ item: line.item, quantity: line.quantity })),
-        address: { ...address, line1: address.line1.trim(), line2: address.line2.trim(), city: address.city.trim() },
+        address: trimAddress(address),
         note: note.trim(),
         payment,
       },
@@ -127,10 +124,10 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
           </div>
           {/* Field lengths are the Orders service's address limits, also checked by addressErrors. */}
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <TextField className="sm:col-span-2" label="Street address" autoComplete="address-line1" value={address.line1} onChange={(e) => change('line1', e.target.value)} error={errors.line1} maxLength={100} />
-            <TextField className="sm:col-span-2" label="Unit, floor or building" optional autoComplete="address-line2" value={address.line2} onChange={(e) => change('line2', e.target.value)} error={errors.line2} maxLength={100} />
-            <TextField label="Postcode" inputMode="numeric" autoComplete="postal-code" value={address.postcode} onChange={(e) => change('postcode', e.target.value.replace(/\D/g, '').slice(0, 5))} error={errors.postcode} hint="5 digits" className="sm:max-w-40" />
-            <TextField label="Town or city" autoComplete="address-level2" value={address.city} onChange={(e) => change('city', e.target.value)} error={errors.city} maxLength={40} />
+            <TextField className="sm:col-span-2" label="Street address" autoComplete="address-line1" value={address.line1} onChange={(e) => change('line1', e.target.value)} error={errors.line1} maxLength={addressLimits.line1} />
+            <TextField className="sm:col-span-2" label="Unit, floor or building" optional autoComplete="address-line2" value={address.line2} onChange={(e) => change('line2', e.target.value)} error={errors.line2} maxLength={addressLimits.line2} />
+            <TextField label="Postcode" inputMode="numeric" autoComplete="postal-code" value={address.postcode} onChange={(e) => change('postcode', cleanPostcode(e.target.value))} error={errors.postcode} hint={`${addressLimits.postcode} digits`} className="sm:max-w-40" />
+            <TextField label="Town or city" autoComplete="address-level2" value={address.city} onChange={(e) => change('city', e.target.value)} error={errors.city} maxLength={addressLimits.city} />
             <SelectField className="sm:col-span-2" label="State" autoComplete="address-level1" value={address.state} onChange={(e) => change('state', e.target.value)} error={errors.state}>
               {states.map((state) => <option key={state} value={state}>{state}</option>)}
             </SelectField>
@@ -143,8 +140,8 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
             label="Note for the shop"
             optional
             value={note}
-            onChange={(e) => setNote(e.target.value.slice(0, noteLimit))}
-            hint={`${note.length} of ${noteLimit} characters. For example: less spicy, no ice.`}
+            onChange={(e) => setNote([...e.target.value].slice(0, noteLimit).join(''))}
+            hint={`${[...note].length} of ${noteLimit} characters. For example: less spicy, no ice.`}
             rows={3}
           />
         </fieldset>

@@ -1,9 +1,11 @@
+// Order detail page: live order progress, receipt, address and cancellation.
+
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CheckCircle, ChefHat, Lifebuoy, MapPin, Moped, Package, Printer, Receipt, XCircle } from '@phosphor-icons/react'
 import { outcomeOfWrite } from '../lib/api'
+import { orderPath, orderPollMs, useOrderDetail } from '../lib/endpoints'
 import { rm, statusNames, time, when, reference } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
-import { useQuery } from '../lib/query'
 import { Link, useLocation } from '../lib/router'
 import { call } from '../lib/session'
 import type { Order, OrderStatus } from '../lib/types'
@@ -26,10 +28,8 @@ const final = (status: OrderStatus) => status === 'delivered' || status === 'can
 
 export function OrderPage({ id }: { id: string }) {
   const { params } = useLocation()
-  // Follow the order every 5 seconds until it is delivered or cancelled.
-  const [settled, setSettled] = useState(false)
-  const page = useQuery<{ order: Order }>(`/orders/detail/${encodeURIComponent(id)}`, { poll: settled ? undefined : 5_000 })
-  if (!settled && page.data && final(page.data.order.status)) setSettled(true)
+  // Follow the order until it is delivered or cancelled; useQuery stops polling once final.
+  const page = useOrderDetail(id, { poll: orderPollMs, stopWhen: (d) => final(d.order.status) })
   const problem = page.answer && !page.data ? describe(page.answer) : null
   if (problem) {
     return problem.status === 404 ? (
@@ -70,7 +70,7 @@ function OrderView({ order, justPlaced, onChanged, refresh }: { order: Order; ju
     setConfirming(false)
     setBusy(true)
     setProblem(null)
-    const answer = await call<{ order: Order }>({ method: 'POST', path: `/orders/cancel/${encodeURIComponent(order.id)}` })
+    const answer = await call<{ order: Order }>({ method: 'POST', path: orderPath.cancel(order.id) })
     setBusy(false)
     if (answer.kind === 'cancelled') return
     if (outcomeOfWrite(answer) !== 'done') setProblem(describe(answer, { object: 'cancelling this order', done: 'cancelled', check: 'Refresh this page' }))

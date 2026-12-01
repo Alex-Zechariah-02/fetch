@@ -1,7 +1,7 @@
 // useQuery: reads one path through the gateway as the current person, with
 // optional polling and a whole read of a paged list.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Answer } from './api'
 import { call, useSession } from './session'
 
@@ -57,13 +57,15 @@ async function readAll<T>(path: string, signal: AbortSignal): Promise<Answer<T>>
 // change of person starts again from nothing. With poll, it reads again every
 // poll milliseconds while the tab is visible, never two at once, until the
 // service answers 404. With all, a paged list is read whole (readAll).
-export function useQuery<T>(path: string | null, options: { poll?: number; all?: boolean } = {}): Query<T> {
+export function useQuery<T>(path: string | null, options: { poll?: number; all?: boolean; stopWhen?: (data: T) => boolean } = {}): Query<T> {
   const { generation } = useSession()
   const key = `${generation}|${path ?? ''}`
   const [held, setHeld] = useState<Held<T>>({ key, answer: null, data: null, loading: !!path })
   const [round, setRound] = useState(0)
   const poll = options.poll
   const all = options.all ?? false
+  const stopWhenRef = useRef(options.stopWhen)
+  stopWhenRef.current = options.stopWhen
 
   useEffect(() => {
     if (!path) return
@@ -82,6 +84,7 @@ export function useQuery<T>(path: string | null, options: { poll?: number; all?:
         // follow, and the page keeps showing one Ref. The gateway's own 404
         // (no route under the policy in force) can pass, so it is asked again.
         if (answer.kind === 'refused' && answer.status === 404 && answer.service) clearInterval(timer)
+        if (answer.kind === 'ok' && stopWhenRef.current?.(answer.data)) clearInterval(timer)
         setHeld((h) => ({
           key,
           answer,

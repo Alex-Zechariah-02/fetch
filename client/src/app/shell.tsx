@@ -1,10 +1,12 @@
+// The app shell: shop and partner headers, account menu, address picker and session notice.
+
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Menu } from '@base-ui/react/menu'
 import { Popover } from '@base-ui/react/popover'
 import {
   CaretDown, Check, Info, Lifebuoy, MagnifyingGlass, MapPin, Moon, ShoppingBagOpen, SignOut, Sun, UserCircle, X,
 } from '@phosphor-icons/react'
-import { addressErrors, blankAddress, setAddress, useAddress } from '../lib/address'
+import { addressErrors, addressLimits, blankAddress, cleanPostcode, setAddress, trimAddress, useAddress } from '../lib/address'
 import { basketCount, useBasket } from '../lib/basket'
 import { Link, navigate, useLocation } from '../lib/router'
 import { dismissNotice, hasRole, roleNames, signOut, useSession } from '../lib/session'
@@ -123,7 +125,7 @@ function StaffHeader({ user }: { user: User }) {
 }
 
 function initials(name: string): string {
-  return name.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()
+  return name.trim().split(/\s+/).map((part) => [...part][0] ?? '').slice(0, 2).join('').toUpperCase()
 }
 
 const themeChoices: { value: ThemeChoice; label: string; icon: ReactNode }[] = [
@@ -247,15 +249,15 @@ export function AddressForm({ initial, onSave, submitLabel = 'Save address' }: {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     setTried(true)
-    if (Object.keys(addressErrors(draft)).length === 0) onSave({ ...draft, line1: draft.line1.trim(), line2: draft.line2.trim(), city: draft.city.trim() })
+    if (Object.keys(addressErrors(draft)).length === 0) onSave(trimAddress(draft))
   }
   return (
     <form onSubmit={submit} noValidate className="mt-4 grid grid-cols-2 gap-3">
       {/* Field lengths are the Orders service's address limits, also checked by addressErrors. */}
-      <TextField className="col-span-2" label="Street address" autoComplete="address-line1" value={draft.line1} onChange={(e) => change('line1')(e.target.value)} error={errors.line1} maxLength={100} />
-      <TextField className="col-span-2" label="Unit, floor or building" optional autoComplete="address-line2" value={draft.line2} onChange={(e) => change('line2')(e.target.value)} error={errors.line2} maxLength={100} />
-      <TextField label="Postcode" inputMode="numeric" autoComplete="postal-code" value={draft.postcode} onChange={(e) => change('postcode')(e.target.value.replace(/\D/g, '').slice(0, 5))} error={errors.postcode} hint="5 digits" />
-      <TextField label="Town or city" autoComplete="address-level2" value={draft.city} onChange={(e) => change('city')(e.target.value)} error={errors.city} maxLength={40} />
+      <TextField className="col-span-2" label="Street address" autoComplete="address-line1" value={draft.line1} onChange={(e) => change('line1')(e.target.value)} error={errors.line1} maxLength={addressLimits.line1} />
+      <TextField className="col-span-2" label="Unit, floor or building" optional autoComplete="address-line2" value={draft.line2} onChange={(e) => change('line2')(e.target.value)} error={errors.line2} maxLength={addressLimits.line2} />
+      <TextField label="Postcode" inputMode="numeric" autoComplete="postal-code" value={draft.postcode} onChange={(e) => change('postcode')(cleanPostcode(e.target.value))} error={errors.postcode} hint={`${addressLimits.postcode} digits`} />
+      <TextField label="Town or city" autoComplete="address-level2" value={draft.city} onChange={(e) => change('city')(e.target.value)} error={errors.city} maxLength={addressLimits.city} />
       <SelectField className="col-span-2" label="State" autoComplete="address-level1" value={draft.state} onChange={(e) => change('state')(e.target.value)} error={errors.state}>
         {states.map((state) => <option key={state} value={state}>{state}</option>)}
       </SelectField>
