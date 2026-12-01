@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -59,7 +60,7 @@ type identity struct {
 	roles   []string
 }
 
-// parseKey reads an RSA public key of 2048 to 8192 bits from PEM.
+// parseKey reads an RSA public key of minRSABits to maxRSABits bits from PEM.
 func parseKey(data []byte) (*rsa.PublicKey, error) {
 	block, rest := pem.Decode(data)
 	if block == nil || block.Type != "PUBLIC KEY" || strings.TrimSpace(string(rest)) != "" {
@@ -71,7 +72,7 @@ func parseKey(data []byte) (*rsa.PublicKey, error) {
 	}
 	key, ok := parsed.(*rsa.PublicKey)
 	if !ok || key.N.BitLen() < minRSABits || key.N.BitLen() > maxRSABits {
-		return nil, errors.New("an RSA public key of 2048 to 8192 bits is required")
+		return nil, fmt.Errorf("an RSA public key of %d to %d bits is required", minRSABits, maxRSABits)
 	}
 	return key, nil
 }
@@ -89,19 +90,21 @@ func bearer(fields []string) (string, string) {
 	return token, ""
 }
 
-// compact accepts at most maxTokenBytes of three non-empty base64url segments.
+// compact accepts at most maxTokenBytes of three non-empty base64url
+// segments, the compact JWS form every reader expects.
 func compact(token string) bool {
-	segments := strings.Split(token, ".")
-	// Exactly three segments is the compact JWS form every reader expects.
-	if len(token) > maxTokenBytes || len(segments) != 3 {
+	if len(token) > maxTokenBytes {
 		return false
 	}
-	for _, segment := range segments {
-		if segment == "" || strings.Trim(segment, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
-			return false
-		}
-	}
-	return true
+	header, rest, _ := strings.Cut(token, ".")
+	payload, signature, _ := strings.Cut(rest, ".")
+	// A fourth segment stays in signature, whose dot fails the alphabet check.
+	return encoded(header) && encoded(payload) && encoded(signature)
+}
+
+// encoded reports that segment is non-empty base64url without padding.
+func encoded(segment string) bool {
+	return segment != "" && strings.Trim(segment, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == ""
 }
 
 // verify checks token at now with the key its header names. Nothing in the

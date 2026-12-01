@@ -173,3 +173,24 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactRefusesAnOversizedTokenWithoutAllocating(t *testing.T) {
+	token := strings.Repeat("a.", maxTokenBytes)
+	allocs := testing.AllocsPerRun(100, func() {
+		if compact(token) {
+			t.Fatal("an oversized token was accepted")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("allocations = %v, want 0", allocs)
+	}
+}
+
+func TestCompactNeedsThreeEncodedSegments(t *testing.T) {
+	cases := map[string]bool{"a.b.c": true, "a-_.b.c9": true, "a.b": false, "a.b.c.d": false, ".b.c": false, "a..c": false, "a.b.": false, "a.b.c=": false}
+	for token, want := range cases {
+		if got := compact(token); got != want {
+			t.Errorf("compact(%q) = %v, want %v", token, got, want)
+		}
+	}
+}
