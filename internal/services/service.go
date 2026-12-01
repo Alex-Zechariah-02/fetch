@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
@@ -101,9 +102,11 @@ type Service struct {
 	data           resource
 	// records guards the receipts and counts, which every request writes.
 	records sync.Mutex
-	recent  ring         // receipts of API requests
-	calls   ring         // receipts of internal calls, kept apart so a report's page reads never push out API receipts
-	seq     int          // receipts numbered since the last reset
+	recent  ring // receipts of API requests
+	calls   ring // receipts of internal calls, kept apart so a report's page reads never push out API receipts
+	seq     int  // receipts numbered since the last reset
+	// resets counts resets; changed only with mu and records both held.
+	resets  atomic.Uint64
 	counts  *counts      // nil outside measurement mode
 	guard   *guard.Guard // nil without built-in protection
 	gateway *assertions  // nil when the gateway's assertion is not required

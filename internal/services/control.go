@@ -88,8 +88,8 @@ func (s *Service) Control(secret []byte) http.Handler {
 			// record of the reset.
 			s.mu.Lock()
 			s.data.reset()
-			s.mu.Unlock()
 			answers := s.clear()
+			s.mu.Unlock()
 			s.log.Warn("reset to the seed; data and receipts cleared", "answers", answers, "from", r.RemoteAddr)
 			s.answerState(w)
 		default:

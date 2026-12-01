@@ -18,7 +18,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Service", s.name)
 	trust := s.classify(r)
 	admitted := s.admitBody(w, r, trust)
-	res := s.decide(r, trust, admitted)
+	res, resets := s.decide(r, trust, admitted)
 	// Encoded after the lock is released: every answer body holds copies of
 	// the service's values (structs, and slices no later change writes
 	// within their length), never the live maps or lists themselves.
@@ -28,7 +28,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		res = failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
 		encoded, _ = res.encode()
 	}
-	s.note(r, res, len(admitted.body), trust.internal)
+	s.note(r, res, len(admitted.body), trust.internal, resets)
 	write(w, res, encoded)
 }
 
@@ -91,33 +91,38 @@ func (s *Service) admitBody(w http.ResponseWriter, r *http.Request, trust classi
 	return admitted
 }
 
-func (s *Service) decide(r *http.Request, trust classification, admitted admission) result {
+// decide answers the request and returns the reset count it was answered
+// under: a refusal is counted from its arrival, a handled request from the
+// end of its handler.
+func (s *Service) decide(r *http.Request, trust classification, admitted admission) (result, uint64) {
+	arrival := s.resets.Load()
 	var tooLarge *http.MaxBytesError
 	switch {
 	case trust.refusal == refusalKey:
-		return failure(http.StatusUnauthorized, "service_key_required", "A service key is required.", "")
+		return failure(http.StatusUnauthorized, "service_key_required", "A service key is required.", ""), arrival
 	case trust.refusal == refusalPermission:
-		return failure(http.StatusForbidden, "service_not_permitted", "This service may not make that call.", "")
+		return failure(http.StatusForbidden, "service_not_permitted", "This service may not make that call.", ""), arrival
 	case trust.refusal == refusalAssertion:
-		return failure(http.StatusUnauthorized, "gateway_assertion_required", "A valid gateway assertion is required.", "")
+		return failure(http.StatusUnauthorized, "gateway_assertion_required", "A valid gateway assertion is required.", ""), arrival
 	case errors.As(admitted.err, &tooLarge):
-		return failure(http.StatusRequestEntityTooLarge, "payload_too_large", "The request body is too large.", "")
+		return failure(http.StatusRequestEntityTooLarge, "payload_too_large", "The request body is too large.", ""), arrival
 	case admitted.err != nil:
-		return failure(http.StatusBadRequest, "invalid_request", "The request body could not be read.", "")
+		return failure(http.StatusBadRequest, "invalid_request", "The request body could not be read.", ""), arrival
 	case !admitted.takesBody && admitted.declared:
-		return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
+		return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", ""), arrival
 	case r.Method != "GET" && r.Method != "HEAD" && r.URL.RawQuery != "":
-		return invalidQuery()
+		return invalidQuery(), arrival
 	case !trust.internal && !routed(s.name, r.Method, r.URL.Path):
-		return notFound()
+		return notFound(), arrival
 	default:
 		return s.handle(r, admitted.body)
 	}
 }
 
 // handle runs the resource's handler under the service lock: shared for a
-// read, exclusive for a change.
-func (s *Service) handle(r *http.Request, body []byte) result {
+// read, exclusive for a change. The reset count is read before the lock is
+// released, as a reset changes it only under the exclusive lock.
+func (s *Service) handle(r *http.Request, body []byte) (result, uint64) {
 	shared := r.Method == "GET" || r.Method == "HEAD"
 	if shared {
 		s.mu.RLock()
@@ -126,13 +131,18 @@ func (s *Service) handle(r *http.Request, body []byte) result {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 	}
-	return s.data.handle(r.WithContext(context.WithValue(r.Context(), sharedLock{}, shared)), body)
+	res := s.data.handle(r.WithContext(context.WithValue(r.Context(), sharedLock{}, shared)), body)
+	return res, s.resets.Load()
 }
 
-// note keeps the request's receipt, or its count in measurement mode.
-func (s *Service) note(r *http.Request, res result, bodyBytes int, internal bool) {
+// note keeps the request's receipt, or its count in measurement mode,
+// unless a reset since resets cleared the data the request was answered from.
+func (s *Service) note(r *http.Request, res result, bodyBytes int, internal bool, resets uint64) {
 	s.records.Lock()
 	defer s.records.Unlock()
+	if resets != s.resets.Load() {
+		return
+	}
 	if s.counts != nil {
 		s.counts.Total++
 		s.counts.ByStatus[res.status]++

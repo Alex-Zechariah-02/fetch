@@ -78,7 +78,8 @@ func (s *Service) kept() ([]Receipt, int) {
 	return merged, s.recent.dropped + s.calls.dropped
 }
 
-// clear forgets every receipt and count, as a reset does.
+// clear forgets every receipt and count, as a reset does, and counts the
+// reset; s.mu is held exclusively.
 func (s *Service) clear() int {
 	s.records.Lock()
 	defer s.records.Unlock()
@@ -88,5 +89,6 @@ func (s *Service) clear() int {
 		s.counts = newCounts()
 	}
 	s.recent, s.calls, s.seq = ring{}, ring{}, 0
+	s.resets.Add(1)
 	return answers
 }

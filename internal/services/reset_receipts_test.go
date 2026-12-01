@@ -1,0 +1,40 @@
+// A reset clears a service's data and receipts as one step: a change that
+// races a reset leaves both its effect and its receipt, or neither.
+
+package services
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+)
+
+func TestResetClearsDataAndReceiptsTogether(t *testing.T) {
+	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
+	d := s.data.(*support)
+	control := s.Control(testSecret)
+	for round := range 3000 {
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			serviceRequest(s, "POST", "/support/tickets", `{"subject":"Question","message":"Hello"}`, "cust-001", "CUSTOMER", "")
+		})
+		wg.Go(func() {
+			control.ServeHTTP(httptest.NewRecorder(), controlRequest("POST", "/reset"))
+		})
+		wg.Wait()
+		receipts, _ := s.kept()
+		created := 0
+		for _, receipt := range receipts {
+			if receipt.Method == "POST" && receipt.Status == http.StatusCreated {
+				created++
+			}
+		}
+		s.mu.RLock()
+		opened := len(d.tickets) - 1
+		s.mu.RUnlock()
+		if created != opened {
+			t.Fatalf("round %d: %d ticket receipts for %d tickets after a reset", round, created, opened)
+		}
+	}
+}
