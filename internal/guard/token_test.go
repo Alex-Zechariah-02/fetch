@@ -188,9 +188,9 @@ func TestCompactRefusesAnOversizedTokenWithoutAllocating(t *testing.T) {
 
 func TestCompactNeedsThreeEncodedSegments(t *testing.T) {
 	cases := map[string]bool{"a.b.c": true, "a-_.b.c9": true, "a.b": false, "a.b.c.d": false, ".b.c": false, "a..c": false, "a.b.": false, "a.b.c=": false}
-	for token, want := range cases {
-		if got := compact(token); got != want {
-			t.Errorf("compact(%q) = %v, want %v", token, got, want)
+	for shape, want := range cases {
+		if got := compact(shape); got != want {
+			t.Errorf("compact(%q) = %v, want %v", shape, got, want)
 		}
 	}
 }
