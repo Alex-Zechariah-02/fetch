@@ -172,8 +172,8 @@ func (r *archiver) keepReserve() {
 		if item.path == "" || item.size <= 0 {
 			continue
 		}
-		if _, err := os.Stat(item.path); err == nil {
-			held += item.size
+		if info, err := os.Stat(item.path); err == nil {
+			held += info.Size()
 			continue
 		}
 		if time.Since(time.Unix(0, item.released.Load())) < r.pause {
@@ -219,19 +219,38 @@ func makeReserve(path string, size int64) error {
 	return syncDir(filepath.Dir(path))
 }
 
+// release deletes path, syncs its folder and stamps released. A missing file
+// is nothing to release; any other remove error is reported.
+func release(path string, released *atomic.Int64, label string) bool {
+	if path == "" {
+		return false
+	}
+	if err := os.Remove(path); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(os.Stderr, "security log %s not released yet: %v\n", label, err)
+		}
+		return false
+	}
+	if err := syncDir(filepath.Dir(path)); err != nil {
+		fmt.Fprintf(os.Stderr, "security log %s folder sync failed: %v\n", label, err)
+	}
+	if released != nil {
+		released.Store(time.Now().UnixNano())
+	}
+	return true
+}
+
 // releaseReserve deletes the reserve file so a write that met no space can
 // be tried again; only the writer calls it.
 func (l *securityLog) releaseReserve() bool {
-	if l.reservePath == "" || os.Remove(l.reservePath) != nil {
+	var released *atomic.Int64
+	if l.archive != nil {
+		released = &l.archive.released
+	}
+	if !release(l.reservePath, released, "reserve") {
 		return false
 	}
-	if err := syncDir(filepath.Dir(l.reservePath)); err != nil {
-		fmt.Fprintf(os.Stderr, "security log reserve folder sync failed: %v\n", err)
-	}
 	fmt.Fprintf(os.Stderr, "security log reserve released: the disk is full; the oldest files are evicted to make room\n")
-	if l.archive != nil {
-		l.archive.released.Store(time.Now().UnixNano())
-	}
 	l.archive.signal()
 	return true
 }
@@ -239,16 +258,11 @@ func (l *securityLog) releaseReserve() bool {
 // releaseEvictReserve deletes the eviction reserve file and syncs its folder
 // so an eviction record can be written while the log is in noSpace.
 func (l *securityLog) releaseEvictReserve() bool {
-	if l.evictReservePath == "" || os.Remove(l.evictReservePath) != nil {
-		return false
-	}
-	if err := syncDir(filepath.Dir(l.evictReservePath)); err != nil {
-		fmt.Fprintf(os.Stderr, "security log eviction reserve folder sync failed: %v\n", err)
-	}
+	var released *atomic.Int64
 	if l.archive != nil {
-		l.archive.evictReleased.Store(time.Now().UnixNano())
+		released = &l.archive.evictReleased
 	}
-	return true
+	return release(l.evictReservePath, released, "eviction reserve")
 }
 
 // folderFull reports, under refuse, that the log folder has no room for

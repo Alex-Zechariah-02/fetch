@@ -4,6 +4,7 @@ package guard
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,4 +154,75 @@ func TestMakeReserveNeverTruncatesInPlace(t *testing.T) {
 	if string(got) != "keep-me" {
 		t.Fatalf("makeReserve overwrote linked .tmp target in place: got %d bytes (%q), want \"keep-me\"", len(got), got[:min(len(got), 16)])
 	}
+}
+
+// An existing reserve counts the bytes it actually holds, not its configured size.
+func TestKeepReserveCountsExistingFileSize(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "orders-security.reserve")
+	if err := os.WriteFile(path, []byte("12345678901234567"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := &securityLog{}
+	log.reservePath = path
+	r := &archiver{log: log, live: dir, generalReserve: 4096}
+	r.keepReserve()
+	if got := r.held.Load(); got != 17 {
+		t.Fatalf("log_reserve_bytes = %d, want the file's 17 bytes", got)
+	}
+}
+
+// A missing reserve is nothing to release; any other remove error is reported.
+func TestReleaseReserveReportsRemoveError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "orders-security.reserve")
+	l := &securityLog{}
+	l.reservePath = path
+	output := captureStderr(t, func() {
+		if l.releaseReserve() {
+			t.Error("a missing reserve released")
+		}
+	})
+	if output != "" {
+		t.Fatalf("a missing reserve reported %q, want silence", output)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "held"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output = captureStderr(t, func() {
+		if l.releaseReserve() {
+			t.Error("an unremovable reserve released")
+		}
+	})
+	if !strings.Contains(output, "security log reserve not released yet:") {
+		t.Fatalf("remove error reported %q, want a release failure", output)
+	}
+}
+
+func captureStderr(t *testing.T, run func()) string {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = writer
+	defer func() { os.Stderr = old }()
+	run()
+	os.Stderr = old
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
