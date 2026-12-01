@@ -34,8 +34,10 @@ func migrate(args []string) error {
 	if set.NArg() != 0 || *out == "" {
 		return errors.New("migrate takes -out and optionally -apiward, -openapi and -fetch\n" + usage)
 	}
-	if _, err := os.Lstat(*out); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(*out); err == nil {
 		return fmt.Errorf("%s already exists; name a new file", *out)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	baseline, state := baselinePolicy(), "<home>/state"
 	if *fetchIP != "" {

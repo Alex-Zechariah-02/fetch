@@ -145,8 +145,10 @@ func decodeIdentity(path string, identity any) error {
 // readIdentity reads dir's identity as setup wrote it.
 func readIdentity(dir string) (demoIdentity, error) {
 	var identity demoIdentity
-	if _, err := os.Lstat(filepath.Join(dir, "caddy.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(dir, "caddy.json")); err == nil {
 		return identity, errors.New("legacy Caddy demonstration configuration is unsupported; create a new native demonstration directory")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return identity, fmt.Errorf("checking for legacy Caddy configuration: %w", err)
 	}
 	path := filepath.Join(dir, identityFile)
 	if _, err := os.Lstat(path); err != nil {
@@ -210,8 +212,10 @@ func checkEarlierDemoForFresh(dir string) error {
 			return errors.New("earlier demo identity requires regular owned files")
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "caddy.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(dir, "caddy.json")); err == nil {
 		return errors.New("earlier Caddy state is not an identified native demo")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("checking for earlier Caddy state: %w", err)
 	}
 	var identity struct {
 		Format    string `json:"format"`

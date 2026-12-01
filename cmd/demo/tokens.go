@@ -67,8 +67,10 @@ func tokens(args []string) error {
 	if *name == "" {
 		*name = target.Addr().String()
 	}
-	if _, err := os.Lstat(*out); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(*out); err == nil {
 		return fmt.Errorf("%s already exists: name a new token file", *out)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	client, err := tokenClient(*certs, *name)
 	if err != nil {

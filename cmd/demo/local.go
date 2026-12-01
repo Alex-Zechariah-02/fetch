@@ -75,7 +75,7 @@ func localFiles(dir string) (map[string][]byte, error) {
 // block is demo block -local: it adds an account to (or with -unblock removes
 // it from) the blocked list of the running built-in protection mode, first in
 // the run folder, then in every API through its control listener.
-func block(args []string) error {
+func block(args []string) (err error) {
 	set := flag.NewFlagSet("block", flag.ContinueOnError)
 	local := set.Bool("local", false, "the running built-in protection mode (the gateway blocks accounts in its Dashboard)")
 	home := set.String("home", "", "the demo home of demo up -local (default: as demo up)")
@@ -92,6 +92,14 @@ func block(args []string) error {
 	}
 	dir := filepath.Join(homeDir, localFolder)
 	path := filepath.Join(dir, guard.BlockedFile)
+	// Held through the write, so two block commands never lose an account.
+	lock, err := lockDemo(dir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, lock.Close())
+	}()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("no built-in protection run in %s: %w", dir, err)
