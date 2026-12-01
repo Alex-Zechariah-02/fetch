@@ -12,11 +12,11 @@ import (
 type record struct {
 	Seq          uint64    `json:"seq"`
 	Time         time.Time `json:"time"`
-	Kind         string    `json:"kind"`
+	Kind         kind      `json:"kind"`
 	RequestID    string    `json:"request_id,omitempty"`
 	API          string    `json:"api,omitempty"`
-	Stage        string    `json:"stage,omitempty"`
-	Decision     string    `json:"decision,omitempty"`
+	Stage        stage     `json:"stage,omitempty"`
+	Decision     decision  `json:"decision,omitempty"`
 	Status       int       `json:"status,omitempty"`
 	Error        string    `json:"error,omitempty"`
 	Reason       string    `json:"reason,omitempty"`
@@ -48,31 +48,38 @@ type record struct {
 	Offset   int64     `json:"offset,omitempty"`
 }
 
-// The record vocabulary: each event kind, the stage that decided a request
-// and the decision.
+// kind is a record's event, stage the check that decided a request and
+// decision what it decided; each holds only the values below.
+type (
+	kind     string
+	stage    string
+	decision string
+)
+
+// The record vocabulary.
 const (
-	kindRejected  = "request.rejected"
-	kindAdmitted  = "request.admitted"
-	kindHandled   = "request.handled"
-	kindSummary   = "audit.ingress_summary"
-	kindLoss      = "log.loss"
-	kindBlocked   = "blocked.replaced"
-	kindEvicted   = "log.evicted"
-	kindArchived  = "log.archived"
-	kindRecovered = "log.recovered"
+	kindRejected  kind = "request.rejected"
+	kindAdmitted  kind = "request.admitted"
+	kindHandled   kind = "request.handled"
+	kindSummary   kind = "audit.ingress_summary"
+	kindLoss      kind = "log.loss"
+	kindBlocked   kind = "blocked.replaced"
+	kindEvicted   kind = "log.evicted"
+	kindArchived  kind = "log.archived"
+	kindRecovered kind = "log.recovered"
 
-	stageJWT        = "jwt"
-	stageRBAC       = "rbac"
-	stageRate       = "rate"
-	stageBody       = "body"
-	stageValidation = "validation"
-	stageLog        = "log"
-	stageHandler    = "handler"
+	stageJWT        stage = "jwt"
+	stageRBAC       stage = "rbac"
+	stageRate       stage = "rate"
+	stageBody       stage = "body"
+	stageValidation stage = "validation"
+	stageLog        stage = "log"
+	stageHandler    stage = "handler"
 
-	decisionReject  = "reject"
-	decisionAdmit   = "admit"
-	decisionHandled = "handled"
-	decisionFailed  = "failed"
+	decisionReject  decision = "reject"
+	decisionAdmit   decision = "admit"
+	decisionHandled decision = "handled"
+	decisionFailed  decision = "failed"
 )
 
 func appendRecord(buffer []byte, r *record) []byte {

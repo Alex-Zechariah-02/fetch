@@ -13,8 +13,8 @@ import (
 )
 
 // outcome records how the handler ended an admitted request.
-func (c *check) outcome(decision string, status int) {
-	c.record.Kind, c.record.Stage, c.record.Decision, c.record.Status = kindHandled, stageHandler, decision, status
+func (c *check) outcome(result decision, status int) {
+	c.record.Kind, c.record.Stage, c.record.Decision, c.record.Status = kindHandled, stageHandler, result, status
 	c.record.DurationMS = float64(time.Since(c.started)) / float64(time.Millisecond)
 	c.log.note(&c.record)
 }

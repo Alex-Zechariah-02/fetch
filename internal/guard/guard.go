@@ -153,8 +153,8 @@ type check struct {
 }
 
 // refuse records the refusal at stage and answers it.
-func (c *check) refuse(stage string, status int, reply code, reason string) {
-	c.record.Kind, c.record.Stage, c.record.Decision = kindRejected, stage, decisionReject
+func (c *check) refuse(at stage, status int, reply code, reason string) {
+	c.record.Kind, c.record.Stage, c.record.Decision = kindRejected, at, decisionReject
 	c.record.Status, c.record.Error, c.record.Reason = status, reply.name, reason
 	c.record.DurationMS = float64(time.Since(c.started)) / float64(time.Millisecond)
 	c.log.note(&c.record)

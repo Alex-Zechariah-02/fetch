@@ -82,10 +82,10 @@ func records(t *testing.T, dir string) []record {
 	return all
 }
 
-func count(rs []record, kind string) int {
+func count(rs []record, want kind) int {
 	n := 0
 	for _, r := range rs {
-		if r.Kind == kind {
+		if r.Kind == want {
 			n++
 		}
 	}

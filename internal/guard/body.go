@@ -33,7 +33,7 @@ type refusal struct {
 	status int
 	code   code
 	reason string
-	stage  string // the stage of a refusal after the body was read
+	stage  stage // the stage of a refusal after the body was read
 }
 
 // bufferBody reads a declared request body within the global ceiling and
