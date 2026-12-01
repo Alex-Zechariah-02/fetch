@@ -226,6 +226,9 @@ func TestKeyMemoryBoundedByBytes(t *testing.T) {
 // with no null and bounded nesting.
 func TestStrictObject(t *testing.T) {
 	deep := strings.Repeat(`{"a":`, maxDepth+2) + "1" + strings.Repeat("}", maxDepth+2)
+	nested := func(levels int) string {
+		return strings.Repeat(`{"a":`, levels-1) + "{}" + strings.Repeat("}", levels-1)
+	}
 	for body, want := range map[string]bool{
 		`{"a":1,"b":[1,{"c":"x"}]}`: true,
 		`{}`:                        true,
@@ -235,6 +238,8 @@ func TestStrictObject(t *testing.T) {
 		`[1]`:                       false,
 		`{"a":1} {"b":2}`:           false,
 		deep:                        false,
+		nested(maxDepth):            true,
+		nested(maxDepth + 1):        false,
 	} {
 		if got := strictObject([]byte(body)); got != want {
 			t.Errorf("%.40s: %v, want %v", body, got, want)

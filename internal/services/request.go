@@ -90,14 +90,14 @@ func strictObject(data []byte) bool {
 		}
 		switch token {
 		case json.Delim('{'):
-			if len(names) > maxDepth {
+			if len(names) >= maxDepth {
 				return false
 			}
 			names = append(names, []string{})
 			expectName = true
 			continue
 		case json.Delim('['):
-			if len(names) > maxDepth {
+			if len(names) >= maxDepth {
 				return false
 			}
 			names = append(names, nil)
