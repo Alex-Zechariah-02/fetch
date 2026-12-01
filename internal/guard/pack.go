@@ -26,6 +26,7 @@ import (
 // describe reads a plain file once: its size, SHA-256 and the times of its
 // first and last records.
 func describe(path string) (record, error) {
+	// #nosec G304 -- a file in the configured security log folder
 	file, err := os.Open(path)
 	if err != nil {
 		return record{}, err
@@ -88,12 +89,14 @@ func pack(src, dir string) (record, error) {
 
 // writePacked writes src compressed to temporary, synced, and returns its size.
 func writePacked(src, temporary string, r record) (int64, error) {
+	// #nosec G304 -- a file in the configured security log folder
 	in, err := os.Open(src)
 	if err != nil {
 		return 0, err
 	}
 	defer in.Close()
 	// 0600 keeps an archived file readable only by this user.
+	// #nosec G304 -- a temporary in the configured security log folders
 	out, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, err
@@ -154,6 +157,7 @@ func stored(f logFile) (record, error) {
 // header reads the description pack wrote in a compressed file's gzip header
 // comment: the original file's size, SHA-256 and first and last record times.
 func header(path string) (record, error) {
+	// #nosec G304 -- a file in the configured security log folders
 	file, err := os.Open(path)
 	if err != nil {
 		return record{}, err

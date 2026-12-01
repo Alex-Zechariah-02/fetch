@@ -141,6 +141,7 @@ func syncDir(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
+	// #nosec G304 -- the folder of the configured blocked list
 	folder, err := os.Open(dir)
 	if err != nil {
 		return err

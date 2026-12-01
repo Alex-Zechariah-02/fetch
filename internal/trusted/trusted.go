@@ -56,6 +56,7 @@ func ReadInfo(path string, limit int64, check func(os.FileInfo) error) ([]byte, 
 	if !info.Mode().IsRegular() {
 		return nil, nil, fmt.Errorf("%s: not a regular file", path)
 	}
+	// #nosec G304 -- an operator-configured key or settings file
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, nil, err

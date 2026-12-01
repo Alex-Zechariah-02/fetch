@@ -108,6 +108,7 @@ func (l *securityLog) ready() bool {
 			Lost: lost, DurationMS: float64(time.Since(l.since)) / float64(time.Millisecond)}
 		if err := l.persist(appendRecord(nil, &r)); err != nil {
 			l.lost.Add(lost)
+			// #nosec G104 -- fail records the failure and always returns errLogFailed
 			l.fail(err)
 			return false
 		}

@@ -184,11 +184,13 @@ func place(f logFile, dir string) (record, error) {
 
 // copyFile copies src to a new file dst and syncs it.
 func copyFile(src, dst string) error {
+	// #nosec G304 -- a file in the configured security log folder
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	// #nosec G304 -- a copy in the configured archive folder
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -211,6 +213,7 @@ func (r *archiver) probe() bool {
 		return false
 	}
 	path := filepath.Join(r.dir, "."+filepath.Base(r.log.path)+".probe")
+	// #nosec G304 -- the probe in the configured archive folder
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return false

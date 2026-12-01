@@ -73,6 +73,7 @@ func Run(ctx context.Context, s *Service, listen, control string, secret []byte,
 	listeners := []net.Listener{}
 	defer func() {
 		for _, l := range listeners {
+			// #nosec G104 -- Shutdown closed the served ones; this frees those bound before a failure
 			l.Close()
 		}
 	}()
