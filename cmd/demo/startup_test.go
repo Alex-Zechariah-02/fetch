@@ -66,10 +66,8 @@ func TestUpRefusesEarlierSetupBeforeBuilding(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(fetch)
-	host := localHost(home, false)
 	// No server starts: an OS-allocated probe port lets the package run beside real-stack tests.
-	host.addresses = []string{"127.0.0.1:0"}
-	host.input = bufio.NewReader(strings.NewReader(""))
+	host := localHost(home, false, []string{"127.0.0.1:0"}, bufio.NewReader(strings.NewReader("")))
 	host.build = func(sources) (builtPrograms, error) {
 		t.Error("built before refusing the earlier setup")
 		return builtPrograms{}, errors.New("not built")

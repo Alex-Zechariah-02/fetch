@@ -149,6 +149,7 @@ func gatewayRole(home, fetchIP, certs, tlsCert, tlsKey string) (gatewayHost, err
 	return gatewayHost{
 		state:     state,
 		addresses: []string{adminListen, dataListen, metricsListen},
+		input:     stdinLines,
 		shopURL:   shopURL,
 		reused:    "Reusing the gateway host set up earlier in " + state + ".",
 		baseline:  deployedBaseline(fetch),

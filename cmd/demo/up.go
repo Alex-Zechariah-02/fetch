@@ -91,7 +91,7 @@ func up(args []string) error {
 	if err := onlyFlags(set, "home", "fresh", "stdin", "apiward", "direct"); err != nil {
 		return err
 	}
-	return localHost(homeDir, *direct).up(*apiward, *fresh, *stdin)
+	return localHost(homeDir, *direct, localAddresses(), stdinLines).up(*apiward, *fresh, *stdin)
 }
 
 // onlyFlags refuses every flag given that is not one of names.

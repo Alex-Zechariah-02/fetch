@@ -27,19 +27,21 @@ type gatewayHost struct {
 	reused    string         // printed when a later run reuses the state
 	baseline  map[string]any // the baseline policy this run would establish
 	ca        string         // the CA file its settings must name; "" on one machine
-	input     *bufio.Reader  // password and stop input; nil defaults to stdinLines
+	input     *bufio.Reader  // password and stop input
 	build     func(source sources) (builtPrograms, error)
 	create    func(programs builtPrograms, out io.Writer) error
 	run       func(ctx context.Context, programs builtPrograms, ready func()) error
 }
 
-// localHost is the one-machine demonstration with its state in home; direct
-// is keySetFor's choice.
-func localHost(home string, direct bool) gatewayHost {
+// localHost is the one-machine demonstration with its state in home,
+// listening on addresses and reading the password from input; direct is
+// keySetFor's choice.
+func localHost(home string, direct bool, addresses []string, input *bufio.Reader) gatewayHost {
 	state, web := filepath.Join(home, "state"), filepath.Join(home, "web")
 	return gatewayHost{
 		state:     state,
-		addresses: localAddresses(),
+		addresses: addresses,
+		input:     input,
 		shopURL:   "http://" + dataListen + "/",
 		baseline:  baselinePolicy(),
 		build: func(source sources) (builtPrograms, error) {
@@ -82,11 +84,7 @@ func (h gatewayHost) inspect() (firstRun bool, err error) {
 // choose asks for the new administrator's password; nothing is created yet.
 func (h gatewayHost) choose() (string, error) {
 	fmt.Println("First run: choose the password for the Dashboard administrator", upAdmin+".")
-	input := h.input
-	if input == nil {
-		input = stdinLines
-	}
-	return choosePasswordFrom(input)
+	return choosePasswordFrom(h.input)
 }
 
 // up builds the host's programs and websites from the current sources,
