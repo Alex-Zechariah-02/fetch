@@ -1,11 +1,13 @@
+// Customer ticket detail view and shared conversation thread for Help and Support.
+
 import { useState, type FormEvent } from 'react'
 import { ChatsCircle } from '@phosphor-icons/react'
 import { outcomeOfWrite } from '../lib/api'
+import { replyTicket, supportLimits, useTicket } from '../lib/endpoints'
 import { when, reference } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
-import { useQuery } from '../lib/query'
 import { Link } from '../lib/router'
-import { call, useSession } from '../lib/session'
+import { useSession } from '../lib/session'
 import type { Ticket } from '../lib/types'
 import { Badge } from '../ui/badge'
 import { Button, ButtonLink } from '../ui/button'
@@ -15,8 +17,7 @@ import { AnswerLine, Empty, Loading, ProblemNotice, RefTag, RefreshProblem, Skel
 import { ticketStatus, ticketTone } from './help'
 
 export function TicketPage({ id }: { id: string }) {
-  // An open conversation reads every 10 s, twice as often as the ticket list.
-  const page = useQuery<{ ticket: Ticket }>(`/support/ticket/${encodeURIComponent(id)}`, { poll: 10_000 })
+  const page = useTicket(id)
   const problem = page.answer && !page.data ? describe(page.answer) : null
   if (problem) {
     return problem.status === 404 ? (
@@ -40,20 +41,25 @@ export function TicketPage({ id }: { id: string }) {
 export function Thread({ ticket, onChanged, viewer, actions }: { ticket: Ticket; onChanged: () => void; viewer: 'customer' | 'agent'; actions?: React.ReactNode }) {
   const { session } = useSession()
   const [reply, setReply] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<Problem | null>(null)
+  const [phase, setPhase] = useState<{ kind: 'idle' } | { kind: 'sending' } | { kind: 'problem'; problem: Problem }>({ kind: 'idle' })
   const resolved = ticket.status === 'resolved'
 
   const send = async (event: FormEvent) => {
     event.preventDefault()
-    if (!reply.trim() || busy) return
-    setBusy(true)
-    setProblem(null)
-    const answer = await call<{ ticket: Ticket }>({ method: 'POST', path: `/support/reply/${encodeURIComponent(ticket.id)}`, body: { message: reply.trim() } })
-    setBusy(false)
-    if (answer.kind === 'cancelled') return
-    if (answer.kind === 'ok') setReply('')
-    else setProblem(describe(answer, outcomeOfWrite(answer) === 'unknown' ? { object: 'your reply', done: 'sent', check: 'Refresh the conversation' } : undefined))
+    if (!reply.trim() || phase.kind === 'sending') return
+    setPhase({ kind: 'sending' })
+    const answer = await replyTicket(ticket.id, reply.trim())
+    if (answer.kind === 'cancelled') {
+      setPhase({ kind: 'idle' })
+      return
+    }
+    if (answer.kind === 'ok') {
+      setReply('')
+      setPhase({ kind: 'idle' })
+    } else {
+      const described = describe(answer, outcomeOfWrite(answer) === 'unknown' ? { object: 'your reply', done: 'sent', check: 'Refresh the conversation' } : undefined)
+      setPhase(described ? { kind: 'problem', problem: described } : { kind: 'idle' })
+    }
     onChanged()
   }
 
@@ -90,17 +96,16 @@ export function Thread({ ticket, onChanged, viewer, actions }: { ticket: Ticket;
           )
         })}
       </ol>
-      {problem && <ProblemNotice className="mt-4" problem={problem} />}
+      {phase.kind === 'problem' && <ProblemNotice className="mt-4" problem={phase.problem} />}
       {resolved ? (
         <p className="mt-6 rounded-2xl bg-sunken p-4 text-sm text-ink-2">
           This request is resolved.{viewer === 'customer' && <> If you still need help, <Link to="/help" className="font-semibold text-brand hover:underline">start a new request</Link>.</>}
         </p>
       ) : (
         <form onSubmit={send} className="mt-6 flex flex-col gap-3 rounded-3xl bg-surface p-5 shadow-card">
-          {/* 2,000 characters: the Support API refuses a longer reply. */}
-          <TextArea label={viewer === 'customer' ? 'Reply to Fetch support' : 'Reply to the customer'} value={reply} onChange={(e) => setReply(e.target.value.slice(0, 2000))} rows={3} />
+          <TextArea label={viewer === 'customer' ? 'Reply to Fetch support' : 'Reply to the customer'} value={reply} onChange={(e) => setReply([...e.target.value].slice(0, supportLimits.messageMax).join(''))} rows={3} />
           <div className="flex justify-end">
-            <Button type="submit" busy={busy} busyLabel="Sending…" disabled={!reply.trim()}>Send reply</Button>
+            <Button type="submit" busy={phase.kind === 'sending'} busyLabel="Sending…" disabled={!reply.trim()}>Send reply</Button>
           </div>
         </form>
       )}

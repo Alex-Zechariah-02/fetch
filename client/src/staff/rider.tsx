@@ -1,6 +1,7 @@
 // The rider job board: the first page of ready jobs, longest waiting first,
 // beside the rider's own deliveries, refreshed every 5 s.
 
+import { orderPath, orderPollMs } from '../lib/endpoints'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
 import type { Jobs } from '../lib/types'
@@ -12,8 +13,7 @@ import { Column, OrderCard, WorkspaceTitle, useAction } from './staff'
 // refuses the second (409 already_assigned); a rider carrying 20 deliveries
 // is refused another (409 delivery_limit).
 export function RiderPage() {
-  // Every 5 s: riders compete for ready jobs, so a new one must appear quickly.
-  const jobs = useQuery<Jobs>('/orders/jobs', { poll: 5_000 })
+  const jobs = useQuery<Jobs>(orderPath.jobs, { poll: orderPollMs })
   const action = useAction(jobs.reload)
   const problem = jobs.answer && !jobs.data ? describe(jobs.answer) : null
   const cardProblem = (key: string) => (action.problem?.key === key ? action.problem.problem : null)
@@ -31,13 +31,13 @@ export function RiderPage() {
             <Column title="Your deliveries" hint="Hand these to the customer, then mark them delivered." count={jobs.data.mine.length}>
               {jobs.data.mine.length === 0 && <p className="px-2 pb-2 text-sm text-ink-3">No deliveries in progress. Take a job from the board.</p>}
               {jobs.data.mine.map((o) => (
-                <OrderCard key={o.id} order={o} view="rider" problem={cardProblem(o.id)} action={<Button block busyLabel="Updating…" busy={action.busy === o.id} disabled={action.blocked(o.id)} onClick={() => void action.run(o.id, `/orders/deliver/${encodeURIComponent(o.id)}`, { object: `delivering ${o.id}`, done: 'marked delivered', check: 'Wait for the board to refresh' })}>Mark delivered</Button>} />
+                <OrderCard key={o.id} order={o} view="rider" problem={cardProblem(o.id)} action={<Button block busyLabel="Updating…" busy={action.busy === o.id} disabled={action.blocked(o.id)} onClick={() => void action.run(o.id, { method: 'POST', path: orderPath.deliver(o.id) }, { object: `delivering ${o.id}`, done: 'marked delivered', check: 'Wait for the board to refresh' })}>Mark delivered</Button>} />
               ))}
             </Column>
             <Column title="Ready for pickup" hint="The first rider to take a job gets it." count={jobs.data.available.length}>
               {jobs.data.available.length === 0 && <p className="px-2 pb-2 text-sm text-ink-3">No jobs right now. New ones appear here as shops finish orders.</p>}
               {jobs.data.available.map((o) => (
-                <OrderCard key={o.id} order={o} view="rider" problem={cardProblem(o.id)} action={<Button block busyLabel="Taking…" busy={action.busy === o.id} disabled={action.blocked(o.id)} onClick={() => void action.run(o.id, `/orders/pickup/${encodeURIComponent(o.id)}`, { object: `taking ${o.id}`, done: 'assigned to you', check: 'Look for it under Your deliveries' })}>Take this job</Button>} />
+                <OrderCard key={o.id} order={o} view="rider" problem={cardProblem(o.id)} action={<Button block busyLabel="Taking…" busy={action.busy === o.id} disabled={action.blocked(o.id)} onClick={() => void action.run(o.id, { method: 'POST', path: orderPath.pickup(o.id) }, { object: `taking ${o.id}`, done: 'assigned to you', check: 'Look for it under Your deliveries' })}>Take this job</Button>} />
               ))}
               {jobs.data.next && <p className="px-2 pb-2 text-sm text-ink-3">Showing the 50 jobs waiting longest. Newer ones appear here as these are taken.</p>}
             </Column>

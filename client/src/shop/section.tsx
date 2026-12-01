@@ -1,7 +1,9 @@
+// Section listing page (Food or Fetch Mart) with category filter, sort and open-now toggle.
+
 import { Storefront } from '@phosphor-icons/react'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
-import { Link, navigate, useLocation } from '../lib/router'
+import { chooseSort, Link, navigate, useLocation, withParam, type SortOption } from '../lib/router'
 import type { Category, List, Merchant, Section } from '../lib/types'
 import { ButtonLink } from '../ui/button'
 import { cx } from '../ui/cx'
@@ -15,26 +17,16 @@ const titles: Record<Section, { title: string; other: string; otherLabel: string
 
 // The shop orders a person can choose. Recommended keeps the order Inventory
 // sends; nothing is ranked by popularity or ratings, which Fetch does not have.
-const shopSorts: { value: string; label: string; compare?: (a: Merchant, b: Merchant) => number }[] = [
+const shopSorts: readonly SortOption<Merchant>[] = [
   { value: '', label: 'Recommended' },
   { value: 'fastest', label: 'Fastest delivery', compare: (a, b) => a.delivery_minutes.min - b.delivery_minutes.min || a.delivery_minutes.max - b.delivery_minutes.max },
   { value: 'fee', label: 'Lowest delivery fee', compare: (a, b) => a.delivery_fee_sen - b.delivery_fee_sen },
 ]
 
-// withParam returns the current address with one query parameter set or removed,
-// so the choice survives a reload and can be shared as a link.
-export function withParam(path: string, params: URLSearchParams, name: string, value: string): string {
-  const next = new URLSearchParams(params)
-  if (value) next.set(name, value)
-  else next.delete(name)
-  const query = next.toString()
-  return query ? `${path}?${query}` : path
-}
-
 export function SectionPage({ section }: { section: Section }) {
   const { path, params } = useLocation()
   const category = params.get('category')
-  const sort = shopSorts.find((s) => s.value === (params.get('sort') ?? '')) ?? shopSorts[0]
+  const sort = chooseSort(shopSorts, params)
   const openOnly = params.get('open') === '1'
   const categories = useQuery<List<Category>>('/inventory/categories')
   const merchants = useQuery<List<Merchant>>(`/inventory/merchants?section=${section}${category ? `&category=${encodeURIComponent(category)}` : ''}`)

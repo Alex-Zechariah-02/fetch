@@ -27,7 +27,7 @@ export function WorkspaceTitle({ title, subtitle, children }: { title: string; s
 
 // Tabs switch between views of a workspace. Each view has its own address,
 // so they are links marked with aria-current, not ARIA tabs.
-export function Tabs({ tabs, current, href }: { tabs: { id: string; label: string }[]; current: string; href: (id: string) => string }) {
+export function Tabs<T extends string>({ tabs, current, href }: { tabs: readonly { id: T; label: string }[]; current: T; href: (id: T) => string }) {
   return (
     <nav aria-label="Views" className="mt-6">
       <ul className="inline-flex max-w-full flex-wrap rounded-xl bg-sunken p-1 ring-1 ring-line">
@@ -43,41 +43,62 @@ export function Tabs({ tabs, current, href }: { tabs: { id: string; label: strin
   )
 }
 
+export interface ActionCommand {
+  method: 'POST' | 'PATCH'
+  path: string
+  body?: unknown
+}
+
+type ActionState =
+  | { kind: 'idle' }
+  | { kind: 'running'; key: string }
+  | { kind: 'done'; key: string }
+  | { kind: 'problem'; key: string; problem: Problem }
+
 // useAction runs one write at a time across every card that shares it and
 // describes its outcome; blocked(key) tells the other cards to disable their
-// buttons meanwhile. It never resends: after an unknown outcome the person
-// checks first.
+// buttons meanwhile. Unmounting cancels timers and ignores late completions.
 export function useAction(onDone: () => void) {
-  const [busy, setBusy] = useState<string | null>(null)
-  // running guards against a second click before busy reaches the screen.
+  const [state, setState] = useState<ActionState>({ kind: 'idle' })
+  // running guards against a second click before React paints the running state.
   const running = useRef(false)
-  const [problem, setProblem] = useState<{ key: string; problem: Problem } | null>(null)
-  // done names the last action that succeeded, for a brief "Saved" message.
-  const [done, setDone] = useState<string | null>(null)
+  const mounted = useRef(true)
   const doneTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(doneTimer.current), [])
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      clearTimeout(doneTimer.current)
+    }
+  }, [])
+  const busy = state.kind === 'running' ? state.key : null
   const blocked = (key: string) => busy !== null && busy !== key
-  const run = async (key: string, path: string, write: Write, body?: unknown) => {
-    if (running.current) return
+  const run = async (key: string, command: ActionCommand, write: Write) => {
+    if (running.current || !mounted.current) return
     running.current = true
-    setBusy(key)
-    setProblem(null)
     clearTimeout(doneTimer.current)
-    setDone(null)
-    const answer: Answer<unknown> = await call({ method: body === undefined ? 'POST' : 'PATCH', path, body })
+    setState({ kind: 'running', key })
+    const answer: Answer<unknown> = await call(command)
     running.current = false
-    setBusy(null)
-    if (answer.kind === 'cancelled') return
+    if (!mounted.current) return
+    if (answer.kind === 'cancelled') {
+      setState({ kind: 'idle' })
+      return
+    }
     if (outcomeOfWrite(answer) === 'done') {
-      setDone(key)
+      setState({ kind: 'done', key })
       // "Saved" stays long enough to notice, then clears so the row looks settled.
-      doneTimer.current = setTimeout(() => setDone((current) => (current === key ? null : current)), 2400)
+      doneTimer.current = setTimeout(() => {
+        if (mounted.current) setState((current) => (current.kind === 'done' && current.key === key ? { kind: 'idle' } : current))
+      }, 2400)
     } else {
       const described = describe(answer, write)
-      if (described) setProblem({ key, problem: described })
+      setState(described ? { kind: 'problem', key, problem: described } : { kind: 'idle' })
     }
     onDone()
   }
+  const problem = state.kind === 'problem' ? { key: state.key, problem: state.problem } : null
+  const done = state.kind === 'done' ? state.key : null
   return { busy, blocked, problem, done, run }
 }
 

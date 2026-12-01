@@ -4,12 +4,12 @@
 import { useState, type FormEvent } from 'react'
 import { CaretRight, ChatsCircle, Lifebuoy } from '@phosphor-icons/react'
 import { outcomeOfWrite } from '../lib/api'
+import { createTicket, supportLimits, useMyTickets } from '../lib/endpoints'
 import { when, reference } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
 import { useQuery } from '../lib/query'
 import { Link, navigate, useLocation } from '../lib/router'
-import { call } from '../lib/session'
-import type { List, Order, Ticket, TicketSummary } from '../lib/types'
+import type { List, Order } from '../lib/types'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { SelectField, TextArea, TextField } from '../ui/field'
@@ -19,8 +19,7 @@ export const ticketTone = { open: 'warn', answered: 'brand', resolved: 'ok' } as
 export const ticketStatus = { open: 'Waiting for Fetch', answered: 'Fetch replied', resolved: 'Resolved' } as const
 
 export function HelpPage() {
-  // Every 20 s: a reply shows soon, with few reads for a list a person only glances at.
-  const tickets = useQuery<List<TicketSummary>>('/support/mine', { poll: 20_000, all: true })
+  const tickets = useMyTickets()
   const problem = tickets.answer && !tickets.data ? describe(tickets.answer) : null
   return (
     <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-[1fr_440px]">
@@ -66,58 +65,62 @@ function NewTicket({ onCreated }: { onCreated: (id: string) => void }) {
   const [order, setOrder] = useState(params.get('order') ?? '')
   const [ref, setRef] = useState(params.get('ref') ?? '')
   const [tried, setTried] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<Problem | null>(null)
+  const [phase, setPhase] = useState<{ kind: 'idle' } | { kind: 'sending' } | { kind: 'problem'; problem: Problem }>({ kind: 'idle' })
 
-  // The Support API's limits: subject 5 to 120, message up to 2,000, reference 16 to 64 characters.
+  const refLen = [...ref].length
   const errors = {
-    subject: subject.trim().length < 5 ? 'Write at least 5 characters, like “Missing item”.' : null,
+    subject: [...subject.trim()].length < supportLimits.subjectMin ? `Write at least ${supportLimits.subjectMin} characters, like “Missing item”.` : null,
     message: !message.trim() ? 'Tell us what happened.' : null,
-    ref: ref && (ref.length < 16 || ref.length > 64) ? 'A reference is 16 to 64 characters. Copy it from the error message.' : null,
+    ref: ref && (refLen < supportLimits.refMin || refLen > supportLimits.refMax)
+      ? `A reference is ${supportLimits.refMin} to ${supportLimits.refMax} characters. Copy it from the error message.`
+      : null,
   }
   const invalid = Object.values(errors).some(Boolean)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setTried(true)
-    if (invalid || busy) return
-    setBusy(true)
-    setProblem(null)
+    if (invalid || phase.kind === 'sending') return
+    setPhase({ kind: 'sending' })
     const body = { subject: subject.trim(), message: message.trim(), ...(order ? { order } : {}), ...(ref ? { request_ref: ref.trim() } : {}) }
-    const answer = await call<{ ticket: Ticket }>({ method: 'POST', path: '/support/tickets', body })
-    setBusy(false)
-    if (answer.kind === 'cancelled') return
+    const answer = await createTicket(body)
+    if (answer.kind === 'cancelled') {
+      setPhase({ kind: 'idle' })
+      return
+    }
     if (answer.kind === 'ok') {
+      setPhase({ kind: 'idle' })
       onCreated(answer.data.ticket.id)
       return
     }
-    setProblem(describe(answer, outcomeOfWrite(answer) === 'unknown' ? { object: 'your request', done: 'sent', check: 'Check your requests on this page' } : undefined))
+    const described = describe(answer, outcomeOfWrite(answer) === 'unknown' ? { object: 'your request', done: 'sent', check: 'Check your requests on this page' } : undefined)
+    setPhase(described ? { kind: 'problem', problem: described } : { kind: 'idle' })
   }
 
   return (
     <section className="rounded-3xl bg-surface p-6 shadow-raised lg:sticky lg:top-24" aria-labelledby="new-ticket-heading">
       <h2 id="new-ticket-heading" className="flex items-center gap-2 text-lg font-extrabold tracking-[-0.015em]"><Lifebuoy size={20} aria-hidden="true" />Ask Fetch for help</h2>
       <form onSubmit={submit} noValidate className="mt-4 flex flex-col gap-4">
-        <TextField label="What is it about?" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={120} error={tried ? errors.subject : null} placeholder="Missing item" />
+        <TextField label="What is it about?" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={supportLimits.subjectMax} error={tried ? errors.subject : null} placeholder="Missing item" />
         <SelectField label="Order" optional value={order} onChange={(e) => setOrder(e.target.value)}>
           <option value="">Not about one order</option>
           {orders.data?.items.map((o) => <option key={o.id} value={o.id}>{reference(o.id)} · {o.merchant_name}</option>)}
           {order && !orders.data?.items.some((o) => o.id === order) && <option value={order}>{reference(order)}</option>}
         </SelectField>
-        <TextArea label="What happened?" value={message} onChange={(e) => setMessage(e.target.value.slice(0, 2000))} rows={5} error={tried ? errors.message : null} hint="Include anything that helps, like which item or what you saw on screen." />
+        <TextArea label="What happened?" value={message} onChange={(e) => setMessage([...e.target.value].slice(0, supportLimits.messageMax).join(''))} rows={5} error={tried ? errors.message : null} hint="Include anything that helps, like which item or what you saw on screen." />
         <TextField
           label="Reference from an error message"
           optional
           value={ref}
           onChange={(e) => setRef(e.target.value.trim())}
-          maxLength={64}
+          maxLength={supportLimits.refMax}
           error={tried ? errors.ref : null}
           hint="Errors on Fetch show “Ref” followed by a code. It lets support see exactly what happened."
           spellCheck={false}
           autoCapitalize="none"
         />
-        {problem && <ProblemNotice problem={problem} />}
-        <Button type="submit" size="lg" block busy={busy} busyLabel="Sending…">Send to Fetch support</Button>
+        {phase.kind === 'problem' && <ProblemNotice problem={phase.problem} />}
+        <Button type="submit" size="lg" block busy={phase.kind === 'sending'} busyLabel="Sending…">Send to Fetch support</Button>
       </form>
     </section>
   )

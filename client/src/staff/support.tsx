@@ -2,11 +2,10 @@
 // ticket's conversation, order and replies.
 
 import { CaretRight, ChatsCircle, Receipt } from '@phosphor-icons/react'
+import { supportPath, useOrderDetail, useSupportQueue, useTicket } from '../lib/endpoints'
 import { when, reference } from '../lib/format'
 import { describe } from '../lib/messages'
-import { useQuery } from '../lib/query'
 import { navigate, useLocation } from '../lib/router'
-import type { List, Order, Ticket, TicketSummary } from '../lib/types'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { cx } from '../ui/cx'
@@ -17,6 +16,19 @@ import { Thread } from '../help/ticket'
 
 type Filter = 'open' | 'answered' | 'resolved' | 'all'
 const filters: readonly Filter[] = ['open', 'answered', 'resolved', 'all']
+const queueTabs: readonly { id: Filter; label: string }[] = [
+  { id: 'open', label: 'Waiting' },
+  { id: 'answered', label: 'Answered' },
+  { id: 'resolved', label: 'Resolved' },
+  { id: 'all', label: 'All' },
+]
+
+function supportHref(status: Filter, ticket?: string | null): string {
+  const q = new URLSearchParams()
+  if (status !== 'open') q.set('status', status)
+  if (ticket) q.set('ticket', ticket)
+  return `/support${q.size ? `?${q}` : ''}`
+}
 
 // The support desk: the ticket queue, one ticket with its linked order and
 // request reference, replies and resolving. The reference is what an
@@ -25,21 +37,17 @@ export function SupportPage() {
   const { params } = useLocation()
   const filter = filters.find((f) => f === params.get('status')) ?? 'open'
   const selected = params.get('ticket')
-  // Every 10 s: new tickets reach the queue soon after a customer writes.
-  const queue = useQuery<List<TicketSummary>>(`/support/queue${filter === 'all' ? '' : `?status=${filter}`}`, { poll: 10_000, all: true })
+  const queue = useSupportQueue(filter)
   const problem = queue.answer && !queue.data ? describe(queue.answer) : null
   const go = (next: { status?: Filter; ticket?: string | null }) => {
-    const q = new URLSearchParams()
     const status = next.status ?? filter
-    if (status !== 'open') q.set('status', status)
     const ticket = next.ticket === undefined ? selected : next.ticket
-    if (ticket) q.set('ticket', ticket)
-    navigate(`/support${q.size ? `?${q}` : ''}`, { replace: true })
+    navigate(supportHref(status, ticket), { replace: true })
   }
   return (
     <>
       <WorkspaceTitle title="Tickets" />
-      <Tabs tabs={[{ id: 'open', label: 'Waiting' }, { id: 'answered', label: 'Answered' }, { id: 'resolved', label: 'Resolved' }, { id: 'all', label: 'All' }]} current={filter} href={(id) => (id === 'open' ? '/support' : `/support?status=${id}`)} />
+      <Tabs tabs={queueTabs} current={filter} href={(id) => supportHref(id)} />
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[380px_1fr]">
         <section aria-label="Ticket queue">
           <RefreshProblem query={queue} className="mb-3" />
@@ -78,9 +86,8 @@ export function SupportPage() {
 }
 
 function TicketDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
-  // The open ticket rereads at the queue's pace, so a customer's reply shows as soon.
-  const ticket = useQuery<{ ticket: Ticket }>(`/support/ticket/${encodeURIComponent(id)}`, { poll: 10_000 })
-  const order = useQuery<{ order: Order }>(ticket.data?.ticket.order ? `/orders/detail/${encodeURIComponent(ticket.data.ticket.order)}` : null)
+  const ticket = useTicket(id)
+  const order = useOrderDetail(ticket.data?.ticket.order ?? null)
   const resolve = useAction(() => {
     ticket.reload()
     onChanged()
@@ -102,7 +109,7 @@ function TicketDetail({ id, onChanged }: { id: string; onChanged: () => void }) 
             onChanged()
           }}
           actions={t.status !== 'resolved' && (
-            <Button variant="secondary" size="sm" busy={resolve.busy === 'resolve'} busyLabel="Resolving…" onClick={() => void resolve.run('resolve', `/support/resolve/${encodeURIComponent(t.id)}`, { object: 'resolving this ticket', done: 'resolved', check: 'Refresh the ticket' })}>Mark resolved</Button>
+            <Button variant="secondary" size="sm" busy={resolve.busy === 'resolve'} busyLabel="Resolving…" onClick={() => void resolve.run('resolve', { method: 'POST', path: supportPath.resolve(t.id) }, { object: 'resolving this ticket', done: 'resolved', check: 'Refresh the ticket' })}>Mark resolved</Button>
           )}
         />
         {resolve.problem && <ProblemNotice className="mt-4" problem={resolve.problem.problem} />}

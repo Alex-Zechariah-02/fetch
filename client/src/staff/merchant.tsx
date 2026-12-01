@@ -2,6 +2,7 @@
 // and stock, and the sales report.
 import { useState, type FormEvent } from 'react'
 import { ChartBar, CookingPot, Storefront } from '@phosphor-icons/react'
+import { inventoryLimits, inventoryPath, orderPath, orderPollMs, parseSen } from '../lib/endpoints'
 import { day, rm } from '../lib/format'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
@@ -45,8 +46,7 @@ export function MerchantPage() {
 }
 
 function OrdersBoard() {
-  // Every 5 s: a shop acts on new orders, so they must appear quickly.
-  const orders = useQuery<List<Order>>('/orders/merchant?limit=100', { poll: 5_000, all: true })
+  const orders = useQuery<List<Order>>(orderPath.merchant, { poll: orderPollMs, all: true })
   const action = useAction(orders.reload)
   const problem = orders.answer && !orders.data ? describe(orders.answer) : null
   if (problem) return <ProblemNotice problem={problem} action={<Button size="sm" variant="secondary" onClick={orders.reload}>Try again</Button>} />
@@ -64,13 +64,13 @@ function OrdersBoard() {
         <Column title="New" hint="Accept to start preparing." count={placed.length}>
           {placed.length === 0 && <p className="px-2 pb-2 text-sm text-ink-3">No new orders. New ones appear here within seconds.</p>}
           {placed.map((o) => (
-            <OrderCard key={o.id} order={o} view="shop" problem={cardProblem(o.id)} action={<Button block busyLabel="Accepting…" busy={action.busy === o.id} disabled={action.blocked(o.id)} onClick={() => void action.run(o.id, `/orders/accept/${encodeURIComponent(o.id)}`, { object: `accepting ${o.id}`, done: 'accepted', check: 'Wait for the board to refresh' })}>Accept order</Button>} />
+            <OrderCard key={o.id} order={o} view="shop" problem={cardProblem(o.id)} action={<Button block busyLabel="Accepting…" busy={action.busy === o.id} disabled={action.blocked(o.id)} onClick={() => void action.run(o.id, { method: 'POST', path: orderPath.accept(o.id) }, { object: `accepting ${o.id}`, done: 'accepted', check: 'Wait for the board to refresh' })}>Accept order</Button>} />
           ))}
         </Column>
         <Column title="Being prepared" hint="Mark ready when it’s packed." count={accepted.length}>
           {accepted.length === 0 && <p className="px-2 pb-2 text-sm text-ink-3">Nothing in the kitchen.</p>}
           {accepted.map((o) => (
-            <OrderCard key={o.id} order={o} view="shop" problem={cardProblem(o.id)} action={<Button block busyLabel="Updating…" busy={action.busy === o.id} disabled={action.blocked(o.id)} onClick={() => void action.run(o.id, `/orders/ready/${encodeURIComponent(o.id)}`, { object: `marking ${o.id} ready`, done: 'marked ready', check: 'Wait for the board to refresh' })}>Mark ready for pickup</Button>} />
+            <OrderCard key={o.id} order={o} view="shop" problem={cardProblem(o.id)} action={<Button block busyLabel="Updating…" busy={action.busy === o.id} disabled={action.blocked(o.id)} onClick={() => void action.run(o.id, { method: 'POST', path: orderPath.ready(o.id) }, { object: `marking ${o.id} ready`, done: 'marked ready', check: 'Wait for the board to refresh' })}>Mark ready for pickup</Button>} />
           ))}
         </Column>
         <Column title="Waiting for a rider" hint="A rider picks these up from the job board." count={ready.length}>
@@ -104,7 +104,7 @@ const ringgit = (sen: number) => (sen / 100).toFixed(2)
 
 function MenuRow({ item, section, onChanged }: { item: Item; section: 'food' | 'mart'; onChanged: () => void }) {
   const stocked = item.stock_state !== 'made_to_order'
-  const stock = useQuery<Stock>(stocked ? `/inventory/stock/${encodeURIComponent(item.id)}` : null)
+  const stock = useQuery<Stock>(stocked ? inventoryPath.stock(item.id) : null)
   const action = useAction(() => {
     onChanged()
     stock.reload()
@@ -119,21 +119,20 @@ function MenuRow({ item, section, onChanged }: { item: Item; section: 'food' | '
   }
   const edited = price !== ringgit(item.price_sen)
   const [delta, setDelta] = useState('')
-  // The Inventory service's ranges: a price of 50 to 100,000 sen, a stock change of -100 to 100 but not 0.
-  const priceSen = Math.round(Number(price) * 100)
-  const priceValid = /^\d{1,4}(\.\d{1,2})?$/.test(price) && priceSen >= 50 && priceSen <= 100000
+  const priceSen = parseSen(price)
+  const priceValid = priceSen !== null
   const deltaValue = Number(delta)
-  const deltaValid = /^-?\d{1,3}$/.test(delta) && deltaValue !== 0 && Math.abs(deltaValue) <= 100
+  const deltaValid = /^-?\d{1,3}$/.test(delta) && deltaValue !== 0 && Math.abs(deltaValue) <= inventoryLimits.maxStockDelta
 
   const savePrice = (event: FormEvent) => {
     event.preventDefault()
-    if (!priceValid || priceSen === item.price_sen) return
-    void action.run('price', `/inventory/items/${encodeURIComponent(item.id)}`, { object: 'the new price', done: 'saved', check: 'Refresh the menu' }, { price_sen: priceSen })
+    if (priceSen === null || priceSen === item.price_sen) return
+    void action.run('price', { method: 'PATCH', path: inventoryPath.item(item.id), body: { price_sen: priceSen } }, { object: 'the new price', done: 'saved', check: 'Refresh the menu' })
   }
   const adjust = (event: FormEvent) => {
     event.preventDefault()
     if (!deltaValid) return
-    void action.run('stock', `/inventory/stock/${encodeURIComponent(item.id)}`, { object: 'the stock change', done: 'applied', check: 'Check the stock figure' }, { delta: deltaValue })
+    void action.run('stock', { method: 'PATCH', path: inventoryPath.stock(item.id), body: { delta: deltaValue } }, { object: 'the stock change', done: 'applied', check: 'Check the stock figure' })
     setDelta('')
   }
   return (
@@ -154,7 +153,7 @@ function MenuRow({ item, section, onChanged }: { item: Item; section: 'food' | '
       </form>
       <label className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold">
         <span className="relative inline-flex">
-          <input type="checkbox" role="switch" checked={item.available} disabled={!!action.busy} onChange={(e) => void action.run(e.target.checked ? 'available' : 'unavailable', `/inventory/items/${encodeURIComponent(item.id)}`, { object: 'the availability change', done: 'saved', check: 'Refresh the menu' }, { available: e.target.checked })} className="peer sr-only" />
+          <input type="checkbox" role="switch" checked={item.available} disabled={!!action.busy} onChange={(e) => void action.run(e.target.checked ? 'available' : 'unavailable', { method: 'PATCH', path: inventoryPath.item(item.id), body: { available: e.target.checked } }, { object: 'the availability change', done: 'saved', check: 'Refresh the menu' })} className="peer sr-only" />
           <span className="h-6 w-11 rounded-full bg-line-strong transition-colors peer-checked:bg-brand peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand" aria-hidden="true" />
           <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-surface shadow-card transition-transform peer-checked:translate-x-5" aria-hidden="true" />
         </span>

@@ -6,14 +6,13 @@ import { Basket, CaretRight, ForkKnife, MagnifyingGlass, Storefront as ShopIcon 
 import { rm } from '../lib/format'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
-import { Link, navigate, useLocation } from '../lib/router'
+import { chooseSort, Link, navigate, useLocation, withParam, type SortOption } from '../lib/router'
 import type { Category, List, Merchant, SearchHit } from '../lib/types'
 import { StockBadge } from '../ui/badge'
 import { ButtonLink } from '../ui/button'
 import { Empty, Loading, ProblemNotice, Skeleton } from '../ui/notice'
 import { Photo } from '../ui/photo'
 import { ShopGrid } from './parts'
-import { withParam } from './section'
 import { itemLink, storeLink } from '../lib/links'
 
 export function Home() {
@@ -104,7 +103,7 @@ function ShopSection({ title, to, more, query, categories }: { title: string; to
 }
 
 // The item orders a search can show; Relevance keeps Inventory's order.
-const itemSorts: { value: string; label: string; compare?: (a: SearchHit, b: SearchHit) => number }[] = [
+const itemSorts: readonly SortOption<SearchHit>[] = [
   { value: '', label: 'Relevance' },
   { value: 'price-asc', label: 'Price, low to high', compare: (a, b) => a.item.price_sen - b.item.price_sen },
   { value: 'price-desc', label: 'Price, high to low', compare: (a, b) => b.item.price_sen - a.item.price_sen },
@@ -112,7 +111,7 @@ const itemSorts: { value: string; label: string; compare?: (a: SearchHit, b: Sea
 
 function SearchResults({ q }: { q: string }) {
   const { path, params } = useLocation()
-  const sort = itemSorts.find((s) => s.value === (params.get('sort') ?? '')) ?? itemSorts[0]
+  const sort = chooseSort(itemSorts, params)
   // The Inventory service refuses a search shorter than 2 characters, counted
   // as Unicode code points, so none is sent.
   const tooShort = [...q].length < 2

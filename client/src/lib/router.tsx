@@ -1,7 +1,7 @@
-import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react'
-
 // Client-side routes. The gateway returns the app's page for each of these
 // paths; the app picks the screen.
+
+import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react'
 
 const listeners = new Set<() => void>()
 
@@ -62,4 +62,25 @@ export function Link({ to, replace = false, onClick, ...rest }: AnchorHTMLAttrib
     navigate(to, { replace })
   }
   return <a href={to} onClick={follow} {...rest} />
+}
+
+// withParam returns the address with one query parameter set or removed,
+// so the choice survives a reload and can be shared as a link.
+export function withParam(path: string, params: URLSearchParams, name: string, value: string): string {
+  const next = new URLSearchParams(params)
+  if (value) next.set(name, value)
+  else next.delete(name)
+  const query = next.toString()
+  return query ? `${path}?${query}` : path
+}
+
+export interface SortOption<T> {
+  value: string
+  label: string
+  compare?: (a: T, b: T) => number
+}
+
+export function chooseSort<T>(options: readonly SortOption<T>[], params: URLSearchParams): SortOption<T> {
+  const raw = params.get('sort') ?? ''
+  return options.find((s) => s.value === raw) ?? options[0]
 }
