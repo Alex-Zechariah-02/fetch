@@ -172,7 +172,7 @@ func New(cfg Config) (*Service, error) {
 		s.gateway = gateway
 	}
 	if cfg.Protection != "" {
-		g, err := guard.New(guard.Config{Dir: cfg.Protection, API: cfg.Name, Operations: operationsOf(cfg.Name), Roles: Roles, Storage: cfg.Storage, TrustedProxy: cfg.TrustedProxy})
+		g, err := guard.New(guard.Config{Dir: cfg.Protection, API: cfg.Name, Operations: operationsOf(cfg.Name), Roles: roles, Storage: cfg.Storage, TrustedProxy: cfg.TrustedProxy})
 		if err != nil {
 			return nil, fmt.Errorf("built-in protection: %w", err)
 		}

@@ -27,7 +27,7 @@ func (d *orders) create(r *http.Request, body []byte) result {
 	values := r.Header.Values("Idempotency-Key")
 	// One key names one checkout: with two, which one counts would be a guess.
 	if len(values) > 1 || len(values) == 1 && !idempotencyKey(values[0]) {
-		return failure(http.StatusBadRequest, "invalid_request", "Use an idempotency key of 16 to 64 letters, digits, underscores or hyphens.", "Idempotency-Key")
+		return failure(http.StatusBadRequest, "invalid_request", fmt.Sprintf("Use an idempotency key of %d to %d letters, digits, underscores or hyphens.", minKey, maxKey), "Idempotency-Key")
 	}
 	key := r.Header.Get("Idempotency-Key")
 	scope := subject + ":" + key

@@ -13,9 +13,12 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
 
-// Roles are the five roles Accounts issues; any other role in a token is
+// roles are the five roles Accounts issues; any other role in a token is
 // ignored.
-var Roles = []string{"CUSTOMER", "MERCHANT", "RIDER", "SUPPORT", "OPERATIONS"}
+var roles = []string{"CUSTOMER", "MERCHANT", "RIDER", "SUPPORT", "OPERATIONS"}
+
+// Roles returns a copy of the five roles Accounts issues.
+func Roles() []string { return slices.Clone(roles) }
 
 // window is every operation's rate window.
 const window = 60 * time.Second
@@ -60,7 +63,7 @@ func Operations() []guard.Operation {
 	ticket := objectSchema([]string{"subject", "message"}, map[string]any{"subject": stringSchema(minSubject, maxSubject), "message": stringSchema(1, maxMessage), "order": stringSchema(minOrder, maxOrder), "request_ref": stringSchema(minRef, maxRef)})
 	reply := objectSchema([]string{"message"}, map[string]any{"message": stringSchema(1, maxMessage)})
 	login := objectSchema([]string{"email", "password"}, map[string]any{"email": stringSchema(minEmail, maxEmail), "password": stringSchema(1, maxPassword)})
-	public, all := []string(nil), Roles
+	public, all := []string(nil), roles
 	customer, merchant, rider := []string{"CUSTOMER"}, []string{"MERCHANT"}, []string{"RIDER"}
 	support, operations := []string{"SUPPORT"}, []string{"OPERATIONS"}
 	op := func(id, api, method, target string, roles []string, count, maxBytes int, schema map[string]any) guard.Operation {

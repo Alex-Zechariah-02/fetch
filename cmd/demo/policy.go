@@ -66,7 +66,7 @@ func baselinePolicy() map[string]any {
 		}
 	}
 	roles := []map[string]any{}
-	for _, role := range services.Roles {
+	for _, role := range services.Roles() {
 		roles = append(roles, map[string]any{"id": role})
 	}
 	return map[string]any{"schema_version": localSchema, "profile": "core", "upstreams": upstreams, "apis": apis, "operations": operations, "roles": roles, "permits": permits}
