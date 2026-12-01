@@ -3,10 +3,10 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Check, Clock, Moped, Plus } from '@phosphor-icons/react'
-import { addToBasket, basketSubtotal, orderTotal, setQuantity, maxQuantity, useBasket } from '../lib/basket'
+import { addToBasket, basketSubtotal, orderTotal, setQuantity, maxLines, maxQuantity, useBasket } from '../lib/basket'
 import { minutes, rm } from '../lib/format'
 import { useQuery } from '../lib/query'
-import { Link } from '../lib/router'
+import { Link, navigate } from '../lib/router'
 import { hasRole, useSession } from '../lib/session'
 import type { Category, Item, Merchant, Quote } from '../lib/types'
 import { StockBadge } from '../ui/badge'
@@ -54,9 +54,11 @@ export function unavailableReason(item: Item, merchant: Pick<Merchant, 'open'>):
 }
 
 // useAdd adds an item to the basket, asking first when the basket holds
-// another shop's items (one order per shop).
+// another shop's items (one order per shop), and saying so when the basket
+// already holds as many different items as it can.
 export function useAdd(merchant: Pick<Merchant, 'id' | 'name'>) {
-  const [pending, setPending] = useState<{ item: Item; quantity: number; other: string } | null>(null)
+  const [pending, setPending] = useState<{ item: Item; quantity: number; other: { id: string; name: string } } | null>(null)
+  const [full, setFull] = useState<Item | null>(null)
   const [added, setAdded] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -67,27 +69,44 @@ export function useAdd(merchant: Pick<Merchant, 'id' | 'name'>) {
     // Long enough to read "Added", short enough to be gone before the next tap.
     timer.current = setTimeout(() => setAdded((current) => (current === item.id ? null : current)), 1400)
   }
-  const add = (item: Item, quantity = 1) => {
-    const result = addToBasket(merchant, item, quantity)
-    if (result === 'other-shop') setPending({ item, quantity, other: basket?.merchant.name ?? 'another shop' })
-    else if (result === 'added') flash(item)
+  const settle = (item: Item, quantity: number, replace = false) => {
+    const result = addToBasket(merchant, item, quantity, replace)
+    if (result === 'added') flash(item)
+    else if (result === 'full') setFull(item)
+    else if (basket) setPending({ item, quantity, other: basket.merchant })
+  }
+  const add = (item: Item, quantity = 1) => settle(item, quantity)
+  // The prompt empties only the basket it named: one changed since (in
+  // another tab) is named in a new prompt instead.
+  const confirm = () => {
+    if (!pending) return
+    setPending(null)
+    settle(pending.item, pending.quantity, basket?.merchant.id === pending.other.id)
   }
   const dialog = (
+    <>
     <ConfirmDialog
       open={!!pending}
       onOpenChange={(open) => !open && setPending(null)}
       title="Start a new basket?"
-      body={pending && <>Your basket has items from <strong className="text-ink">{pending.other}</strong>. A Fetch order comes from one shop, so adding this empties your current basket.</>}
+      body={pending && <>Your basket has items from <strong className="text-ink">{pending.other.name}</strong>. A Fetch order comes from one shop, so adding this empties your current basket.</>}
       confirmLabel="Start a new basket"
       cancelLabel="Keep my basket"
+      onConfirm={confirm}
+    />
+    <ConfirmDialog
+      open={!!full}
+      onOpenChange={(open) => !open && setFull(null)}
+      title="Your basket is full"
+      body={full && <>A basket holds up to {maxLines} different items, so <strong className="text-ink">{full.name}</strong> was not added. Remove an item from your basket to make room.</>}
+      confirmLabel="Review basket"
+      cancelLabel="Keep shopping"
       onConfirm={() => {
-        if (pending) {
-          addToBasket(merchant, pending.item, pending.quantity, true)
-          flash(pending.item)
-        }
-        setPending(null)
+        setFull(null)
+        navigate('/checkout')
       }}
     />
+    </>
   )
   return { add, added, dialog }
 }

@@ -1,3 +1,6 @@
+// Shop formatting: money in ringgit, times and days in Malaysian time, order
+// references, status names and counts.
+
 import type { Merchant, OrderStatus } from './types'
 
 // Money is an integer number of sen; Malaysia writes it as "RM 12.90".
@@ -20,11 +23,12 @@ export function time(iso: string): string {
   return timeFormat.format(new Date(iso))
 }
 
+// when shows a time on its Malaysian calendar day; "Today" only for the
+// same day of the same year.
 export function when(iso: string): string {
   const date = new Date(iso)
-  const today = dateFormat.format(new Date())
-  const day = dateFormat.format(date)
-  return day === today ? `Today, ${timeFormat.format(date)}` : `${day}, ${timeFormat.format(date)}`
+  const today = dayFormat.format(date) === dayFormat.format(new Date())
+  return `${today ? 'Today' : dateFormat.format(date)}, ${timeFormat.format(date)}`
 }
 
 // reference shows an order or ticket ID the way people quote it, as a short
