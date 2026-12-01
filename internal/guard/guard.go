@@ -198,7 +198,6 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	if g.inFlight.Add(1) > maxInFlight {
 		g.inFlight.Add(-1)
 		g.overloads.Add(1)
-		w.Header().Set("Retry-After", "1")
 		g.summarised(c, http.StatusServiceUnavailable, codeOverloaded, "overloaded")
 		return
 	}

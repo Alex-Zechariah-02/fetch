@@ -36,8 +36,8 @@ type refusal struct {
 	stage  stage // the stage of a refusal after the body was read
 }
 
-// bufferBody reads a declared request body within the global ceiling and
-// replaces r.Body with the bytes read, before an in-flight slot is taken.
+// bufferBody reads a declared request body within the global ceiling,
+// before an in-flight slot is taken; readBody gives the handler the bytes.
 // It returns nil when no body was declared.
 func bufferBody(r *http.Request) ([]byte, *refusal) {
 	if r.ContentLength == 0 && len(r.TransferEncoding) == 0 {
@@ -63,7 +63,6 @@ func bufferBody(r *http.Request) ([]byte, *refusal) {
 	if body == nil {
 		body = []byte{}
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
 	return body, nil
 }
 
