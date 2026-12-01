@@ -83,7 +83,7 @@ func readBody(r *http.Request, body []byte, rule *rule) *refusal {
 	if int64(len(body)) > limit {
 		return &refusal{http.StatusRequestEntityTooLarge, codeTooLarge, "too_large", stageBody}
 	}
-	if !jsonMedia(r.Header.Values("Content-Type")) {
+	if !JSONMedia(r.Header.Values("Content-Type")) {
 		return &refusal{http.StatusUnsupportedMediaType, codeMediaType, "media_type", stageBody}
 	}
 	if !identityEncoding(r.Header.Values("Content-Encoding")) {
@@ -102,10 +102,10 @@ func readBody(r *http.Request, body []byte, rule *rule) *refusal {
 	return nil
 }
 
-// jsonMedia accepts exactly one Content-Type field naming application/json,
+// JSONMedia accepts exactly one Content-Type field naming application/json,
 // optionally with charset=utf-8.
 // Two fields or another parameter would leave the body's media type ambiguous.
-func jsonMedia(fields []string) bool {
+func JSONMedia(fields []string) bool {
 	if len(fields) != 1 {
 		return false
 	}

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -23,7 +22,7 @@ func decodeBody(r *http.Request, body []byte, limit int, value any) *result {
 		v := failure(http.StatusRequestEntityTooLarge, "payload_too_large", "The request body is too large.", "")
 		return &v
 	}
-	if !jsonMedia(r.Header.Values("Content-Type")) {
+	if !guard.JSONMedia(r.Header.Values("Content-Type")) {
 		v := failure(http.StatusUnsupportedMediaType, "unsupported_media_type", "Send a JSON request body.", "")
 		return &v
 	}
@@ -44,27 +43,6 @@ func decodeBody(r *http.Request, body []byte, limit int, value any) *result {
 		return &v
 	}
 	return nil
-}
-
-// jsonMedia accepts exactly one Content-Type field naming application/json,
-// optionally with charset=utf-8.
-func jsonMedia(fields []string) bool {
-	if len(fields) != 1 {
-		return false
-	}
-	if fields[0] == "application/json" || fields[0] == "application/json; charset=utf-8" {
-		return true
-	}
-	media, parameters, err := mime.ParseMediaType(fields[0])
-	if err != nil || media != "application/json" {
-		return false
-	}
-	for name, value := range parameters {
-		if name != "charset" || !strings.EqualFold(value, "utf-8") {
-			return false
-		}
-	}
-	return true
 }
 
 // maxDepth bounds a request document's nesting.
