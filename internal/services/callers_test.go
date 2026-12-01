@@ -73,11 +73,13 @@ func TestServiceKeysExact(t *testing.T) {
 	shared := map[string][]byte{"orders": testKeyset["orders"], "reports": testKeyset["reports"], "support": testKeyset["reports"]}
 	extra := testKeys("inventory")
 	extra["reports"] = testKeyset["reports"]
+	newlineKey := []byte("0123456789abcdef\n0123456789abcdef")
 	for name, cfg := range map[string]Config{
 		"missing":     {Name: "inventory"},
 		"extra":       {Name: "inventory", Keys: extra},
 		"shared":      {Name: "orders", Keys: shared, InventoryURL: unusedOrders},
 		"short":       {Name: "reports", Keys: map[string][]byte{"reports": []byte("short")}, OrdersURL: unusedOrders},
+		"newline":     {Name: "reports", Keys: map[string][]byte{"reports": newlineKey}, OrdersURL: unusedOrders},
 		"accounts":    {Name: "accounts", Keys: map[string][]byte{"orders": testKeyset["orders"]}},
 		"wrong owner": {Name: "support", Keys: map[string][]byte{"reports": testKeyset["reports"]}, OrdersURL: unusedOrders},
 	} {

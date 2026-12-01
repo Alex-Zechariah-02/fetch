@@ -17,11 +17,17 @@ import (
 // their APIs' ports.
 var InternalHost = netip.AddrFrom4([4]byte{127, 0, 0, 1})
 
+const internalPrefix = "/internal/"
+
+func isInternal(path string) bool {
+	return strings.HasPrefix(path, internalPrefix)
+}
+
 // internal serves only the /internal/ endpoints, each still requiring the
 // caller's key; every other path is not found.
 func (s *Service) internal() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/internal/") {
+		if !isInternal(r.URL.Path) {
 			w.Header().Set("X-Service", s.name)
 			writeJSON(w, notFound())
 			return
@@ -33,7 +39,7 @@ func (s *Service) internal() http.Handler {
 // external serves next except the /internal/ paths, which are not found.
 func (s *Service) external(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/internal/") {
+		if isInternal(r.URL.Path) {
 			w.Header().Set("X-Service", s.name)
 			writeJSON(w, notFound())
 			return

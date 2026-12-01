@@ -103,6 +103,11 @@ func TestInventoryStateResetAndLimits(t *testing.T) {
 	if w := call("GET", "/inventory/items/ITM-501", `{}`); w.Code != http.StatusBadRequest {
 		t.Errorf("GET body: %d", w.Code)
 	}
+	call(strings.Repeat("X", 33), "/inventory/items/ITM-501", "")
+	got := s.recent.receipts[len(s.recent.receipts)-1].Method
+	if got != strings.Repeat("X", 32) {
+		t.Fatalf("receipt method %q", got)
+	}
 	control := s.Control(testSecret)
 	r := httptest.NewRequest("POST", "/reset", nil)
 	r.Header.Set("Authorization", "Bearer "+string(testSecret))

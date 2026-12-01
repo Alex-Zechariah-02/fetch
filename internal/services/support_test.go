@@ -4,6 +4,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -187,5 +189,50 @@ func TestSupportTicketUnreadableOrdersAnswer(t *testing.T) {
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "orders_unavailable") {
 			t.Errorf("Orders answering %s: %d %s", answer, w.Code, w.Body)
 		}
+	}
+}
+
+// A ticket whose order check began before a reset is refused rather than
+// written into the reset data.
+func TestSupportTicketResetDuringOrderCheck(t *testing.T) {
+	_, orders := newCommerce(t)
+	s := supportWith(t, orders)
+	d := s.data.(*support)
+	started := make(chan struct{})
+	release, unblock := context.WithCancel(context.Background())
+	defer unblock()
+	outside := d.outside
+	d.outside = func(ctx context.Context, call func()) {
+		outside(ctx, func() {
+			call()
+			close(started)
+			<-release.Done()
+		})
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- serviceRequest(s, "POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1001"}`, "cust-001", "CUSTOMER", "")
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the order check never waited outside the lock")
+	}
+	w := httptest.NewRecorder()
+	s.Control(testSecret).ServeHTTP(w, controlRequest("POST", "/reset"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", w.Code, w.Body)
+	}
+	unblock()
+	select {
+	case w = <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the ticket request never answered")
+	}
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "orders_unavailable") {
+		t.Fatalf("ticket after reset: %d %s", w.Code, w.Body)
+	}
+	if w := serviceRequest(s, "GET", "/support/ticket/TKT-1002", "", "support-01", "SUPPORT", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("ticket written after reset: %d %s", w.Code, w.Body)
 	}
 }

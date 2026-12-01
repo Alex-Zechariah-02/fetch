@@ -53,13 +53,13 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 
 	now := time.Now()
 	issuer := "apiward"
-	sign := func(key *ecdsa.PrivateKey, audience, method, path string, issued time.Time) string {
+	sign := func(key *ecdsa.PrivateKey, audience, method, path string, issued time.Time, life time.Duration) string {
 		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "gateway-a"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		payload, _ := json.Marshal(map[string]any{"iss": issuer, "aud": audience, "sub": "cust-001", "roles": []string{"CUSTOMER"},
-			"method": method, "path": path, "iat": issued.Unix(), "exp": issued.Add(30 * time.Second).Unix(), "jti": "request-1"})
+			"method": method, "path": path, "iat": issued.Unix(), "exp": issued.Add(life).Unix(), "jti": "request-1"})
 		signed, err := signer.Sign(payload)
 		if err != nil {
 			t.Fatal(err)
@@ -70,9 +70,9 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 		}
 		return token
 	}
-	valid := sign(gateway, "support", "GET", "/support/mine", now)
+	valid := sign(gateway, "support", "GET", "/support/mine", now, 30*time.Second)
 	issuer = "another-gateway"
-	foreign := sign(gateway, "support", "GET", "/support/mine", now)
+	foreign := sign(gateway, "support", "GET", "/support/mine", now, 30*time.Second)
 	issuer = "apiward"
 	for _, tc := range []struct {
 		name       string
@@ -81,12 +81,13 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 	}{
 		{"valid", []string{valid}, http.StatusOK},
 		{"none, identity headers only", nil, http.StatusUnauthorized},
-		{"made for another API", []string{sign(gateway, "orders", "GET", "/support/mine", now)}, http.StatusUnauthorized},
-		{"made for another method", []string{sign(gateway, "support", "POST", "/support/mine", now)}, http.StatusUnauthorized},
-		{"made for another path", []string{sign(gateway, "support", "GET", "/support/tickets", now)}, http.StatusUnauthorized},
-		{"expired", []string{sign(gateway, "support", "GET", "/support/mine", now.Add(-time.Minute))}, http.StatusUnauthorized},
-		{"issued in the future", []string{sign(gateway, "support", "GET", "/support/mine", now.Add(time.Minute))}, http.StatusUnauthorized},
-		{"signed by another key", []string{sign(other, "support", "GET", "/support/mine", now)}, http.StatusUnauthorized},
+		{"made for another API", []string{sign(gateway, "orders", "GET", "/support/mine", now, 30*time.Second)}, http.StatusUnauthorized},
+		{"made for another method", []string{sign(gateway, "support", "POST", "/support/mine", now, 30*time.Second)}, http.StatusUnauthorized},
+		{"made for another path", []string{sign(gateway, "support", "GET", "/support/tickets", now, 30*time.Second)}, http.StatusUnauthorized},
+		{"expired", []string{sign(gateway, "support", "GET", "/support/mine", now.Add(-time.Minute), 30*time.Second)}, http.StatusUnauthorized},
+		{"issued in the future", []string{sign(gateway, "support", "GET", "/support/mine", now.Add(time.Minute), 30*time.Second)}, http.StatusUnauthorized},
+		{"expiring before issued", []string{sign(gateway, "support", "GET", "/support/mine", now, -time.Second)}, http.StatusUnauthorized},
+		{"signed by another key", []string{sign(other, "support", "GET", "/support/mine", now, 30*time.Second)}, http.StatusUnauthorized},
 		{"two assertions", []string{valid, valid}, http.StatusUnauthorized},
 		{"made by another issuer", []string{foreign}, http.StatusUnauthorized},
 	} {
@@ -108,13 +109,20 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 		}
 	}
 
-	// Nine refusals within a second leave one log line; a refusal a second
-	// later counts itself and the eight not logged.
+	// Nine refusals at fixed instants within a second leave one log line; a
+	// refusal a second later counts itself and the eight not logged.
+	refusals.Reset()
+	start := time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
+	r := httptest.NewRequest("GET", "/support/mine", nil)
+	for i := 0; i < 9; i++ {
+		if s.gateway.check(r, start.Add(time.Duration(i)*time.Millisecond)) {
+			t.Fatal("an unasserted request was admitted")
+		}
+	}
 	if lines := strings.Count(refusals.String(), "gateway assertion refused"); lines != 1 || !strings.Contains(refusals.String(), "reason=") {
 		t.Fatalf("%d refusal lines: %s", lines, refusals.String())
 	}
-	r := httptest.NewRequest("GET", "/support/mine", nil)
-	if s.gateway.check(r, time.Now().Add(2*refusalGap)) || !strings.Contains(refusals.String(), "refused=9") {
+	if s.gateway.check(r, start.Add(2*refusalGap)) || !strings.Contains(refusals.String(), "refused=9") {
 		t.Fatalf("the next refusal line: %s", refusals.String())
 	}
 

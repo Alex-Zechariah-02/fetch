@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -130,7 +131,7 @@ func loadSigningKey(file string) (signingSettings, stamp, *rsa.PrivateKey, error
 		return settings, stamp{}, nil, errors.New("an RSA private key is required")
 	}
 	if key == nil || key.N.BitLen() < minRSA || key.N.BitLen() > maxRSA || key.Validate() != nil {
-		return settings, stamp{}, nil, errors.New("an RSA private key of 2048 to 8192 bits is required")
+		return settings, stamp{}, nil, fmt.Errorf("an RSA private key of %d to %d bits is required", minRSA, maxRSA)
 	}
 	return settings, keyStamp, key, nil
 }

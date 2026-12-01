@@ -3,7 +3,10 @@
 
 package services
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+)
 
 // walletSeed is every seeded customer's opening wallet balance, in sen.
 const walletSeed = 10000
@@ -164,3 +167,15 @@ func seedItems() []stockItem {
 	}
 	return items
 }
+
+// martMerchants are the seed merchants in the mart section; the seed never
+// changes, so the set is built once.
+var martMerchants = sync.OnceValue(func() map[string]bool {
+	mart := map[string]bool{}
+	for _, merchant := range seedMerchants() {
+		if merchant.Section == "mart" {
+			mart[merchant.ID] = true
+		}
+	}
+	return mart
+})

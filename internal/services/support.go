@@ -75,6 +75,9 @@ type support struct {
 	orders  *serviceClient
 	// outside runs the call to Orders without the service lock.
 	outside func(context.Context, func())
+	// epoch counts resets: a request that waited outside the lock while the
+	// data was replaced must not write its result into the new data.
+	epoch int
 }
 
 func (d *support) close() { d.orders.close() }
@@ -89,6 +92,7 @@ func (d *support) reset() {
 		CreatedAt: at,
 	}}
 	d.next = 1002
+	d.epoch++
 }
 func (d *support) snapshot() any {
 	return struct {
@@ -130,8 +134,12 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			return failure(http.StatusBadRequest, "invalid_request", "Check the ticket subject, message and references.", "")
 		}
 		if request.Order != nil {
+			epoch := d.epoch
 			if refused := d.ownOrder(r.Context(), subject, *request.Order); refused != nil {
 				return *refused
+			}
+			if d.epoch != epoch {
+				return failure(http.StatusServiceUnavailable, "orders_unavailable", "Orders could not confirm the order. Try again later.", "")
 			}
 		}
 		now := time.Now().UTC()

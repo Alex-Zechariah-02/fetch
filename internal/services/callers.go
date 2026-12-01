@@ -111,7 +111,8 @@ func ReadKeys(folder, name string) (map[string][]byte, error) {
 }
 
 // checkKeys refuses keys unless they are exactly the ones service name
-// holds, each 32 to 4096 bytes and no two the same, so a key names one caller.
+// holds, each 32 to 4096 bytes and legal in an X-Service-Key header,
+// with no two the same, so a key names one caller.
 func checkKeys(name string, keys map[string][]byte) error {
 	want := needs(name)
 	if len(keys) != len(want) {
@@ -124,6 +125,11 @@ func checkKeys(name string, keys map[string][]byte) error {
 		}
 		if len(value) < minSecret || len(value) > maxSecret {
 			return fmt.Errorf("the %s key must contain %d to %d bytes", key, minSecret, maxSecret)
+		}
+		for _, octet := range value {
+			if (octet < ' ' || octet == 0x7f) && octet != '\t' {
+				return fmt.Errorf("the %s key is not a legal X-Service-Key header value", key)
+			}
 		}
 		for _, other := range want[i+1:] {
 			if bytes.Equal(value, keys[other]) {

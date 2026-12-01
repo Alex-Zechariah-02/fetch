@@ -1,8 +1,9 @@
-// Gateway assertion key set hot-reload tests.
+// Gateway assertion key set hot-reload and refusal logging tests.
 
 package services
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -103,5 +104,42 @@ func TestAssertionKeysReload(t *testing.T) {
 	time.Sleep(1100 * time.Millisecond)
 	if err := a.admit(req(priv2, kid2), time.Now()); err != nil {
 		t.Fatalf("key2 lost after bad reload: %v", err)
+	}
+}
+
+type lockLog struct {
+	a      *assertions
+	called bool
+	held   bool
+}
+
+func (l *lockLog) Enabled(context.Context, slog.Level) bool { return true }
+
+func (l *lockLog) Handle(_ context.Context, _ slog.Record) error {
+	l.called = true
+	l.held = !l.a.mu.TryLock()
+	if !l.held {
+		l.a.mu.Unlock()
+	}
+	return nil
+}
+
+func (l *lockLog) WithAttrs([]slog.Attr) slog.Handler { return l }
+
+func (l *lockLog) WithGroup(string) slog.Handler { return l }
+
+func TestAssertionRefusalLoggedOutsideLock(t *testing.T) {
+	handler := &lockLog{}
+	a := &assertions{log: slog.New(handler)}
+	handler.a = a
+	r := httptest.NewRequest(http.MethodGet, "/orders", nil)
+	if a.check(r, time.Now()) {
+		t.Fatal("an unasserted request was admitted")
+	}
+	if !handler.called {
+		t.Fatal("refusal not logged")
+	}
+	if handler.held {
+		t.Fatal("refusal logged with the refusal lock held")
 	}
 }

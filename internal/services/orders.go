@@ -167,7 +167,7 @@ func (d *orders) recount() {
 
 // martOrder reports an order at a mart merchant that is not cancelled.
 func martOrder(order Order) bool {
-	return order.Status != "cancelled" && (order.Merchant == "MER-005" || order.Merchant == "MER-006")
+	return order.Status != "cancelled" && martMerchants()[order.Merchant]
 }
 
 func (d *orders) close() {

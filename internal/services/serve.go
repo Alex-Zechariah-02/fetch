@@ -11,58 +11,14 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 )
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Service", s.name)
-	internal := strings.HasPrefix(r.URL.Path, "/internal/")
-	caller, known := s.caller(r)
-	keyRequired := internal && !known
-	// A known caller still reaches only the internal endpoints it uses.
-	refused := internal && known && !permitted(caller, r.Method, r.URL.Path)
-	// Calls between services carry the caller's key, not an assertion. The
-	// signature is checked before the service lock is taken.
-	// Signing in needs no assertion: the demo commands sign in at Accounts
-	// directly, and the account comes from the password, not the gateway.
-	login := s.name == "accounts" && r.URL.Path == "/accounts/login"
-	unasserted := s.gateway != nil && !internal && !login && !s.gateway.check(r, time.Now())
-	// Only a method that takes a body has it read; any other is refused on
-	// its declared body without reading it.
-	takesBody := r.Method == "POST" || r.Method == "PATCH" || r.Method == "PUT"
-	declared := r.ContentLength != 0 || len(r.TransferEncoding) > 0
-	var body []byte
-	var err error
-	if keyRequired || refused || unasserted || !takesBody {
-		if declared {
-			w.Header().Set("Connection", "close")
-		}
-	} else {
-		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, s.bodyCap))
-	}
-	var tooLarge *http.MaxBytesError
-	var res result
-	switch {
-	case keyRequired:
-		res = failure(http.StatusUnauthorized, "service_key_required", "A service key is required.", "")
-	case refused:
-		res = failure(http.StatusForbidden, "service_not_permitted", "This service may not make that call.", "")
-	case unasserted:
-		res = failure(http.StatusUnauthorized, "gateway_assertion_required", "A valid gateway assertion is required.", "")
-	case errors.As(err, &tooLarge):
-		res = failure(http.StatusRequestEntityTooLarge, "payload_too_large", "The request body is too large.", "")
-	case err != nil:
-		res = failure(http.StatusBadRequest, "invalid_request", "The request body could not be read.", "")
-	case !takesBody && declared:
-		res = failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
-	case r.Method != "GET" && r.Method != "HEAD" && r.URL.RawQuery != "":
-		res = invalidQuery()
-	case !internal && !routed(s.name, r.Method, r.URL.Path):
-		res = notFound()
-	default:
-		res = s.handle(r, body)
-	}
+	trust := s.classify(r)
+	admitted := s.admitBody(w, r, trust)
+	res := s.decide(r, trust, admitted)
 	// Encoded after the lock is released: every answer body holds copies of
 	// the service's values (structs, and slices no later change writes
 	// within their length), never the live maps or lists themselves.
@@ -72,8 +28,91 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		res = failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
 		encoded, _ = res.encode()
 	}
-	s.note(r, res, len(body), internal)
+	s.note(r, res, len(admitted.body), trust.internal)
 	write(w, res, encoded)
+}
+
+type refusal uint8
+
+const (
+	refusalNone refusal = iota
+	refusalKey
+	refusalPermission
+	refusalAssertion
+)
+
+type classification struct {
+	internal bool
+	refusal  refusal
+}
+
+type admission struct {
+	body      []byte
+	err       error
+	takesBody bool
+	declared  bool
+}
+
+func (s *Service) classify(r *http.Request) classification {
+	internal := isInternal(r.URL.Path)
+	caller, known := s.caller(r)
+	// Calls between services carry the caller's key, not an assertion. The
+	// signature is checked before the service lock is taken.
+	// Signing in needs no assertion: the demo commands sign in at Accounts
+	// directly, and the account comes from the password, not the gateway.
+	login := s.name == "accounts" && r.URL.Path == "/accounts/login"
+	verdict := refusalNone
+	switch {
+	case internal && !known:
+		verdict = refusalKey
+	// A known caller still reaches only the internal endpoints it uses.
+	case internal && known && !permitted(caller, r.Method, r.URL.Path):
+		verdict = refusalPermission
+	case s.gateway != nil && !internal && !login && !s.gateway.check(r, time.Now()):
+		verdict = refusalAssertion
+	}
+	return classification{internal: internal, refusal: verdict}
+}
+
+// Only a method that takes a body has it read; any other is refused on
+// its declared body without reading it.
+func (s *Service) admitBody(w http.ResponseWriter, r *http.Request, trust classification) admission {
+	admitted := admission{
+		takesBody: r.Method == "POST" || r.Method == "PATCH" || r.Method == "PUT",
+		declared:  r.ContentLength != 0 || len(r.TransferEncoding) > 0,
+	}
+	if trust.refusal != refusalNone || !admitted.takesBody {
+		if admitted.declared {
+			w.Header().Set("Connection", "close")
+		}
+		return admitted
+	}
+	admitted.body, admitted.err = io.ReadAll(http.MaxBytesReader(w, r.Body, s.bodyCap))
+	return admitted
+}
+
+func (s *Service) decide(r *http.Request, trust classification, admitted admission) result {
+	var tooLarge *http.MaxBytesError
+	switch {
+	case trust.refusal == refusalKey:
+		return failure(http.StatusUnauthorized, "service_key_required", "A service key is required.", "")
+	case trust.refusal == refusalPermission:
+		return failure(http.StatusForbidden, "service_not_permitted", "This service may not make that call.", "")
+	case trust.refusal == refusalAssertion:
+		return failure(http.StatusUnauthorized, "gateway_assertion_required", "A valid gateway assertion is required.", "")
+	case errors.As(admitted.err, &tooLarge):
+		return failure(http.StatusRequestEntityTooLarge, "payload_too_large", "The request body is too large.", "")
+	case admitted.err != nil:
+		return failure(http.StatusBadRequest, "invalid_request", "The request body could not be read.", "")
+	case !admitted.takesBody && admitted.declared:
+		return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
+	case r.Method != "GET" && r.Method != "HEAD" && r.URL.RawQuery != "":
+		return invalidQuery()
+	case !trust.internal && !routed(s.name, r.Method, r.URL.Path):
+		return notFound()
+	default:
+		return s.handle(r, admitted.body)
+	}
 }
 
 // handle runs the resource's handler under the service lock: shared for a
@@ -99,10 +138,11 @@ func (s *Service) note(r *http.Request, res result, bodyBytes int, internal bool
 		s.counts.ByStatus[res.status]++
 		return
 	}
+	const maxMethod = 32
 	// Each value is cut to these lengths, so no request can grow one receipt:
 	// the gateway sends at most the five roles (42 bytes) and a generation ID
 	// that names its overrides.
-	s.keep(Receipt{Time: time.Now().UTC(), RequestID: bounded(r.Header.Get("X-Request-Id"), 128), Generation: bounded(r.Header.Get("X-Gateway-Generation"), 256), Method: r.Method, Target: bounded(r.URL.EscapedPath(), 512), Status: res.status, Effect: res.effect, Authorization: r.Header.Get("Authorization") != "", Subject: bounded(r.Header.Get("X-Gateway-Subject"), 128), Roles: bounded(r.Header.Get("X-Gateway-Roles"), 64), BodyBytes: bodyBytes, Internal: internal})
+	s.keep(Receipt{Time: time.Now().UTC(), RequestID: bounded(r.Header.Get("X-Request-Id"), 128), Generation: bounded(r.Header.Get("X-Gateway-Generation"), 256), Method: bounded(r.Method, maxMethod), Target: bounded(r.URL.EscapedPath(), 512), Status: res.status, Effect: res.effect, Authorization: r.Header.Get("Authorization") != "", Subject: bounded(r.Header.Get("X-Gateway-Subject"), 128), Roles: bounded(r.Header.Get("X-Gateway-Roles"), 64), BodyBytes: bodyBytes, Internal: internal})
 }
 
 // bounded cuts a header copied into a receipt, so no caller grows the receipts.

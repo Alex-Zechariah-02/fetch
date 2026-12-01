@@ -60,7 +60,7 @@ type assertions struct {
 	log      *slog.Logger
 
 	held     atomic.Pointer[assertionSet]
-	checked  atomic.Int64 // Unix ns of the last stat check
+	checked  atomic.Pointer[time.Time] // last stat check
 	reloadMu sync.Mutex
 
 	mu      sync.Mutex // guards the refusal record below
@@ -83,7 +83,8 @@ func loadAssertions(path, audience string, log *slog.Logger) (*assertions, error
 	}
 	a := &assertions{path: path, audience: audience, log: log}
 	a.held.Store(&assertionSet{keys: keys, stamp: st})
-	a.checked.Store(time.Now().UnixNano())
+	now := time.Now()
+	a.checked.Store(&now)
 	return a, nil
 }
 
@@ -111,17 +112,17 @@ func loadAssertionKeys(path string) (map[string]crypto.PublicKey, error) {
 // failed reload keeps the previous keys and logs the error.
 func (a *assertions) currentKeys() map[string]crypto.PublicKey {
 	held := a.held.Load()
-	ns := time.Now().UnixNano()
-	if ns-a.checked.Load() < int64(time.Second) {
+	if time.Since(*a.checked.Load()) < time.Second {
 		return held.keys
 	}
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
 	held = a.held.Load()
-	if ns-a.checked.Load() < int64(time.Second) {
+	if time.Since(*a.checked.Load()) < time.Second {
 		return held.keys
 	}
-	a.checked.Store(ns)
+	now := time.Now()
+	a.checked.Store(&now)
 	st, err := stampOf(a.path)
 	if err != nil {
 		a.log.Error("reloading gateway assertion keys", "path", a.path, "error", err)
@@ -222,17 +223,22 @@ func (a *assertions) check(r *http.Request, now time.Time) bool {
 		return true
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.refused++
-	if now.Sub(a.logged) < refusalGap {
+	due := now.Sub(a.logged) >= refusalGap
+	count := 0
+	if due {
+		count = a.refused
+		a.refused, a.logged = 0, now
+	}
+	a.mu.Unlock()
+	if !due {
 		return false
 	}
 	const (
 		maxLoggedMethod = 32
 		maxLoggedPath   = 512
 	)
-	a.log.Warn("gateway assertion refused", "reason", err.Error(), "method", bounded(r.Method, maxLoggedMethod), "path", bounded(r.URL.EscapedPath(), maxLoggedPath), "refused", a.refused)
-	a.refused, a.logged = 0, now
+	a.log.Warn("gateway assertion refused", "reason", err.Error(), "method", bounded(r.Method, maxLoggedMethod), "path", bounded(r.URL.EscapedPath(), maxLoggedPath), "refused", count)
 	return false
 }
 
@@ -270,7 +276,7 @@ func (a *assertions) admit(r *http.Request, now time.Time) error {
 	issued, expires := time.Unix(claims.IssuedAt, 0), time.Unix(claims.Expires, 0)
 	// The gateway's assertions live 30 s; a longer one is refused, so a key
 	// misused to sign long-lived assertions gains no replay window.
-	if claims.IssuedAt == 0 || issued.After(now.Add(assertionLeeway)) || !now.Before(expires.Add(assertionLeeway)) || expires.Sub(issued) > maxAssertionLife {
+	if claims.IssuedAt == 0 || issued.After(now.Add(assertionLeeway)) || !now.Before(expires.Add(assertionLeeway)) || !expires.After(issued) || expires.Sub(issued) > maxAssertionLife {
 		return errors.New("expired, not yet valid or living too long")
 	}
 	r.Header.Del("X-Gateway-Subject")
