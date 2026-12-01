@@ -99,36 +99,63 @@ func controlRequest(method, path string) *http.Request {
 // A measurement run keeps the seed orders and the newest placed ones and
 // forgets the oldest identities; outside measurement mode nothing is dropped.
 func TestMeasureBoundsData(t *testing.T) {
-	place := func(d *orders, n int) {
+	server := httptest.NewServer(newService(t, Config{Name: "inventory", Keys: testKeys("inventory")}))
+	t.Cleanup(server.Close)
+	checkout := `{"merchant":"MER-001","items":[{"item":"ITM-001","quantity":1}],"address":{"line1":"12 Jalan Telawi 3","postcode":"59100","city":"Kuala Lumpur","state":"Wilayah Persekutuan Kuala Lumpur"},"payment":"cash"}`
+	place := func(s *Service, n int) {
 		for range n {
-			id := fmt.Sprintf("ORD-%04d", d.next)
-			d.list = append(d.list, Order{ID: id})
-			d.reservations[id] = "key-" + id
-			d.next++
-			d.trim()
+			if w := serviceRequest(s, "POST", "/orders", checkout, "cust-001", "CUSTOMER", ""); w.Code != http.StatusCreated {
+				t.Fatalf("checkout: %d %s", w.Code, w.Body)
+			}
 		}
 	}
-	run := &orders{measure: true}
-	run.reset()
-	seed := len(run.list)
+	// listed is every order ID the list endpoint holds, newest first.
+	listed := func(s *Service) []string {
+		ids := []string{}
+		after := ""
+		for {
+			w := serviceRequest(s, "GET", fmt.Sprintf("/orders?limit=%d&after=%s", maxPage, after), "", "ops-01", "OPERATIONS", "")
+			var page struct {
+				Items []Order `json:"items"`
+				Next  string  `json:"next"`
+			}
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+				t.Fatalf("order list after %q: %d %s", after, w.Code, w.Body)
+			}
+			for _, order := range page.Items {
+				ids = append(ids, order.ID)
+			}
+			if page.Next == "" {
+				return ids
+			}
+			after = page.Next
+		}
+	}
+	run := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL, Measure: true})
+	t.Cleanup(func() { run.data.(*orders).close() })
+	seed := len(seedOrders())
+	next := nextNumber(seedOrders())
 	place(run, 2*measureOrders)
-	first, last := run.list[seed].ID, run.list[len(run.list)-1].ID
-	if len(run.list) != seed+measureOrders || len(run.reservations) != measureOrders ||
-		first != fmt.Sprintf("ORD-%04d", 1005+measureOrders) || last != fmt.Sprintf("ORD-%04d", 1005+2*measureOrders-1) ||
-		run.list[0].ID != seedOrders()[0].ID {
-		t.Fatalf("measured run holds %d orders (%s to %s), %d reservations", len(run.list), first, last, len(run.reservations))
+	ids := listed(run)
+	first, last := ids[len(ids)-seed-1], ids[0]
+	if len(ids) != seed+measureOrders || len(run.data.(*orders).reservations) != measureOrders ||
+		first != fmt.Sprintf("ORD-%04d", next+measureOrders) || last != fmt.Sprintf("ORD-%04d", next+2*measureOrders-1) ||
+		ids[len(ids)-1] != seedOrders()[0].ID {
+		t.Fatalf("measured run holds %d orders (%s to %s), %d reservations", len(ids), first, last, len(run.data.(*orders).reservations))
 	}
 	// Outside measurement mode the bound is larger and stays below the
-	// 20,000 orders a report reads.
-	plain := &orders{}
-	plain.reset()
+	// reports' bound.
+	plain := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
+	t.Cleanup(func() { plain.data.(*orders).close() })
 	place(plain, 2*measureOrders)
-	if len(plain.list) != seed+2*measureOrders {
-		t.Fatalf("default mode dropped orders early: %d", len(plain.list))
+	ids = listed(plain)
+	if len(ids) != seed+2*measureOrders {
+		t.Fatalf("default mode dropped orders early: %d", len(ids))
 	}
 	place(plain, 2*keptOrders-2*measureOrders)
-	if len(plain.list) != seed+keptOrders || seed+2*keptOrders > 20000 {
-		t.Fatalf("default mode holds %d orders", len(plain.list))
+	ids = listed(plain)
+	if len(ids) != seed+keptOrders || seed+2*keptOrders > maxReportOrders {
+		t.Fatalf("default mode holds %d orders", len(ids))
 	}
 
 	keys := arrivals{limit: 2, maxBytes: keptBytes}
@@ -159,15 +186,15 @@ func TestMeasureBoundsData(t *testing.T) {
 	}
 	// A measurement run never refuses a checkout for holding too many: past
 	// four times the bound of young identities it has forgotten the oldest.
-	run = &orders{measure: true}
-	run.reset()
+	d := &orders{measure: true}
+	d.reset()
 	for i := range 4*measureKeys + 1 {
-		run.recent.add(fmt.Sprint(i), 1, start)
-		if run.recent.full() {
+		d.recent.add(fmt.Sprint(i), 1, start)
+		if d.recent.full() {
 			t.Fatalf("measurement memory full after %d young identities", i+1)
 		}
 	}
-	if held := run.recent.held(); held < measureKeys || held >= 2*measureKeys {
+	if held := d.recent.held(); held < measureKeys || held >= 2*measureKeys {
 		t.Fatalf("measurement memory holds %d identities, want the newest %d to %d", held, measureKeys, 2*measureKeys-1)
 	}
 
