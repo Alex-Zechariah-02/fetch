@@ -19,11 +19,11 @@ func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range maxReceipts + 1 {
-		if w := serviceRequest(orders, "GET", "/orders/wallet", "", "load-1000", "CUSTOMER", ""); w.Code != http.StatusOK {
+		if w := serviceRequest(orders, fixture{method: "GET", path: "/orders/wallet", subject: "load-1000", roles: "CUSTOMER"}); w.Code != http.StatusOK {
 			t.Fatalf("wallet of a load account: status %d %s", w.Code, w.Body)
 		}
 	}
-	serviceRequest(orders, "GET", "/nowhere", "", "", "", "")
+	serviceRequest(orders, fixture{method: "GET", path: "/nowhere"})
 	w := httptest.NewRecorder()
 	orders.Control(testSecret).ServeHTTP(w, controlRequest("GET", "/receipts"))
 	var got counts
@@ -49,7 +49,7 @@ func TestReceiptsKeepNewest(t *testing.T) {
 	}
 	const extra = 3
 	for range maxReceipts + extra {
-		if w := serviceRequest(support, "GET", "/nowhere", "", "", "", ""); w.Code != http.StatusNotFound {
+		if w := serviceRequest(support, fixture{method: "GET", path: "/nowhere"}); w.Code != http.StatusNotFound {
 			t.Fatalf("a request past the receipt limit: status %d %s", w.Code, w.Body)
 		}
 	}
@@ -68,7 +68,7 @@ func TestReceiptsKeepNewest(t *testing.T) {
 		}
 	}
 	support.Control(testSecret).ServeHTTP(httptest.NewRecorder(), controlRequest("POST", "/reset"))
-	serviceRequest(support, "GET", "/nowhere", "", "", "", "")
+	serviceRequest(support, fixture{method: "GET", path: "/nowhere"})
 	if len(support.recent.receipts) != 1 || support.recent.receipts[0].Seq != 1 || support.recent.dropped != 0 {
 		t.Fatalf("after reset: %d receipts, first seq %d, dropped %d", len(support.recent.receipts), support.recent.receipts[0].Seq, support.recent.dropped)
 	}
@@ -81,10 +81,10 @@ func TestLoadAccountsOnlyInMeasureMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	login := `{"email":"load0001@fetch.test","password":"` + demoPassword + `"}`
-	if w := serviceRequest(measured, "POST", "/accounts/login", login, "", "", ""); w.Code != http.StatusOK {
+	if w := serviceRequest(measured, fixture{method: "POST", path: "/accounts/login", body: login}); w.Code != http.StatusOK {
 		t.Fatalf("load account in measurement mode: status %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(plain, "POST", "/accounts/login", login, "", "", ""); w.Code != http.StatusUnauthorized {
+	if w := serviceRequest(plain, fixture{method: "POST", path: "/accounts/login", body: login}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("load account outside measurement mode: status %d", w.Code)
 	}
 }
@@ -104,7 +104,7 @@ func TestMeasureBoundsData(t *testing.T) {
 	checkout := `{"merchant":"MER-001","items":[{"item":"ITM-001","quantity":1}],"address":{"line1":"12 Jalan Telawi 3","postcode":"59100","city":"Kuala Lumpur","state":"Wilayah Persekutuan Kuala Lumpur"},"payment":"cash"}`
 	place := func(s *Service, n int) {
 		for range n {
-			if w := serviceRequest(s, "POST", "/orders", checkout, "cust-001", "CUSTOMER", ""); w.Code != http.StatusCreated {
+			if w := serviceRequest(s, fixture{method: "POST", path: "/orders", body: checkout, subject: "cust-001", roles: "CUSTOMER"}); w.Code != http.StatusCreated {
 				t.Fatalf("checkout: %d %s", w.Code, w.Body)
 			}
 		}
@@ -114,7 +114,7 @@ func TestMeasureBoundsData(t *testing.T) {
 		ids := []string{}
 		after := ""
 		for {
-			w := serviceRequest(s, "GET", fmt.Sprintf("/orders?limit=%d&after=%s", maxPage, after), "", "ops-01", "OPERATIONS", "")
+			w := serviceRequest(s, fixture{method: "GET", path: fmt.Sprintf("/orders?limit=%d&after=%s", maxPage, after), subject: "ops-01", roles: "OPERATIONS"})
 			var page struct {
 				Items []Order `json:"items"`
 				Next  string  `json:"next"`
@@ -132,7 +132,6 @@ func TestMeasureBoundsData(t *testing.T) {
 		}
 	}
 	run := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL, Measure: true})
-	t.Cleanup(func() { run.data.(*orders).close() })
 	seed := len(seedOrders())
 	next := nextNumber(seedOrders())
 	place(run, 2*measureOrders)
@@ -146,7 +145,6 @@ func TestMeasureBoundsData(t *testing.T) {
 	// Outside measurement mode the bound is larger and stays below the
 	// reports' bound.
 	plain := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
-	t.Cleanup(func() { plain.data.(*orders).close() })
 	place(plain, 2*measureOrders)
 	ids = listed(plain)
 	if len(ids) != seed+2*measureOrders {

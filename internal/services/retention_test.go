@@ -12,7 +12,6 @@ func TestDroppedOrdersReleaseHeldStock(t *testing.T) {
 	t.Parallel()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders, Measure: true})
 	d := s.data.(*orders)
-	t.Cleanup(d.close)
 	statuses := []string{"placed", "accepted", "ready", "picked_up", "delivered", "cancelled"}
 	d.locked(func() {
 		for i := range 2 * measureOrders {
@@ -46,7 +45,6 @@ func TestFirstMartOrderSurvivesRetention(t *testing.T) {
 	t.Parallel()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders, Measure: true})
 	d := s.data.(*orders)
-	t.Cleanup(d.close)
 	place := func(customer, merchant string) string {
 		id := fmt.Sprintf("ORD-%04d", d.next)
 		d.list = append(d.list, Order{ID: id, Customer: customer, Merchant: merchant, Status: "delivered"})

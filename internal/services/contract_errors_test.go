@@ -30,7 +30,7 @@ func TestInternalKeyPrecedesUntrustedBody(t *testing.T) {
 
 func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 	stockService, orderService := newCommerce(t)
-	probe := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "short")
+	probe := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "short"})
 	var refusal apiError
 	if probe.Code != http.StatusBadRequest || json.Unmarshal(probe.Body.Bytes(), &refusal) != nil || refusal.Error != "invalid_request" || refusal.Field != "Idempotency-Key" {
 		t.Fatalf("short checkout key: %d %s", probe.Code, probe.Body)
@@ -40,21 +40,21 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 		t.Fatalf("the refusal does not name the key limits: %q", refusal.Message)
 	}
 	for _, key := range []string{strings.Repeat("x", minimum-1), strings.Repeat("x", maximum+1), "this key has invalid spaces"} {
-		w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", key)
+		w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: key})
 		var problem apiError
 		if w.Code != http.StatusBadRequest || json.Unmarshal(w.Body.Bytes(), &problem) != nil || problem.Error != "invalid_request" || problem.Field != "Idempotency-Key" {
 			t.Errorf("invalid checkout identity: %d %s", w.Code, w.Body)
 		}
 	}
 	for _, body := range []string{strings.Replace(checkoutBody, `"quantity":2`, `"quantity":0`, 1), strings.Replace(checkoutBody, `"payment":"wallet"`, `"payment":"other"`, 1), strings.Replace(checkoutBody, `"postcode":"59100"`, `"postcode":"1"`, 1)} {
-		if w := serviceRequest(orderService, "POST", "/orders", body, "cust-003", "CUSTOMER", ""); w.Code != http.StatusBadRequest {
+		if w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: body, subject: "cust-003", roles: "CUSTOMER"}); w.Code != http.StatusBadRequest {
 			t.Errorf("invalid checkout body: %d %s", w.Code, w.Body)
 		}
 	}
 	stockService.mu.Lock()
 	stockService.data.(*inventory).merchants[4].Open = false
 	stockService.mu.Unlock()
-	w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "")
+	w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "merchant_closed") {
 		t.Fatalf("closed merchant: %d %s", w.Code, w.Body)
 	}
@@ -70,21 +70,21 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	service := ordersService(t, server.URL)
-	w = serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "inventory-offline-key")
+	w = serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "inventory-offline-key"})
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
 		t.Fatalf("unavailable Inventory: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(service, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
+	w = serviceRequest(service, fixture{method: "GET", path: "/orders/wallet", subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"balance_sen":10000`) {
 		t.Fatalf("an unavailable Inventory changed the wallet: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(service, "GET", "/orders/mine?limit=1", "", "cust-003", "CUSTOMER", "")
+	w = serviceRequest(service, fixture{method: "GET", path: "/orders/mine?limit=1", subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"ORD-1004"`) {
 		t.Fatalf("an unavailable Inventory changed the order list: %d %s", w.Code, w.Body)
 	}
 	// The outage is not kept as the key's answer: a retry tries again.
 	down.Store(false)
-	w = serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "inventory-offline-key")
+	w = serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "inventory-offline-key"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("an Inventory outage was kept as the key's answer: %d %s", w.Code, w.Body)
 	}
@@ -99,7 +99,7 @@ func TestCheckoutRefusesWhenKeysFull(t *testing.T) {
 	cash := strings.Replace(checkoutBody, `"wallet"`, `"cash"`, 1)
 	var first, last string
 	for i := 0; i < 8 && !d.recent.full(); i++ {
-		w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", fmt.Sprintf("full-memory-key-%02d", i))
+		w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: cash, subject: "cust-001", roles: "CUSTOMER", key: fmt.Sprintf("full-memory-key-%02d", i)})
 		if w.Code != http.StatusCreated {
 			t.Fatalf("checkout %d: %d %s", i, w.Code, w.Body)
 		}
@@ -114,22 +114,22 @@ func TestCheckoutRefusesWhenKeysFull(t *testing.T) {
 		}
 		last = created.Order.ID
 	}
-	w := serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", "full-memory-key-next")
+	w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: cash, subject: "cust-001", roles: "CUSTOMER", key: "full-memory-key-next"})
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "checkout_busy") {
 		t.Fatalf("checkout past a full memory: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(orderService, "POST", "/orders", cash, "cust-001", "CUSTOMER", "full-memory-key-00")
+	w = serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: cash, subject: "cust-001", roles: "CUSTOMER", key: "full-memory-key-00"})
 	var replayed struct {
 		Order Order `json:"order"`
 	}
 	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &replayed) != nil || replayed.Order.ID != first {
 		t.Fatalf("the replay did not return the first order: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(orderService, "GET", "/orders/mine?limit=1", "", "cust-001", "CUSTOMER", "")
+	w = serviceRequest(orderService, fixture{method: "GET", path: "/orders/mine?limit=1", subject: "cust-001", roles: "CUSTOMER"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"`+last+`"`) {
 		t.Fatalf("the replay changed the order list: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(orderService, "GET", "/orders/wallet", "", "cust-001", "CUSTOMER", "")
+	w = serviceRequest(orderService, fixture{method: "GET", path: "/orders/wallet", subject: "cust-001", roles: "CUSTOMER"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"balance_sen":10000`) {
 		t.Fatalf("the replay changed the wallet: %d %s", w.Code, w.Body)
 	}
@@ -143,7 +143,7 @@ func TestAccountsSigningReloadAndCredentialWork(t *testing.T) {
 	d.hashing = derived
 	login := func(email string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{"email": email, "password": "wrong-password"})
-		return serviceRequest(s, "POST", "/accounts/login", string(body), "", "", "")
+		return serviceRequest(s, fixture{method: "POST", path: "/accounts/login", body: string(body)})
 	}
 	for _, email := range []string{"customer1@fetch.test", "nobody@fetch.test"} {
 		done := make(chan *httptest.ResponseRecorder, 1)
@@ -174,7 +174,7 @@ func TestAccountsSigningReloadAndCredentialWork(t *testing.T) {
 	if err = os.WriteFile(file, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	w := serviceRequest(s, "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`, "", "", "")
+	w := serviceRequest(s, fixture{method: "POST", path: "/accounts/login", body: `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`})
 	var response struct {
 		Token string `json:"token"`
 	}
@@ -198,7 +198,7 @@ func TestAccountsSigningReloadAndCredentialWork(t *testing.T) {
 	if err = os.WriteFile(file, []byte(`{"kid":"bad"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	w = serviceRequest(s, "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`, "", "", "")
+	w = serviceRequest(s, fixture{method: "POST", path: "/accounts/login", body: `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`})
 	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), file) {
 		t.Fatal("invalid signing settings did not fail safely")
 	}

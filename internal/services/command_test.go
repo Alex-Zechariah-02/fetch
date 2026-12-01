@@ -3,9 +3,9 @@
 package services
 
 import (
+	"bufio"
 	"context"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -55,16 +55,17 @@ func TestServiceCommandValidation(t *testing.T) {
 	}
 }
 
-func freeServiceAddress(t *testing.T) string {
+// startAddresses reads the API and control addresses from a service's
+// starting line.
+func startAddresses(t *testing.T, line string) (api, control string) {
 	t.Helper()
-	// 127.0.0.2 avoids ephemeral port collisions with parallel tests on 127.0.0.1.
-	listener, err := net.Listen("tcp", "127.0.0.2:0")
-	if err != nil {
-		t.Fatal(err)
+	_, rest, named := strings.Cut(line, "; api ")
+	api, rest, described := strings.Cut(rest, " (")
+	_, control, last := strings.Cut(rest, "; control ")
+	if !named || !described || !last {
+		t.Fatalf("starting line %q names no addresses", line)
 	}
-	address := listener.Addr().String()
-	listener.Close()
-	return address
+	return api, strings.TrimSpace(control)
 }
 
 func TestServiceCommandLifecycle(t *testing.T) {
@@ -82,9 +83,8 @@ func TestServiceCommandLifecycle(t *testing.T) {
 	addresses := map[string]string{}
 	client := &http.Client{Timeout: 5 * time.Second}
 	for _, name := range []string{"inventory", "orders", "reports", "support", "accounts"} {
-		api, control := freeServiceAddress(t), freeServiceAddress(t)
-		addresses[name] = api
-		args := []string{"-listen", api, "-control", control, "-control-secret", secretFile}
+		// 127.0.0.2 avoids ephemeral port collisions with parallel tests on 127.0.0.1.
+		args := []string{"-listen", "127.0.0.2:0", "-control", "127.0.0.2:0", "-control-secret", secretFile}
 		fixed := ""
 		if name == "accounts" {
 			fixed = "accounts"
@@ -100,7 +100,12 @@ func TestServiceCommandLifecycle(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { done <- Command(ctx, fixed, args, io.Discard) }()
+		lines, output := io.Pipe()
+		go func() {
+			err := Command(ctx, fixed, args, output)
+			output.CloseWithError(err)
+			done <- err
+		}()
 		t.Cleanup(func() {
 			cancel()
 			select {
@@ -112,37 +117,32 @@ func TestServiceCommandLifecycle(t *testing.T) {
 				t.Errorf("%s did not stop", name)
 			}
 		})
-		deadline := time.Now().Add(15 * time.Second)
-		for {
-			select {
-			case err := <-done:
-				t.Fatalf("%s exited before ready: %v", name, err)
-			default:
-			}
-			request, _ := http.NewRequest("GET", "http://"+control+"/state", nil)
-			request.Header.Set("Authorization", "Bearer "+string(testSecret))
-			response, err := client.Do(request)
-			if err == nil {
-				response.Body.Close()
-				if response.StatusCode != http.StatusOK || response.Header.Get("X-Service") != name {
-					t.Fatalf("%s readiness: %d", name, response.StatusCode)
-				}
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%s startup: %v", name, err)
-			}
-			time.Sleep(10 * time.Millisecond)
+		// The starting line is written once every listener is bound.
+		line, err := bufio.NewReader(lines).ReadString('\n')
+		if err != nil {
+			t.Fatalf("%s exited before it listened: %v", name, err)
+		}
+		api, control := startAddresses(t, line)
+		addresses[name] = api
+		request, _ := http.NewRequest("GET", "http://"+control+"/state", nil)
+		request.Header.Set("Authorization", "Bearer "+string(testSecret))
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatalf("%s control: %v", name, err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK || response.Header.Get("X-Service") != name {
+			t.Fatalf("%s readiness: %d", name, response.StatusCode)
 		}
 		paths := map[string]string{"inventory": "/inventory/categories", "orders": "/orders/wallet", "reports": "/reports/summary", "support": "/support/mine", "accounts": "/accounts/me"}
-		request, _ := http.NewRequest("GET", "http://"+api+paths[name], nil)
+		request, _ = http.NewRequest("GET", "http://"+api+paths[name], nil)
 		request.Header.Set("X-Gateway-Subject", "cust-001")
 		request.Header.Set("X-Gateway-Roles", "CUSTOMER")
 		if name == "reports" {
 			request.Header.Set("X-Gateway-Subject", "ops-01")
 			request.Header.Set("X-Gateway-Roles", "OPERATIONS")
 		}
-		response, err := client.Do(request)
+		response, err = client.Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}

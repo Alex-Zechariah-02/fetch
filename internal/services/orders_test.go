@@ -41,7 +41,7 @@ func awaitReleased(t *testing.T, inventory *Service) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		w := serviceRequest(inventory, "GET", "/inventory/stock/ITM-501", "", "ops-01", "OPERATIONS", "")
+		w := serviceRequest(inventory, fixture{method: "GET", path: "/inventory/stock/ITM-501", subject: "ops-01", roles: "OPERATIONS"})
 		if strings.Contains(w.Body.String(), `"reserved":0`) || time.Now().After(deadline) {
 			return w.Body.String()
 		}
@@ -79,6 +79,7 @@ func newService(t *testing.T, cfg Config) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(s.close)
 	return s
 }
 
@@ -86,26 +87,28 @@ const checkoutBody = `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity
 
 func newCommerce(t *testing.T) (*Service, *Service) {
 	t.Helper()
-	inventory, err := New(Config{Name: "inventory", Keys: testKeys("inventory")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
 	server := httptest.NewServer(inventory)
 	t.Cleanup(server.Close)
-	orders, err := New(Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
+	orders := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
 	return inventory, orders
 }
 
-func serviceRequest(s *Service, method, path, body, subject, roles, key string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
+// fixture is one request a test sends: its method, path and JSON body, the
+// caller's identity headers, and its Idempotency-Key when key is set.
+type fixture struct {
+	method, path, body string
+	subject, roles     string
+	key                string
+}
+
+func serviceRequest(s *Service, f fixture) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(f.method, f.path, strings.NewReader(f.body))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Gateway-Subject", subject)
-	r.Header.Set("X-Gateway-Roles", roles)
-	if key != "" {
-		r.Header.Set("Idempotency-Key", key)
+	r.Header.Set("X-Gateway-Subject", f.subject)
+	r.Header.Set("X-Gateway-Roles", f.roles)
+	if f.key != "" {
+		r.Header.Set("Idempotency-Key", f.key)
 	}
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
@@ -114,7 +117,7 @@ func serviceRequest(s *Service, method, path, body, subject, roles, key string) 
 
 func TestOrderCheckoutAndCancellation(t *testing.T) {
 	inventory, orders := newCommerce(t)
-	w := serviceRequest(orders, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-idempotent-01")
+	w := serviceRequest(orders, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "checkout-idempotent-01"})
 	if w.Code != http.StatusCreated || w.Header().Get("X-Service") != "orders" {
 		t.Fatalf("checkout: %d %s", w.Code, w.Body)
 	}
@@ -128,35 +131,35 @@ func TestOrderCheckoutAndCancellation(t *testing.T) {
 		t.Fatalf("order: %s", w.Body)
 	}
 	first := w.Body.String()
-	w = serviceRequest(orders, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-idempotent-01")
+	w = serviceRequest(orders, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "checkout-idempotent-01"})
 	if w.Code != http.StatusCreated || w.Body.String() != first {
 		t.Fatalf("replay: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(orders, "POST", "/orders", strings.Replace(checkoutBody, `"quantity":2`, `"quantity":1`, 1), "cust-003", "CUSTOMER", "checkout-idempotent-01")
+	w = serviceRequest(orders, fixture{method: "POST", path: "/orders", body: strings.Replace(checkoutBody, `"quantity":2`, `"quantity":1`, 1), subject: "cust-003", roles: "CUSTOMER", key: "checkout-idempotent-01"})
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "idempotency_conflict") {
 		t.Fatalf("conflict: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(orders, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
+	w = serviceRequest(orders, fixture{method: "GET", path: "/orders/wallet", subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"balance_sen":4620`) {
 		t.Fatalf("wallet: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(inventory, "GET", "/inventory/stock/ITM-501", "", "ops-01", "OPERATIONS", "")
+	w = serviceRequest(inventory, fixture{method: "GET", path: "/inventory/stock/ITM-501", subject: "ops-01", roles: "OPERATIONS"})
 	if !strings.Contains(w.Body.String(), `"reserved":2`) {
 		t.Fatalf("reservation: %s", w.Body)
 	}
-	w = serviceRequest(orders, "POST", "/orders/cancel/ORD-1005", "", "cust-003", "CUSTOMER", "")
+	w = serviceRequest(orders, fixture{method: "POST", path: "/orders/cancel/ORD-1005", subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"cancelled"`) {
 		t.Fatalf("cancel: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(orders, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
+	w = serviceRequest(orders, fixture{method: "GET", path: "/orders/wallet", subject: "cust-003", roles: "CUSTOMER"})
 	if !strings.Contains(w.Body.String(), `"balance_sen":10000`) {
 		t.Fatalf("refund: %s", w.Body)
 	}
-	w = serviceRequest(inventory, "GET", "/inventory/stock/ITM-501", "", "ops-01", "OPERATIONS", "")
+	w = serviceRequest(inventory, fixture{method: "GET", path: "/inventory/stock/ITM-501", subject: "ops-01", roles: "OPERATIONS"})
 	if !strings.Contains(w.Body.String(), `"reserved":0`) {
 		t.Fatalf("release: %s", w.Body)
 	}
-	w = serviceRequest(orders, "POST", "/orders/cancel/ORD-1005", "", "cust-003", "CUSTOMER", "")
+	w = serviceRequest(orders, fixture{method: "POST", path: "/orders/cancel/ORD-1005", subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusConflict {
 		t.Fatalf("second refund: %d %s", w.Code, w.Body)
 	}
@@ -183,7 +186,7 @@ func TestOrderRoutesAndErrors(t *testing.T) {
 		{"POST", "/orders", strings.Replace(checkoutBody, `"quantity":2`, `"quantity":4`, 1), "cust-003", "CUSTOMER", "insufficient_wallet", http.StatusConflict},
 		{"POST", "/orders/ready/ORD-1001", "", "merchant-001", "MERCHANT", "invalid_transition", http.StatusConflict},
 	} {
-		w := serviceRequest(service, tc.method, tc.path, tc.body, tc.subject, tc.roles, "")
+		w := serviceRequest(service, fixture{method: tc.method, path: tc.path, body: tc.body, subject: tc.subject, roles: tc.roles})
 		if w.Code != tc.status || tc.code != "" && !strings.Contains(w.Body.String(), `"error":"`+tc.code+`"`) {
 			t.Errorf("%s %s: %d %s", tc.method, tc.path, w.Code, w.Body)
 		}
@@ -210,7 +213,7 @@ func TestOrderRoutesAndErrors(t *testing.T) {
 			if i >= 0 {
 				after = "&after=" + all[i].ID
 			}
-			w := serviceRequest(service, "GET", "/orders/mine?limit=3"+after, "", customer, "CUSTOMER", "")
+			w := serviceRequest(service, fixture{method: "GET", path: "/orders/mine?limit=3" + after, subject: customer, roles: "CUSTOMER"})
 			var page struct {
 				Items []Order `json:"items"`
 				Next  string  `json:"next"`
@@ -247,7 +250,7 @@ func TestOrderStatusGraph(t *testing.T) {
 		{"deliver", "rider-01", "RIDER", "delivered", http.StatusOK},
 		{"cancel", "cust-001", "CUSTOMER", "invalid_transition", http.StatusConflict},
 	} {
-		w := serviceRequest(orders, "POST", "/orders/"+tc.path+"/ORD-1001", "", tc.subject, tc.roles, "")
+		w := serviceRequest(orders, fixture{method: "POST", path: "/orders/" + tc.path + "/ORD-1001", subject: tc.subject, roles: tc.roles})
 		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.status) {
 			t.Fatalf("%s: %d %s", tc.path, w.Code, w.Body)
 		}

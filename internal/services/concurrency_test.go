@@ -15,6 +15,7 @@ import (
 )
 
 func TestReservationTimeoutCompensation(t *testing.T) {
+	t.Parallel()
 	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
 	var refuseRelease, prompt atomic.Bool
 	refuseRelease.Store(true)
@@ -27,26 +28,17 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 			return
 		}
 		if r.Method == "POST" && r.URL.Path == "/internal/reservations" && !prompt.Load() {
-			// Apply a real reservation, then withhold its HTTP acknowledgement.
-			recorded := httptest.NewRecorder()
-			inventory.ServeHTTP(recorded, r)
-			time.Sleep(100 * time.Millisecond)
-			for name, values := range recorded.Header() {
-				w.Header()[name] = values
-			}
-			w.WriteHeader(recorded.Code)
-			w.Write(recorded.Body.Bytes())
+			// Apply a real reservation, then withhold its acknowledgement until
+			// Orders gives up on the call.
+			inventory.ServeHTTP(httptest.NewRecorder(), r)
+			<-r.Context().Done()
 			return
 		}
 		inventory.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	orderService, err := New(Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	orderService.data.(*orders).inventory.http.Timeout = 25 * time.Millisecond
-	w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-timeout-01")
+	orderService := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
+	w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "checkout-timeout-01"})
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
 		t.Fatalf("timeout: %d %s", w.Code, w.Body)
 	}
@@ -57,14 +49,14 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 	if body := awaitReleased(t, inventory); !strings.Contains(body, `"reserved":0`) {
 		t.Fatalf("orphan reservation survived recovery: %s", body)
 	}
-	w = serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-timeout-01")
+	w = serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "checkout-timeout-01"})
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("failed checkout identity unexpectedly re-applied: %d %s", w.Code, w.Body)
 	}
 	// Once Inventory answers in time, the same checkout key places the order:
 	// the released reservations of the failed attempts do not block it.
 	prompt.Store(true)
-	w = serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "checkout-timeout-01")
+	w = serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "checkout-timeout-01"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("retry after failed attempts: %d %s", w.Code, w.Body)
 	}
@@ -117,9 +109,9 @@ func TestConcurrentWalletAndRiderClaims(t *testing.T) {
 			claim := func(i int) func() {
 				return func() {
 					if wallet {
-						statuses[i] = serviceRequest(orders, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", []string{"parallel-wallet-first", "parallel-wallet-second"}[i]).Code
+						statuses[i] = serviceRequest(orders, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: []string{"parallel-wallet-first", "parallel-wallet-second"}[i]}).Code
 					} else {
-						statuses[i] = serviceRequest(orders, "POST", "/orders/pickup/ORD-1004", "", []string{"rider-01", "rider-02"}[i], "RIDER", "").Code
+						statuses[i] = serviceRequest(orders, fixture{method: "POST", path: "/orders/pickup/ORD-1004", subject: []string{"rider-01", "rider-02"}[i], roles: "RIDER"}).Code
 					}
 				}
 			}
@@ -142,7 +134,7 @@ func TestConcurrentWalletAndRiderClaims(t *testing.T) {
 				t.Fatalf("non-atomic changes: %v", statuses)
 			}
 			if wallet {
-				w := serviceRequest(inventory, "GET", "/inventory/stock/ITM-501", "", "ops-01", "OPERATIONS", "")
+				w := serviceRequest(inventory, fixture{method: "GET", path: "/inventory/stock/ITM-501", subject: "ops-01", roles: "OPERATIONS"})
 				if !strings.Contains(w.Body.String(), `"reserved":2`) {
 					t.Fatalf("losing purchase retained stock: %s", w.Body)
 				}
@@ -154,15 +146,15 @@ func TestConcurrentWalletAndRiderClaims(t *testing.T) {
 func TestCancelAcceptRace(t *testing.T) {
 	for range 15 {
 		_, orderService := newCommerce(t)
-		w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "")
+		w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER"})
 		if w.Code != http.StatusCreated {
 			t.Fatalf("race order checkout: %d %s", w.Code, w.Body)
 		}
 		statuses := make([]int, 2)
 		together(func() {
-			statuses[0] = serviceRequest(orderService, "POST", "/orders/cancel/ORD-1005", "", "cust-003", "CUSTOMER", "").Code
+			statuses[0] = serviceRequest(orderService, fixture{method: "POST", path: "/orders/cancel/ORD-1005", subject: "cust-003", roles: "CUSTOMER"}).Code
 		}, func() {
-			statuses[1] = serviceRequest(orderService, "POST", "/orders/accept/ORD-1005", "", "merchant-005", "MERCHANT", "").Code
+			statuses[1] = serviceRequest(orderService, fixture{method: "POST", path: "/orders/accept/ORD-1005", subject: "merchant-005", roles: "MERCHANT"}).Code
 		})
 		if !(statuses[0] == http.StatusOK && statuses[1] == http.StatusConflict || statuses[0] == http.StatusConflict && statuses[1] == http.StatusOK) {
 			t.Fatalf("cancel/accept race: %v", statuses)

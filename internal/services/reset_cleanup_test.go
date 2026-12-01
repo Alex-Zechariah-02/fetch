@@ -45,7 +45,6 @@ func TestResetReleasesOwnReservations(t *testing.T) {
 	url, released := inventoryReleases(t, http.StatusOK)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
 	d := s.data.(*orders)
-	t.Cleanup(d.close)
 	d.locked(func() {
 		for id, status := range map[string]string{"ORD-9001": "placed", "ORD-9002": "picked_up", "ORD-9003": "delivered", "ORD-9004": "cancelled"} {
 			d.list = append(d.list, Order{ID: id, Status: status})
@@ -86,7 +85,6 @@ func TestResetWithInventoryDownKeepsReleasesPending(t *testing.T) {
 	url, released := inventoryReleases(t, http.StatusServiceUnavailable)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
 	d := s.data.(*orders)
-	t.Cleanup(d.close)
 	var pending int
 	started := time.Now()
 	d.locked(func() {
@@ -106,7 +104,6 @@ func TestReleaseOfConsumedReservationSettles(t *testing.T) {
 	url, released := inventoryReleases(t, http.StatusConflict)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
 	d := s.data.(*orders)
-	t.Cleanup(d.close)
 	var settled bool
 	var pending int
 	d.locked(func() {

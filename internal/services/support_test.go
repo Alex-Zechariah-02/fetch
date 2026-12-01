@@ -43,12 +43,12 @@ func TestSupportContract(t *testing.T) {
 		{"POST", "/support/tickets", `{"subject":"tiny","message":"Hello"}`, "cust-001", "CUSTOMER", "invalid_request", http.StatusBadRequest},
 		{"POST", "/support/reply/TKT-1002", `{"message":""}`, "cust-001", "CUSTOMER", "invalid_request", http.StatusBadRequest},
 	} {
-		w := serviceRequest(s, tc.method, tc.path, tc.body, tc.subject, tc.roles, "")
+		w := serviceRequest(s, fixture{method: tc.method, path: tc.path, body: tc.body, subject: tc.subject, roles: tc.roles})
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.contains) || w.Header().Get("X-Service") != "support" {
 			t.Fatalf("%s %s: %d %s", tc.method, tc.path, w.Code, w.Body)
 		}
 	}
-	w := serviceRequest(s, "GET", "/support/ticket/TKT-1002", "", "cust-001", "CUSTOMER", "")
+	w := serviceRequest(s, fixture{method: "GET", path: "/support/ticket/TKT-1002", subject: "cust-001", roles: "CUSTOMER"})
 	var body map[string]map[string]json.RawMessage
 	if json.Unmarshal(w.Body.Bytes(), &body) != nil || len(body["ticket"]) != 9 {
 		t.Fatalf("ticket fields: %s", w.Body)
@@ -74,7 +74,7 @@ func TestSupportListsPage(t *testing.T) {
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	for i := range 3 {
 		body := fmt.Sprintf(`{"subject":"Question %d","message":"%s"}`, i, strings.Repeat("é", 200))
-		if w := serviceRequest(s, "POST", "/support/tickets", body, "cust-001", "CUSTOMER", ""); w.Code != http.StatusCreated {
+		if w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: body, subject: "cust-001", roles: "CUSTOMER"}); w.Code != http.StatusCreated {
 			t.Fatalf("ticket %d: %d %s", i, w.Code, w.Body)
 		}
 	}
@@ -82,7 +82,7 @@ func TestSupportListsPage(t *testing.T) {
 		Items []map[string]json.RawMessage `json:"items"`
 		Next  string                       `json:"next"`
 	}
-	w := serviceRequest(s, "GET", "/support/queue?limit=2", "", "support-01", "SUPPORT", "")
+	w := serviceRequest(s, fixture{method: "GET", path: "/support/queue?limit=2", subject: "support-01", roles: "SUPPORT"})
 	if json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Items) != 2 || page.Next != "TKT-1003" || string(page.Items[0]["id"]) != `"TKT-1004"` {
 		t.Fatalf("first page: %s", w.Body)
 	}
@@ -90,7 +90,7 @@ func TestSupportListsPage(t *testing.T) {
 	if _, found := page.Items[0]["messages"]; found || json.Unmarshal(page.Items[0]["preview"], &previewText) != nil || utf8.RuneCountInString(previewText) > previewRunes+1 || string(page.Items[0]["message_count"]) != "1" {
 		t.Fatalf("a list item is not a summary: %s", w.Body)
 	}
-	w = serviceRequest(s, "GET", "/support/queue?limit=2&after="+page.Next, "", "support-01", "SUPPORT", "")
+	w = serviceRequest(s, fixture{method: "GET", path: "/support/queue?limit=2&after=" + page.Next, subject: "support-01", roles: "SUPPORT"})
 	page.Next = ""
 	if json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Items) != 2 || page.Next != "" || string(page.Items[1]["id"]) != `"TKT-1001"` {
 		t.Fatalf("second page: %s", w.Body)
@@ -106,16 +106,16 @@ func TestSupportBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range maxMessages - 1 {
-		if w := serviceRequest(s, "POST", "/support/reply/TKT-1001", `{"message":"More detail."}`, "cust-002", "CUSTOMER", ""); w.Code != http.StatusOK {
+		if w := serviceRequest(s, fixture{method: "POST", path: "/support/reply/TKT-1001", body: `{"message":"More detail."}`, subject: "cust-002", roles: "CUSTOMER"}); w.Code != http.StatusOK {
 			t.Fatalf("reply %d: %d %s", i+2, w.Code, w.Body)
 		}
 	}
-	if w := serviceRequest(s, "POST", "/support/reply/TKT-1001", `{"message":"One more."}`, "cust-002", "CUSTOMER", ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "ticket_full") {
+	if w := serviceRequest(s, fixture{method: "POST", path: "/support/reply/TKT-1001", body: `{"message":"One more."}`, subject: "cust-002", roles: "CUSTOMER"}); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "ticket_full") {
 		t.Fatalf("reply past the message limit: %d %s", w.Code, w.Body)
 	}
 	placed := []string{}
 	for i := range keptTickets {
-		w := serviceRequest(s, "POST", "/support/tickets", `{"subject":"Question","message":"Hello"}`, "cust-001", "CUSTOMER", "")
+		w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: `{"subject":"Question","message":"Hello"}`, subject: "cust-001", roles: "CUSTOMER"})
 		var created struct {
 			Ticket struct {
 				ID string `json:"id"`
@@ -129,7 +129,7 @@ func TestSupportBounds(t *testing.T) {
 	retained := []string{}
 	after := ""
 	for range keptTickets {
-		w := serviceRequest(s, "GET", "/support/queue?limit=100"+after, "", "support-01", "SUPPORT", "")
+		w := serviceRequest(s, fixture{method: "GET", path: "/support/queue?limit=100" + after, subject: "support-01", roles: "SUPPORT"})
 		var page struct {
 			Items []struct {
 				ID string `json:"id"`
@@ -185,7 +185,7 @@ func TestSupportTicketUnreadableOrdersAnswer(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 		s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: server.URL})
-		w := serviceRequest(s, "POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1001"}`, "cust-001", "CUSTOMER", "")
+		w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1001"}`, subject: "cust-001", roles: "CUSTOMER"})
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "orders_unavailable") {
 			t.Errorf("Orders answering %s: %d %s", answer, w.Code, w.Body)
 		}
@@ -211,7 +211,7 @@ func TestSupportTicketResetDuringOrderCheck(t *testing.T) {
 	}
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		done <- serviceRequest(s, "POST", "/support/tickets", `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1001"}`, "cust-001", "CUSTOMER", "")
+		done <- serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1001"}`, subject: "cust-001", roles: "CUSTOMER"})
 	}()
 	select {
 	case <-started:
@@ -232,7 +232,7 @@ func TestSupportTicketResetDuringOrderCheck(t *testing.T) {
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "orders_unavailable") {
 		t.Fatalf("ticket after reset: %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(s, "GET", "/support/ticket/TKT-1002", "", "support-01", "SUPPORT", ""); w.Code != http.StatusNotFound {
+	if w := serviceRequest(s, fixture{method: "GET", path: "/support/ticket/TKT-1002", subject: "support-01", roles: "SUPPORT"}); w.Code != http.StatusNotFound {
 		t.Fatalf("ticket written after reset: %d %s", w.Code, w.Body)
 	}
 }

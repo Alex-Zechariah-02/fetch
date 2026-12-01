@@ -19,7 +19,6 @@ func riderOrders(t *testing.T, count int) (*Service, *orders) {
 	t.Helper()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
 	d := s.data.(*orders)
-	t.Cleanup(d.close)
 	d.locked(func() {
 		for range count {
 			id := fmt.Sprintf("ORD-%04d", d.next)
@@ -48,7 +47,7 @@ func TestRiderJobsPage(t *testing.T) {
 		Next      string  `json:"next"`
 	}
 	read := func(path string) page {
-		w := serviceRequest(s, "GET", path, "", "rider-01", "RIDER", "")
+		w := serviceRequest(s, fixture{method: "GET", path: path, subject: "rider-01", roles: "RIDER"})
 		var got page
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
@@ -77,7 +76,7 @@ func TestRiderJobsPage(t *testing.T) {
 	}
 	for _, query := range []string{"limit=0", "limit=101", "limit=05", "after=ORD-0000", "page=2"} {
 		t.Run(query, func(t *testing.T) {
-			w := serviceRequest(s, "GET", "/orders/jobs?"+query, "", "rider-01", "RIDER", "")
+			w := serviceRequest(s, fixture{method: "GET", path: "/orders/jobs?" + query, subject: "rider-01", roles: "RIDER"})
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("%s: %d %s", query, w.Code, w.Body)
 			}
@@ -97,7 +96,7 @@ func TestPickupDeliveryLimit(t *testing.T) {
 		}
 	})
 	pickup := func(id, rider string) *httptest.ResponseRecorder {
-		return serviceRequest(s, "POST", "/orders/pickup/"+id, "", rider, "RIDER", "")
+		return serviceRequest(s, fixture{method: "POST", path: "/orders/pickup/" + id, subject: rider, roles: "RIDER"})
 	}
 	for _, id := range ids[:limit] {
 		if w := pickup(id, "rider-01"); w.Code != http.StatusOK {
@@ -110,7 +109,7 @@ func TestPickupDeliveryLimit(t *testing.T) {
 	if w := pickup(ids[limit+1], "rider-02"); w.Code != http.StatusOK {
 		t.Fatalf("another rider: %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(s, "POST", "/orders/deliver/"+ids[0], "", "rider-01", "RIDER", ""); w.Code != http.StatusOK {
+	if w := serviceRequest(s, fixture{method: "POST", path: "/orders/deliver/" + ids[0], subject: "rider-01", roles: "RIDER"}); w.Code != http.StatusOK {
 		t.Fatalf("deliver: %d %s", w.Code, w.Body)
 	}
 	if w := pickup(ids[limit], "rider-01"); w.Code != http.StatusOK {

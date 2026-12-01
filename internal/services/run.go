@@ -48,62 +48,95 @@ func (s *Service) external(next http.Handler) http.Handler {
 	})
 }
 
-// Run serves the API on listen (see Listen for ingress) and the control
-// endpoints on the loopback address control until ctx ends. When the API takes
-// only the gateway's certificate, a callee of the other services also serves
+// Bound is a service's listeners, bound before it serves: the API, the
+// control endpoints and, for a callee behind TLS, /internal/ alone on
+// InternalHost at the API's port. Run serves and closes them.
+type Bound struct {
+	api, control, internal net.Listener
+}
+
+// API is the address the API listener holds.
+func (b *Bound) API() string { return b.api.Addr().String() }
+
+// Control is the address the control listener holds.
+func (b *Bound) Control() string { return b.control.Addr().String() }
+
+// Close frees every listener of b.
+func (b *Bound) Close() error {
+	var err error
+	for _, l := range []net.Listener{b.api, b.control, b.internal} {
+		if l != nil {
+			err = errors.Join(err, l.Close())
+		}
+	}
+	return err
+}
+
+// Bind opens s's API on listen (see Listen for ingress) and its control
+// endpoints on the loopback address control. When the API takes only the
+// gateway's certificate, a callee of the other services also listens for
 // /internal/ alone on 127.0.0.1 at the API's port, where those calls arrive.
-func Run(ctx context.Context, s *Service, listen, control string, secret []byte, ingress Ingress) error {
-	if closer, ok := s.data.(interface{ close() }); ok {
-		defer closer.close()
-	}
-	if s.guard != nil {
-		defer s.guard.Close()
-	}
-	if len(secret) < minSecret || len(secret) > maxSecret {
-		return errors.New("control secret must contain 32 to 4096 bytes")
-	}
+// On an error nothing stays bound.
+func Bind(s *Service, listen, control string, ingress Ingress) (*Bound, error) {
 	if address, err := netip.ParseAddrPort(control); err != nil || !address.Addr().IsLoopback() {
-		return errors.New("the control listener must be a literal loopback address")
+		return nil, errors.New("the control listener must be a literal loopback address")
 	}
 	// On InternalHost the services call each other in plain HTTP at the API's
 	// port, which a TLS listener there would already hold.
 	if address, err := netip.ParseAddrPort(listen); err == nil && address.Addr().Unmap() == InternalHost && ingress != (Ingress{}) {
-		return errors.New("TLS takes another address than 127.0.0.1, where the services call each other")
+		return nil, errors.New("TLS takes another address than 127.0.0.1, where the services call each other")
 	}
-	listeners := []net.Listener{}
-	defer func() {
-		for _, l := range listeners {
-			// #nosec G104 -- Shutdown closed the served ones; this frees those bound before a failure
-			l.Close()
-		}
-	}()
-	listener, err := Listen(listen, ingress)
+	api, err := Listen(listen, ingress)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	listeners = append(listeners, listener)
+	b := &Bound{api: api}
+	if b.control, err = Listen(control, Ingress{}); err != nil {
+		return nil, errors.Join(err, b.Close())
+	}
+	if ingress == (Ingress{}) || !called(s.name) {
+		return b, nil
+	}
+	tcpAddr, ok := api.Addr().(*net.TCPAddr)
+	if !ok {
+		return nil, errors.Join(errors.New("API listener does not expose a TCP address"), b.Close())
+	}
+	internal := netip.AddrPortFrom(InternalHost, uint16(tcpAddr.Port)).String() // #nosec G115 -- a TCP port fits 16 bits
+	if b.internal, err = Listen(internal, Ingress{}); err != nil {
+		return nil, errors.Join(err, b.Close())
+	}
+	return b, nil
+}
+
+// close stops s's background work and closes its security log; later calls
+// do nothing.
+func (s *Service) close() {
+	s.closing.Do(func() {
+		if closer, ok := s.data.(interface{ close() }); ok {
+			closer.close()
+		}
+		if s.guard != nil {
+			s.guard.Close()
+		}
+	})
+}
+
+// Run serves s on the listeners of b until ctx ends, then shuts them down
+// together; it closes b in every case.
+func Run(ctx context.Context, s *Service, b *Bound, secret []byte) error {
+	defer s.close()
+	if len(secret) < minSecret || len(secret) > maxSecret {
+		return errors.Join(errors.New("control secret must contain 32 to 4096 bytes"), b.Close())
+	}
 	api := s.api()
-	if ingress != (Ingress{}) {
-		// The gateway-facing TLS listener serves no /internal/ path: those
-		// calls arrive only on the loopback listener below.
-		api = s.external(api)
-	}
+	listeners := []net.Listener{b.api, b.control}
 	handlers := []http.Handler{api, s.Control(secret)}
-	addresses := []string{control}
-	if ingress != (Ingress{}) && called(s.name) {
-		tcpAddr, ok := listener.Addr().(*net.TCPAddr)
-		if !ok {
-			return errors.New("API listener does not expose a TCP address")
-		}
+	if b.internal != nil {
+		// The gateway-facing TLS listener serves no /internal/ path: those
+		// calls arrive only on the loopback listener.
+		handlers[0] = s.external(api)
+		listeners = append(listeners, b.internal)
 		handlers = append(handlers, s.internal())
-		addresses = append(addresses, netip.AddrPortFrom(InternalHost, uint16(tcpAddr.Port)).String()) // #nosec G115 -- a TCP port fits 16 bits
-	}
-	for _, address := range addresses {
-		listener, err := Listen(address, Ingress{})
-		if err != nil {
-			return err
-		}
-		listeners = append(listeners, listener)
 	}
 	// A gateway reuses its connections to the APIs and must close them
 	// before the API does; without IdleTimeout, net/http would close idle

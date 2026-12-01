@@ -19,31 +19,14 @@ import (
 	"time"
 )
 
-// freeAddress is a loopback address with a port nothing listens on now.
-func freeAddress(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+// answers reports whether address accepts a connection.
+func answers(address string) bool {
+	conn, err := net.DialTimeout("tcp", address, time.Second)
 	if err != nil {
-		t.Fatal(err)
+		return false
 	}
-	defer listener.Close()
-	return listener.Addr().String()
-}
-
-// answers reports whether address accepts a connection within wait,
-// trying once when wait is zero.
-func answers(address string, wait time.Duration) bool {
-	deadline := time.Now().Add(wait)
-	for {
-		if conn, err := net.DialTimeout("tcp", address, time.Second); err == nil {
-			conn.Close()
-			return true
-		}
-		if !time.Now().Before(deadline) {
-			return false
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	conn.Close()
+	return true
 }
 
 func TestInventoryPublicContract(t *testing.T) {
@@ -175,22 +158,31 @@ func TestServiceRunStopsOwnedListeners(t *testing.T) {
 	// Real listener lifecycle, with addresses allocated independently of the
 	// frontend's fixed ports.
 	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
-	listen, control := freeAddress(t), freeAddress(t)
+	bound, err := Bind(s, "127.0.0.1:0", "127.0.0.1:0", Ingress{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listen, control := bound.API(), bound.Control()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, s, listen, control, testSecret, Ingress{}) }()
+	go func() { done <- Run(ctx, s, bound, testSecret) }()
 	for _, address := range []string{listen, control} {
-		if !answers(address, 5*time.Second) {
+		if !answers(address) {
 			cancel()
-			t.Fatalf("%s never listened: %v", address, <-done)
+			t.Fatalf("%s does not answer while Run serves it: %v", address, <-done)
 		}
 	}
 	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after its context ended")
 	}
 	for _, address := range []string{listen, control} {
-		if answers(address, 0) {
+		if answers(address) {
 			t.Errorf("%s still listens after Run returned", address)
 		}
 	}
@@ -199,10 +191,10 @@ func TestServiceRunStopsOwnedListeners(t *testing.T) {
 	// loopback address passes this check (and stops at the missing files).
 	tls := Ingress{Certificate: "cert.pem", Key: "key.pem", ClientCA: "ca.pem"}
 	const refused = "another address than 127.0.0.1"
-	if err := Run(ctx, s, "127.0.0.1:0", "127.0.0.1:0", testSecret, tls); err == nil || !strings.Contains(err.Error(), refused) {
+	if _, err := Bind(s, "127.0.0.1:0", "127.0.0.1:0", tls); err == nil || !strings.Contains(err.Error(), refused) {
 		t.Fatalf("TLS on 127.0.0.1: %v", err)
 	}
-	if err := Run(ctx, s, "127.0.0.3:0", "127.0.0.1:0", testSecret, tls); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := Bind(s, "127.0.0.3:0", "127.0.0.1:0", tls); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("TLS on 127.0.0.3: %v", err)
 	}
 	// Every interface, and a network address this machine could bind, are
@@ -212,7 +204,7 @@ func TestServiceRunStopsOwnedListeners(t *testing.T) {
 		{"0.0.0.0:0", `"0.0.0.0:0": an API listens on one interface's literal IP address and a port`},
 		{network, network + " is not a loopback address: set -tls-cert, -tls-key and -client-ca so only the gateway can connect"},
 	} {
-		if err := Run(ctx, s, tc.listen, "127.0.0.1:0", testSecret, Ingress{}); err == nil || err.Error() != tc.want {
+		if _, err := Bind(s, tc.listen, "127.0.0.1:0", Ingress{}); err == nil || err.Error() != tc.want {
 			t.Fatalf("service listener %s: %v", tc.listen, err)
 		}
 	}
@@ -292,7 +284,7 @@ func TestInventoryStockHonorsGatewayPermissionAndMerchantOwnership(t *testing.T)
 		{"GET", "", "ops-01", "OPERATIONS", http.StatusOK},
 		{"GET", "", "", "", http.StatusNotFound},
 	} {
-		response := serviceRequest(s, tc.method, "/inventory/stock/ITM-501", tc.body, tc.subject, tc.roles, "")
+		response := serviceRequest(s, fixture{method: tc.method, path: "/inventory/stock/ITM-501", body: tc.body, subject: tc.subject, roles: tc.roles})
 		if response.Code != tc.status {
 			t.Errorf("%s role=%s stock: %d want %d", tc.method, tc.roles, response.Code, tc.status)
 		}

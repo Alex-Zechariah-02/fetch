@@ -24,7 +24,7 @@ func TestReadsShareTheLock(t *testing.T) {
 	defer s.mu.RUnlock()
 	done := make(chan int, 1)
 	go func() {
-		done <- serviceRequest(s, "GET", "/inventory/categories", "", "", "", "").Code
+		done <- serviceRequest(s, fixture{method: "GET", path: "/inventory/categories"}).Code
 	}()
 	select {
 	case code := <-done:
@@ -60,7 +60,7 @@ func TestBodyNotReadWhereNoneIsTaken(t *testing.T) {
 // would serve it; the gateway-facing TLS listener serves no internal path.
 func TestTableDecidesRoutes(t *testing.T) {
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
-	if w := serviceRequest(s, "HEAD", "/orders/wallet", "", "cust-001", "CUSTOMER", ""); w.Code != http.StatusNotFound {
+	if w := serviceRequest(s, fixture{method: "HEAD", path: "/orders/wallet", subject: "cust-001", roles: "CUSTOMER"}); w.Code != http.StatusNotFound {
 		t.Fatalf("an unlisted method was served: %d", w.Code)
 	}
 	r := httptest.NewRequest("GET", "/internal/orders", nil)
@@ -91,7 +91,7 @@ func TestSignInBusyRefused(t *testing.T) {
 	}
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		done <- serviceRequest(s, "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`, "", "", "")
+		done <- serviceRequest(s, fixture{method: "POST", path: "/accounts/login", body: `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`})
 	}()
 	select {
 	case <-started:
@@ -100,7 +100,7 @@ func TestSignInBusyRefused(t *testing.T) {
 	}
 	read := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		read <- serviceRequest(s, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", "")
+		read <- serviceRequest(s, fixture{method: "GET", path: "/accounts/me", subject: "cust-001", roles: "CUSTOMER"})
 	}()
 	select {
 	case w := <-read:
@@ -141,7 +141,7 @@ func TestMerchantOrdersPage(t *testing.T) {
 		Items []Order `json:"items"`
 		Next  string  `json:"next"`
 	}
-	w := serviceRequest(s, "GET", "/orders/merchant", "", "merchant-001", "MERCHANT", "")
+	w := serviceRequest(s, fixture{method: "GET", path: "/orders/merchant", subject: "merchant-001", roles: "MERCHANT"})
 	if json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Items) != boardPage || page.Next == "" || page.Items[0].ID != "ORD-1001" {
 		t.Fatalf("first page: %d items, next %q", len(page.Items), page.Next)
 	}
@@ -161,7 +161,7 @@ func TestMerchantOrdersPage(t *testing.T) {
 		}
 		cursors[after] = true
 		page.Next = ""
-		w = serviceRequest(s, "GET", "/orders/merchant?limit=100&after="+after, "", "merchant-001", "MERCHANT", "")
+		w = serviceRequest(s, fixture{method: "GET", path: "/orders/merchant?limit=100&after=" + after, subject: "merchant-001", roles: "MERCHANT"})
 		if json.Unmarshal(w.Body.Bytes(), &page) != nil || w.Code != http.StatusOK {
 			t.Fatalf("page after %s: %d %s", after, w.Code, w.Body)
 		}
@@ -182,7 +182,7 @@ func TestMerchantOrdersPage(t *testing.T) {
 // an API receipt.
 func TestInternalReceiptsKeptApart(t *testing.T) {
 	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
-	serviceRequest(s, "GET", "/inventory/categories", "", "", "", "")
+	serviceRequest(s, fixture{method: "GET", path: "/inventory/categories"})
 	for range maxReceipts + 1 {
 		reserveRequest(s, "GET", "/internal/merchants/MER-001", "", "")
 	}
@@ -273,7 +273,7 @@ func TestReportRefusesMixedOrBadPages(t *testing.T) {
 			served++
 		}))
 		reports := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
-		w := serviceRequest(reports, "GET", "/reports/summary", "", "ops-01", "OPERATIONS", "")
+		w := serviceRequest(reports, fixture{method: "GET", path: "/reports/summary", subject: "ops-01", roles: "OPERATIONS"})
 		server.Close()
 		if w.Code != tc.status {
 			t.Errorf("pages %v: %d %s", tc.pages, w.Code, w.Body)

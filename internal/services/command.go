@@ -161,8 +161,13 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 	if *measure {
 		transport += ", measurement mode"
 	}
-	fmt.Fprintf(output, "starting %s; api %s (%s); control %s\n", name, *listen, transport, *control)
-	return Run(ctx, service, *listen, *control, secret, ingress)
+	bound, err := Bind(service, *listen, *control, ingress)
+	if err != nil {
+		service.close()
+		return err
+	}
+	fmt.Fprintf(output, "starting %s; api %s (%s); control %s\n", name, bound.API(), transport, bound.Control())
+	return Run(ctx, service, bound, secret)
 }
 
 // commandKeys reads service name's internal call keys from folder, which a

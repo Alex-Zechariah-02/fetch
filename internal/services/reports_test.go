@@ -24,35 +24,31 @@ func TestReportsContractAndLiveOrders(t *testing.T) {
 	_, orderService := newCommerce(t)
 	server := httptest.NewServer(orderService)
 	defer server.Close()
-	reportService, err := New(Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reportService.data.(*reports).close()
+	reportService := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
 	for _, tc := range []struct{ path, subject, roles string }{
 		{"/reports/merchant?" + seedWindow(), "merchant-001", "MERCHANT"},
 		{"/reports/summary?" + seedWindow(), "ops-01", "OPERATIONS"},
 		{"/reports/sales?" + seedWindow(), "ops-01", "OPERATIONS"},
 		{"/reports/top-items?" + seedWindow() + "&limit=3", "ops-01", "OPERATIONS"},
 	} {
-		w := serviceRequest(reportService, "GET", tc.path, "", tc.subject, tc.roles, "")
+		w := serviceRequest(reportService, fixture{method: "GET", path: tc.path, subject: tc.subject, roles: tc.roles})
 		if w.Code != http.StatusOK || w.Header().Get("X-Service") != "reports" {
 			t.Fatalf("%s: %d %s", tc.path, w.Code, w.Body)
 		}
 	}
 	// Without from, the window is the 90 days ending at to, whatever today is.
-	w := serviceRequest(reportService, "GET", "/reports/summary?to=2026-03-31", "", "ops-01", "OPERATIONS", "")
+	w := serviceRequest(reportService, fixture{method: "GET", path: "/reports/summary?to=2026-03-31", subject: "ops-01", roles: "OPERATIONS"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"from":"2026-01-01"`) {
 		t.Errorf("to without from: %d %s", w.Code, w.Body)
 	}
 	for _, path := range []string{"/reports/summary?from=2026-02-30", "/reports/summary?from=2026-10-31&to=2026-10-01", "/reports/top-items?limit=101", "/reports/sales?from=x&from=y"} {
-		w := serviceRequest(reportService, "GET", path, "", "ops-01", "OPERATIONS", "")
+		w := serviceRequest(reportService, fixture{method: "GET", path: path, subject: "ops-01", roles: "OPERATIONS"})
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid_query") {
 			t.Errorf("query %s: %d %s", path, w.Code, w.Body)
 		}
 	}
 	read := func() (int, int64) {
-		w := serviceRequest(reportService, "GET", "/reports/summary?"+seedWindow(), "", "ops-01", "OPERATIONS", "")
+		w := serviceRequest(reportService, fixture{method: "GET", path: "/reports/summary?" + seedWindow(), subject: "ops-01", roles: "OPERATIONS"})
 		var result struct {
 			Orders  int
 			Revenue int64 `json:"revenue_sen"`
@@ -63,7 +59,7 @@ func TestReportsContractAndLiveOrders(t *testing.T) {
 		return result.Orders, result.Revenue
 	}
 	before, revenue := read()
-	w = serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "reports-live-checkout")
+	w = serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "reports-live-checkout"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("live order: %d %s", w.Code, w.Body)
 	}
@@ -78,11 +74,7 @@ func TestReportsContractAndLiveOrders(t *testing.T) {
 func TestReportsRecordCallerCancellation(t *testing.T) {
 	_, orderService := newCommerce(t)
 	server := httptest.NewServer(orderService)
-	reportService, err := New(Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reportService.data.(*reports).close()
+	reportService := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	request := httptest.NewRequest("GET", "/reports/summary", nil).WithContext(ctx)
@@ -90,7 +82,7 @@ func TestReportsRecordCallerCancellation(t *testing.T) {
 	request.Header.Set("X-Gateway-Roles", "OPERATIONS")
 	reportService.ServeHTTP(httptest.NewRecorder(), request)
 	server.Close()
-	outage := serviceRequest(reportService, "GET", "/reports/summary", "", "ops-01", "OPERATIONS", "")
+	outage := serviceRequest(reportService, fixture{method: "GET", path: "/reports/summary", subject: "ops-01", roles: "OPERATIONS"})
 	if outage.Code != http.StatusServiceUnavailable || !strings.Contains(outage.Body.String(), "orders_unavailable") {
 		t.Fatalf("Orders outage: %d %s", outage.Code, outage.Body)
 	}
@@ -107,27 +99,23 @@ func TestPlatformReportsHonorGatewayPermission(t *testing.T) {
 	_, orderService := newCommerce(t)
 	server := httptest.NewServer(orderService)
 	defer server.Close()
-	reportService, err := New(Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reportService.data.(*reports).close()
+	reportService := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
 	for _, caller := range []struct{ subject, roles string }{{"cust-001", "CUSTOMER"}, {"rider-01", "RIDER"}, {"merchant-001", "MERCHANT"}, {"support-01", "SUPPORT"}, {"ops-01", "OPERATIONS"}} {
 		for _, path := range []string{"/reports/summary", "/reports/sales", "/reports/top-items"} {
-			response := serviceRequest(reportService, "GET", path, "", caller.subject, caller.roles, "")
+			response := serviceRequest(reportService, fixture{method: "GET", path: path, subject: caller.subject, roles: caller.roles})
 			if response.Code != http.StatusOK {
 				t.Errorf("gateway-permitted %s %s: %d", caller.roles, path, response.Code)
 			}
 		}
 	}
-	if response := serviceRequest(reportService, "GET", "/reports/summary", "", "", "OPERATIONS", ""); response.Code != http.StatusNotFound {
+	if response := serviceRequest(reportService, fixture{method: "GET", path: "/reports/summary", roles: "OPERATIONS"}); response.Code != http.StatusNotFound {
 		t.Fatal("Reports accepted missing forwarded identity")
 	}
-	if response := serviceRequest(reportService, "GET", "/reports/merchant", "", "cust-001", "CUSTOMER", ""); response.Code != http.StatusNotFound {
+	if response := serviceRequest(reportService, fixture{method: "GET", path: "/reports/merchant", subject: "cust-001", roles: "CUSTOMER"}); response.Code != http.StatusNotFound {
 		t.Fatal("customer acquired an unowned merchant report")
 	}
 	for _, owner := range []struct{ subject, merchant string }{{"merchant-001", "MER-001"}, {"merchant-005", "MER-005"}} {
-		response := serviceRequest(reportService, "GET", "/reports/merchant", "", owner.subject, "MERCHANT", "")
+		response := serviceRequest(reportService, fixture{method: "GET", path: "/reports/merchant", subject: owner.subject, roles: "MERCHANT"})
 		var view struct {
 			Merchant string `json:"merchant"`
 		}

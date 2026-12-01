@@ -34,11 +34,7 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	t.Cleanup(release)
-	orderService, err := New(Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(orderService.data.(*orders).close)
+	orderService := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
 	reached := func(what string) {
 		t.Helper()
 		select {
@@ -49,7 +45,7 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 	}
 	const key = "lock-released-checkout"
 	checkout := func() *httptest.ResponseRecorder {
-		return serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", key)
+		return serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: key})
 	}
 
 	var first, quote, second *httptest.ResponseRecorder
@@ -57,14 +53,14 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 	wg.Go(func() { first = checkout() })
 	reached("the checkout")
 	wg.Go(func() {
-		quote = serviceRequest(orderService, "GET", "/orders/quote?merchant=MER-001", "", "cust-003", "CUSTOMER", "")
+		quote = serviceRequest(orderService, fixture{method: "GET", path: "/orders/quote?merchant=MER-001", subject: "cust-003", roles: "CUSTOMER"})
 	})
 	reached("the quote")
 	wg.Go(func() { second = checkout() })
 
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		answered <- serviceRequest(orderService, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
+		answered <- serviceRequest(orderService, fixture{method: "GET", path: "/orders/wallet", subject: "cust-003", roles: "CUSTOMER"})
 	}()
 	select {
 	case w := <-answered:
@@ -95,7 +91,7 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 	count := 0
 	after := ""
 	for {
-		w := serviceRequest(orderService, "GET", "/orders/mine?limit=100"+after, "", "cust-003", "CUSTOMER", "")
+		w := serviceRequest(orderService, fixture{method: "GET", path: "/orders/mine?limit=100" + after, subject: "cust-003", roles: "CUSTOMER"})
 		var page struct {
 			Items []Order `json:"items"`
 			Next  string  `json:"next"`

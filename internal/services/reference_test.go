@@ -13,7 +13,6 @@ func TestTicketOrderReference(t *testing.T) {
 	t.Parallel()
 	ordersAPI := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
 	d := ordersAPI.data.(*orders)
-	t.Cleanup(d.close)
 	d.locked(func() {
 		d.list = append(d.list, Order{ID: "ORD-10000", Customer: "cust-001", Status: "placed"})
 		d.index["ORD-10000"] = len(d.list) - 1
@@ -34,7 +33,7 @@ func TestTicketOrderReference(t *testing.T) {
 	} {
 		t.Run(tc.order, func(t *testing.T) {
 			body := `{"subject":"Delivery question","message":"Where is it?","order":"` + tc.order + `"}`
-			w := serviceRequest(s, "POST", "/support/tickets", body, "cust-001", "CUSTOMER", "")
+			w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: body, subject: "cust-001", roles: "CUSTOMER"})
 			if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.contains) {
 				t.Fatalf("%s: %d %s", tc.order, w.Code, w.Body)
 			}

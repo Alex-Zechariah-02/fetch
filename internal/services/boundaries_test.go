@@ -16,12 +16,12 @@ import (
 func TestServiceJSONBoundaries(t *testing.T) {
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	for _, body := range []string{`null`, `{"subject":"A valid title","message":"\ud800"}`, `{"subject":"A valid title","message":"\udc00"}`, "{\"subject\":\"A valid title\",\"message\":\"" + string([]byte{255}) + "\"}", `{"Subject":"A valid title","message":"text"}`, `{"subject":"A valid title","message":"text","message":"again"}`} {
-		w := serviceRequest(s, "POST", "/support/tickets", body, "cust-001", "CUSTOMER", "")
+		w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: body, subject: "cust-001", roles: "CUSTOMER"})
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("ambiguous JSON accepted: %d %s", w.Code, w.Body)
 		}
 	}
-	w := serviceRequest(s, "POST", "/support/tickets", `{"subject":"A valid title","message":"The literal \\ud800 is printed."}`, "cust-001", "CUSTOMER", "")
+	w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: `{"subject":"A valid title","message":"The literal \\ud800 is printed."}`, subject: "cust-001", roles: "CUSTOMER"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("literal escape refused: %d %s", w.Code, w.Body)
 	}
@@ -31,7 +31,7 @@ func TestServiceRequestFieldsAreNotNullable(t *testing.T) {
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	for _, member := range []string{`"order":null`, `"request_ref":null`} {
 		body := `{"subject":"Delivery question","message":"Please help",` + member + `}`
-		w := serviceRequest(s, "POST", "/support/tickets", body, "cust-001", "CUSTOMER", "")
+		w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: body, subject: "cust-001", roles: "CUSTOMER"})
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("nullable request member accepted: %d", w.Code)
 		}
@@ -41,7 +41,7 @@ func TestServiceRequestFieldsAreNotNullable(t *testing.T) {
 func TestServiceWriteQueryAndMediaBoundaries(t *testing.T) {
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	body := `{"subject":"Delivery question","message":"Where is my order?"}`
-	if w := serviceRequest(s, "POST", "/support/tickets?unknown=x", body, "cust-001", "CUSTOMER", ""); w.Code != http.StatusBadRequest {
+	if w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets?unknown=x", body: body, subject: "cust-001", roles: "CUSTOMER"}); w.Code != http.StatusBadRequest {
 		t.Errorf("write query accepted: %d", w.Code)
 	}
 	for _, types := range [][]string{{"application/json", "text/plain"}, {"application/json; charset=latin1"}, {"application/json; unknown=x"}} {
@@ -77,7 +77,7 @@ func TestServiceBodyLimitsAndResetIsolation(t *testing.T) {
 		if strings.HasPrefix(tc.path, "/inventory/") {
 			method = "PATCH"
 		}
-		w := serviceRequest(tc.s, method, tc.path, strings.Repeat(" ", tc.limit)+`{}`, tc.subject, tc.roles, "")
+		w := serviceRequest(tc.s, fixture{method: method, path: tc.path, body: strings.Repeat(" ", tc.limit) + `{}`, subject: tc.subject, roles: tc.roles})
 		if w.Code != http.StatusRequestEntityTooLarge {
 			t.Errorf("%s limit: %d %s", tc.path, w.Code, w.Body)
 		}
@@ -85,15 +85,15 @@ func TestServiceBodyLimitsAndResetIsolation(t *testing.T) {
 	// Every field at its declared maximum in four-byte characters fits.
 	wide := func(n int) string { return strings.Repeat("\U0001F600", n) }
 	ticket := `{"subject":"` + wide(120) + `","message":"` + wide(2000) + `","order":"ORD-1002","request_ref":"` + wide(64) + `"}`
-	if w := serviceRequest(support, "POST", "/support/tickets", ticket, "cust-002", "CUSTOMER", ""); w.Code != http.StatusCreated {
+	if w := serviceRequest(support, fixture{method: "POST", path: "/support/tickets", body: ticket, subject: "cust-002", roles: "CUSTOMER"}); w.Code != http.StatusCreated {
 		t.Errorf("widest ticket: %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(support, "POST", "/support/reply/TKT-1001", `{"message":"`+wide(2000)+`"}`, "cust-002", "CUSTOMER", ""); w.Code != http.StatusOK {
+	if w := serviceRequest(support, fixture{method: "POST", path: "/support/reply/TKT-1001", body: `{"message":"` + wide(2000) + `"}`, subject: "cust-002", roles: "CUSTOMER"}); w.Code != http.StatusOK {
 		t.Errorf("widest reply: %d %s", w.Code, w.Body)
 	}
 	before := stateSum(t, orders)
 	seed := stateSum(t, inventory)
-	w := serviceRequest(inventory, "PATCH", "/inventory/stock/ITM-501", `{"delta":1}`, "ops-01", "OPERATIONS", "")
+	w := serviceRequest(inventory, fixture{method: "PATCH", path: "/inventory/stock/ITM-501", body: `{"delta":1}`, subject: "ops-01", roles: "OPERATIONS"})
 	if w.Code != http.StatusOK || stateSum(t, inventory) == seed {
 		t.Fatalf("stock change: %d %s", w.Code, w.Body)
 	}
@@ -124,19 +124,19 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 	}))
 	defer server.Close()
 	service := ordersService(t, server.URL)
-	if w := serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "cancel-uncertain-key"); w.Code != http.StatusCreated {
+	if w := serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "cancel-uncertain-key"}); w.Code != http.StatusCreated {
 		t.Fatalf("checkout: %d %s", w.Code, w.Body)
 	}
 	fail.Store(true)
-	w := serviceRequest(service, "POST", "/orders/cancel/ORD-1005", "", "cust-003", "CUSTOMER", "")
+	w := serviceRequest(service, fixture{method: "POST", path: "/orders/cancel/ORD-1005", subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"cancelled"`) {
 		t.Errorf("a completed cancel was answered %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(service, "GET", "/orders/detail/ORD-1005", "", "cust-003", "CUSTOMER", "")
+	w = serviceRequest(service, fixture{method: "GET", path: "/orders/detail/ORD-1005", subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"cancelled"`) {
 		t.Fatalf("cancelled order: %d %s", w.Code, w.Body)
 	}
-	w = serviceRequest(service, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
+	w = serviceRequest(service, fixture{method: "GET", path: "/orders/wallet", subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"balance_sen":10000`) {
 		t.Fatalf("refunded wallet: %d %s", w.Code, w.Body)
 	}
@@ -152,10 +152,15 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 
 func TestServiceControlKeyBound(t *testing.T) {
 	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := Run(ctx, s, "127.0.0.1:0", "127.0.0.1:0", nil, Ingress{}); err == nil || err.Error() != "control secret must contain 32 to 4096 bytes" {
+	bound, err := Bind(s, "127.0.0.1:0", "127.0.0.1:0", Ingress{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), s, bound, nil); err == nil || err.Error() != "control secret must contain 32 to 4096 bytes" {
 		t.Fatalf("an empty control credential was answered %v", err)
+	}
+	if answers(bound.API()) || answers(bound.Control()) {
+		t.Fatal("a refused Run left its listeners open")
 	}
 }
 
@@ -163,11 +168,7 @@ func TestEveryServiceResetReproducesSeed(t *testing.T) {
 	stockService, orderService := newCommerce(t)
 	orderServer := httptest.NewServer(orderService)
 	t.Cleanup(orderServer.Close)
-	reportService, err := New(Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: orderServer.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reportService.data.(*reports).close()
+	reportService := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: orderServer.URL})
 	supportService := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	accountsService, _, _ := accountService(t)
 	services := []*Service{stockService, orderService, reportService, supportService, accountsService}
@@ -175,16 +176,16 @@ func TestEveryServiceResetReproducesSeed(t *testing.T) {
 	for i, service := range services {
 		before[i] = stateSum(t, service)
 	}
-	if w := serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "reset-checkout-identity"); w.Code != http.StatusCreated {
+	if w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "reset-checkout-identity"}); w.Code != http.StatusCreated {
 		t.Fatalf("checkout: %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(supportService, "POST", "/support/tickets", `{"subject":"Delivery question","message":"Please help"}`, "cust-001", "CUSTOMER", ""); w.Code != http.StatusCreated {
+	if w := serviceRequest(supportService, fixture{method: "POST", path: "/support/tickets", body: `{"subject":"Delivery question","message":"Please help"}`, subject: "cust-001", roles: "CUSTOMER"}); w.Code != http.StatusCreated {
 		t.Fatalf("ticket: %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(reportService, "GET", "/reports/summary", "", "ops-01", "OPERATIONS", ""); w.Code != http.StatusOK {
+	if w := serviceRequest(reportService, fixture{method: "GET", path: "/reports/summary", subject: "ops-01", roles: "OPERATIONS"}); w.Code != http.StatusOK {
 		t.Fatalf("summary: %d %s", w.Code, w.Body)
 	}
-	if w := serviceRequest(accountsService, "GET", "/accounts/me", "", "cust-001", "CUSTOMER", ""); w.Code != http.StatusOK {
+	if w := serviceRequest(accountsService, fixture{method: "GET", path: "/accounts/me", subject: "cust-001", roles: "CUSTOMER"}); w.Code != http.StatusOK {
 		t.Fatalf("account: %d %s", w.Code, w.Body)
 	}
 	if stateSum(t, stockService) == before[0] {
@@ -214,6 +215,5 @@ func TestEveryServiceResetReproducesSeed(t *testing.T) {
 func ordersService(t *testing.T, url string) *Service {
 	t.Helper()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
-	t.Cleanup(s.data.(*orders).close)
 	return s
 }

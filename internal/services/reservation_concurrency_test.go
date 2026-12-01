@@ -74,7 +74,7 @@ func TestConcurrentCheckoutReplayAndScope(t *testing.T) {
 	calls := make([]func(), len(responses))
 	for i := range calls {
 		calls[i] = func() {
-			responses[i] = serviceRequest(orderService, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "concurrent-same-checkout")
+			responses[i] = serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "concurrent-same-checkout"})
 		}
 	}
 	together(calls...)
@@ -98,7 +98,7 @@ func TestConcurrentCheckoutReplayAndScope(t *testing.T) {
 	}
 	// Another account has an independent checkout identity even with the same key.
 	body := strings.Replace(checkoutBody, `"wallet"`, `"cash"`, 1)
-	if w := serviceRequest(orderService, "POST", "/orders", body, "cust-001", "CUSTOMER", "concurrent-same-checkout"); w.Code != http.StatusCreated {
+	if w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: body, subject: "cust-001", roles: "CUSTOMER", key: "concurrent-same-checkout"}); w.Code != http.StatusCreated {
 		t.Fatalf("checkout key was shared between accounts: %d", w.Code)
 	}
 	if placed := len(orderService.data.(*orders).list) - seeded; placed != 2 || stockService.data.(*inventory).item("ITM-501").Reserved != 4 {

@@ -17,7 +17,7 @@ func TestResetClearsDataAndReceiptsTogether(t *testing.T) {
 	for round := range 3000 {
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			serviceRequest(s, "POST", "/support/tickets", `{"subject":"Question","message":"Hello"}`, "cust-001", "CUSTOMER", "")
+			serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: `{"subject":"Question","message":"Hello"}`, subject: "cust-001", roles: "CUSTOMER"})
 		})
 		wg.Go(func() {
 			control.ServeHTTP(httptest.NewRecorder(), controlRequest("POST", "/reset"))

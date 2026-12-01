@@ -51,14 +51,14 @@ func TestCheckoutRefusesAMismatchedReservation(t *testing.T) {
 	} {
 		url, releases := tamperedInventory(t, change)
 		service := ordersService(t, url)
-		w := serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "mismatch-checkout-01")
+		w := serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "mismatch-checkout-01"})
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
 		if releases.Load() == 0 {
 			t.Errorf("%s: the mismatched reservation was not released", name)
 		}
-		w = serviceRequest(service, "GET", "/orders/wallet", "", "cust-003", "CUSTOMER", "")
+		w = serviceRequest(service, fixture{method: "GET", path: "/orders/wallet", subject: "cust-003", roles: "CUSTOMER"})
 		if !strings.Contains(w.Body.String(), `"balance_sen":10000`) {
 			t.Errorf("%s: wallet after a refused checkout: %s", name, w.Body)
 		}
@@ -68,7 +68,7 @@ func TestCheckoutRefusesAMismatchedReservation(t *testing.T) {
 func TestCheckoutChargesThePricedLines(t *testing.T) {
 	url, _ := tamperedInventory(t, func(r *reservationResult) { r.Subtotal = 1 })
 	service := ordersService(t, url)
-	w := serviceRequest(service, "POST", "/orders", checkoutBody, "cust-003", "CUSTOMER", "priced-checkout-001")
+	w := serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "priced-checkout-001"})
 	var created struct {
 		Order Order `json:"order"`
 	}

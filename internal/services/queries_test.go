@@ -60,7 +60,7 @@ func TestContractsDeclareQueries(t *testing.T) {
 		}
 		s := services[tc.service]
 		send := func(q url.Values) (int, string) {
-			w := serviceRequest(s, "GET", tc.path+"?"+q.Encode(), "", tc.subject, tc.roles, "")
+			w := serviceRequest(s, fixture{method: "GET", path: tc.path + "?" + q.Encode(), subject: tc.subject, roles: tc.roles})
 			return w.Code, w.Body.String()
 		}
 		if status, body := send(tc.params); status != http.StatusOK {
@@ -112,7 +112,7 @@ func TestStockContractDeclaresZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	// ITM-501 has a stock count, so only the zero can be refused.
-	w := serviceRequest(inventory, "PATCH", "/inventory/stock/ITM-501", `{"delta":0}`, "ops-01", "OPERATIONS", "")
+	w := serviceRequest(inventory, fixture{method: "PATCH", path: "/inventory/stock/ITM-501", body: `{"delta":0}`, subject: "ops-01", roles: "OPERATIONS"})
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"field":"delta"`) {
 		t.Errorf("a zero delta: %d %s", w.Code, w.Body)
 	}
