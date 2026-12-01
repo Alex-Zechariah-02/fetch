@@ -23,13 +23,9 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
-// loadAccounts is how many load accounts measurement mode seeds; limited
-// (load-1000) is the account a load run sends over its rate, the others are
-// its customers.
-const (
-	loadAccounts = 10000
-	limited      = 1000
-)
+// limited (load-1000) is the account a load run sends over its rate; the
+// other services.LoadAccounts accounts are its customers.
+const limited = 1000
 
 // signer is one account a load run signs in as.
 type signer struct {
@@ -60,12 +56,12 @@ func tokens(args []string) error {
 	name := set.String("name", "", "the name or address Fetch's certificate holds (default: the -accounts address)")
 	// Accounts signs in one account at a time (about 0.1 s of Argon2id each), and
 	// tokens live 15 minutes: a run signs in only the customers it needs.
-	customers := set.Int("customers", loadAccounts-1, "how many customers to sign in, the first ones of load-0001 to load-10000 without load-1000")
+	customers := set.Int("customers", services.LoadAccounts-1, "how many customers to sign in, the first ones of load-0001 to load-10000 without load-1000")
 	if err := set.Parse(args); err != nil {
 		return err
 	}
 	target, err := netip.ParseAddrPort(*address)
-	if set.NArg() != 0 || err != nil || *out == "" || *customers < 1 || *customers > loadAccounts-1 {
+	if set.NArg() != 0 || err != nil || *out == "" || *customers < 1 || *customers > services.LoadAccounts-1 {
 		return errors.New("use: demo tokens -accounts IP:PORT -certs DIR -out FILE [-name NAME] [-customers 1-9999]")
 	}
 	if *name == "" {

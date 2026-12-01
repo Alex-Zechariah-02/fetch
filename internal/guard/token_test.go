@@ -32,7 +32,7 @@ func TestVerifyRefusesForgedTokens(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		payload, _ := json.Marshal(map[string]any{"iss": issuer, "aud": audience, "sub": subject, "exp": now.Add(time.Minute).Unix()})
+		payload, _ := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": subject, "exp": now.Add(time.Minute).Unix()})
 		signed, err := signer.Sign(payload)
 		if err != nil {
 			t.Fatal(err)
@@ -77,7 +77,7 @@ func TestVerifyRefusesForgedTokens(t *testing.T) {
 func TestClaimsLeeway(t *testing.T) {
 	now := time.Now()
 	claims := func(exp, nbf time.Time) []byte {
-		payload, _ := json.Marshal(map[string]any{"iss": issuer, "aud": audience, "sub": "cust-001", "exp": exp.Unix(), "nbf": nbf.Unix()})
+		payload, _ := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": "cust-001", "exp": exp.Unix(), "nbf": nbf.Unix()})
 		return payload
 	}
 	for _, tc := range []struct {
@@ -143,7 +143,7 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 	// Claim payload structure, numericDate bounds/fractions, and subject bounds.
 	expFuture := now.Add(time.Hour).Unix()
 	claim := func(sub string, exp any) []byte {
-		data, _ := json.Marshal(map[string]any{"iss": issuer, "aud": audience, "sub": sub, "exp": exp})
+		data, _ := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": sub, "exp": exp})
 		return data
 	}
 	for _, tc := range []struct {
@@ -153,16 +153,16 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 		want    string
 	}{
 		{"null claims", []byte("null"), now, "invalid_claims"},
-		{"duplicate claim member", []byte(fmt.Sprintf(`{"iss":"%s","aud":"%s","sub":"a","sub":"b","exp":%d}`, issuer, audience, expFuture)), now, "invalid_claims"},
+		{"duplicate claim member", []byte(fmt.Sprintf(`{"iss":"%s","aud":"%s","sub":"a","sub":"b","exp":%d}`, Issuer, Audience, expFuture)), now, "invalid_claims"},
 		{"non-numeric exp", claim("cust-001", "soon"), now, "invalid_claims"},
 		{"negative exp", claim("cust-001", -1), now, "invalid_claims"},
 		{"zero exp within leeway", claim("cust-001", 0), time.Unix(0, 0), ""},
 		{"max numericDate exp", claim("cust-001", maxNumericDate), now, ""},
 		{"above max numericDate exp", claim("cust-001", float64(maxNumericDate)+1), now, "invalid_claims"},
-		{"fractional exp preserved", []byte(fmt.Sprintf(`{"iss":"%s","aud":"%s","sub":"cust-001","exp":1000.9}`, issuer, audience)), time.Unix(1060, 500_000_000), ""},
+		{"fractional exp preserved", []byte(fmt.Sprintf(`{"iss":"%s","aud":"%s","sub":"cust-001","exp":1000.9}`, Issuer, Audience)), time.Unix(1060, 500_000_000), ""},
 		{"empty subject", claim("", expFuture), now, "invalid_claims"},
-		{"subject at max length", claim(strings.Repeat("a", maxSubject), expFuture), now, ""},
-		{"subject over max length", claim(strings.Repeat("a", maxSubject+1), expFuture), now, "invalid_claims"},
+		{"subject at max length", claim(strings.Repeat("a", MaxSubject), expFuture), now, ""},
+		{"subject over max length", claim(strings.Repeat("a", MaxSubject+1), expFuture), now, "invalid_claims"},
 		{"subject with space", claim("a b", expFuture), now, "invalid_claims"},
 		{"subject with DEL", claim("a\x7fb", expFuture), now, "invalid_claims"},
 		{"subject boundary bang 0x21", claim("!", expFuture), now, ""},

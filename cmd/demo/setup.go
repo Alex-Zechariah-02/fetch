@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 	"github.com/go-jose/go-jose/v4"
 )
 
@@ -245,7 +246,7 @@ func gatewaySettings(files gatewayFiles, keys gatewayKeys, data map[string]any, 
 		"audit_log":      files.audit,
 		"admin_listen":   adminListen,
 		"metrics_listen": metricsListen,
-		"jwt":            map[string]any{"issuer": issuerName, "audience": audience, "keys": []trustedKey{keys.accounts}},
+		"jwt":            map[string]any{"issuer": guard.Issuer, "audience": guard.Audience, "keys": []trustedKey{keys.accounts}},
 	}
 	if files.dashboard != "" {
 		controller["admin_ui"] = files.dashboard

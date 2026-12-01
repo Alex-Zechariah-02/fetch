@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
 
 // decoded is the part of a policy document these tests compare.
@@ -83,14 +85,14 @@ func TestDenyAllDeniesEverything(t *testing.T) {
 
 func TestValidSubject(t *testing.T) {
 	for subject, want := range map[string]bool{
-		"staff-01":                        true,
-		"":                                false,
-		"has space":                       false,
-		"tab\there":                       false,
-		strings.Repeat("a", maxSubject+1): false,
-		"é":                               false,
-		"x" + string(rune(0x7f)):          false,
-		strings.Repeat("a", maxSubject):   true,
+		"staff-01":                              true,
+		"":                                      false,
+		"has space":                             false,
+		"tab\there":                             false,
+		strings.Repeat("a", guard.MaxSubject+1): false,
+		"é":                                     false,
+		"x" + string(rune(0x7f)):                false,
+		strings.Repeat("a", guard.MaxSubject):   true,
 	} {
 		if validSubject(subject) != want {
 			t.Errorf("validSubject(%q) = %v", subject, !want)

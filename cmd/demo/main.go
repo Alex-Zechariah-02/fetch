@@ -32,8 +32,6 @@ var (
 )
 
 const (
-	issuerName  = "fetch-accounts"
-	audience    = "fetch-gateway"
 	maxTokenTTL = 15 * time.Minute
 )
 

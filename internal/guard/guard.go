@@ -35,7 +35,7 @@ const (
 	maxBlocked = 10000
 	// maxBlockedBytes fits maxBlocked IDs of maxSubject bytes, each quoted
 	// and followed by a comma, inside the brackets.
-	maxBlockedBytes = maxBlocked*(maxSubject+3) + 2
+	maxBlockedBytes = maxBlocked*(MaxSubject+3) + 2
 	// maxInFlight is the gateway's default data.max_in_flight: past it a
 	// request is refused 503 before its token is checked, so excess load
 	// costs as little as possible.

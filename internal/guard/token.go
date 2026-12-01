@@ -24,18 +24,21 @@ import (
 // The Fetch token profile (contract section 2): every API accepts the tokens
 // Accounts issues for the gateway, so one token works in every mode.
 const (
-	issuer   = "fetch-accounts"
-	audience = "fetch-gateway"
+	// Issuer is the iss claim Accounts signs and the guard requires.
+	Issuer = "fetch-accounts"
+	// Audience is the aud claim Accounts signs and the guard requires.
+	Audience = "fetch-gateway"
+	// MaxSubject is the longest sub claim, in bytes, the guard accepts.
+	MaxSubject = 128
 )
 
 const (
 	// 4096 bytes caps the header memory and parsing cost of one request.
 	maxTokenBytes = 4096
 	// 64 roles caps the sorting, logging and header building one token causes.
-	maxRoles   = 64
-	maxRole    = 64
-	maxKid     = 64
-	maxSubject = 128
+	maxRoles = 64
+	maxRole  = 64
+	maxKid   = 64
 	// Far-future exp and nbf values are refused, so a token's validity has a ceiling.
 	maxNumericDate = 253402300799 // 9999-12-31T23:59:59Z
 	// minRSABits is the smallest standard RSA key; maxRSABits caps verify cost.
@@ -182,7 +185,7 @@ func checkClaims(payload []byte, now time.Time) (identity, string) {
 	switch {
 	case !subjectID(subject) || !hasExpiry || !validStart || !hasIssuer || !validRoles:
 		return identity{}, "invalid_claims"
-	case claimed != issuer:
+	case claimed != Issuer:
 		return identity{}, "wrong_issuer"
 	}
 	if reason := checkAudience(claims["aud"]); reason != "" {
@@ -225,7 +228,7 @@ func roleClaim(claims map[string]any) ([]string, bool) {
 func checkAudience(value any) string {
 	switch claimed := value.(type) {
 	case string:
-		if claimed != audience {
+		if claimed != Audience {
 			return "wrong_audience"
 		}
 		return ""
@@ -236,7 +239,7 @@ func checkAudience(value any) string {
 			if !ok {
 				return "invalid_claims"
 			}
-			named = named || name == audience
+			named = named || name == Audience
 		}
 		if !named {
 			return "wrong_audience"
@@ -257,10 +260,10 @@ func numericDate(value any) (time.Time, bool) {
 	return time.Unix(int64(whole), int64(math.Round((seconds-whole)*1e9))), true
 }
 
-// subjectID accepts 1 to maxSubject printable ASCII characters, no spaces,
+// subjectID accepts 1 to MaxSubject printable ASCII characters, no spaces,
 // so a subject is safe to log and to pass on in a header.
 func subjectID(id string) bool {
-	if id == "" || len(id) > maxSubject {
+	if id == "" || len(id) > MaxSubject {
 		return false
 	}
 	for i := 0; i < len(id); i++ {

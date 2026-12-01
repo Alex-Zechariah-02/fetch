@@ -11,10 +11,10 @@ import (
 // walletSeed is every seeded customer's opening wallet balance, in sen.
 const walletSeed = 10000
 
-// loadAccounts is the number of measurement-mode accounts: enough that the
+// LoadAccounts is the number of measurement-mode accounts: enough that the
 // full mix stays under each account's own checkout rate up to about 8,300
 // requests/s.
-const loadAccounts = 10000
+const LoadAccounts = 10000
 
 type User struct {
 	ID       string   `json:"id"`
@@ -48,8 +48,8 @@ func Users() []User {
 // loadUsers are the CUSTOMER accounts load-0001 to load-10000, which exist
 // only in measurement mode and share the demo password.
 func loadUsers() []User {
-	users := make([]User, 0, loadAccounts)
-	for i := 1; i <= loadAccounts; i++ {
+	users := make([]User, 0, LoadAccounts)
+	for i := 1; i <= LoadAccounts; i++ {
 		users = append(users, User{fmt.Sprintf("load-%04d", i), fmt.Sprintf("Load %d", i), fmt.Sprintf("load%04d@fetch.test", i), []string{"CUSTOMER"}, nil, "/"})
 	}
 	return users

@@ -19,6 +19,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
 // accountsServer is a stand-in Accounts over TLS that admits only clients
@@ -99,7 +101,7 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Customer 999 (index 998) is load-0999 and the next is load-1001: load-1000 is the limited account only.
-	checkCustomers(t, file.Customers, loadAccounts-1)
+	checkCustomers(t, file.Customers, services.LoadAccounts-1)
 	if file.Customers[0].Token != "t-load0001@fetch.test" {
 		t.Fatalf("first token %s", file.Customers[0].Token)
 	}
@@ -108,8 +110,8 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	}
 	count := 0
 	visitors.Range(func(any, any) bool { count++; return true })
-	if count != loadAccounts+2 {
-		t.Fatalf("%d visitors for %d sign-ins", count, loadAccounts+2)
+	if count != services.LoadAccounts+2 {
+		t.Fatalf("%d visitors for %d sign-ins", count, services.LoadAccounts+2)
 	}
 	if file.Expires.Before(start.Add(maxTokenTTL)) || file.Expires.After(finish.Add(maxTokenTTL)) {
 		t.Fatalf("expiry %s outside the sign-in window", file.Expires)

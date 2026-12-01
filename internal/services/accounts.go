@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 	"golang.org/x/crypto/argon2"
 )
@@ -130,7 +131,7 @@ func (d *accounts) sign(user User, now time.Time) (string, time.Time, error) {
 		return "", time.Time{}, err
 	}
 	expires := now.Add(tokenLifetime)
-	claims, err := json.Marshal(map[string]any{"iss": "fetch-accounts", "aud": "fetch-gateway", "sub": user.ID, "roles": user.Roles, "name": user.Name, "iat": now.Unix(), "nbf": now.Unix(), "exp": expires.Unix()})
+	claims, err := json.Marshal(map[string]any{"iss": guard.Issuer, "aud": guard.Audience, "sub": user.ID, "roles": user.Roles, "name": user.Name, "iat": now.Unix(), "nbf": now.Unix(), "exp": expires.Unix()})
 	if err != nil {
 		return "", time.Time{}, err
 	}

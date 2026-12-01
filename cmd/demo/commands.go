@@ -20,11 +20,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
 const (
-	maxSubject     = 128
 	maxControlBody = 1 << 20
 )
 
@@ -64,7 +64,7 @@ func accountToken(subject string) (string, time.Time, error) {
 }
 func validSubject(s string) bool {
 	// Seeded account IDs are short printable ASCII; anything else cannot match one, so it is refused.
-	if len(s) < 1 || len(s) > maxSubject {
+	if len(s) < 1 || len(s) > guard.MaxSubject {
 		return false
 	}
 	for i := 0; i < len(s); i++ {

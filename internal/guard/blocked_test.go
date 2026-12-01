@@ -40,7 +40,7 @@ func TestBlockedListBounds(t *testing.T) {
 	g := &Guard{api: "orders", log: log, table: table, roles: []string{"reader"}, limiter: newLimiter(), keys: map[string]*rsa.PublicKey{"k1": &key.PublicKey}, blockedPath: filepath.Join(dir, BlockedFile)}
 	account := func(i int) string {
 		id := fmt.Sprintf("acct-%d-", i)
-		return id + strings.Repeat("x", maxSubject-len(id))
+		return id + strings.Repeat("x", MaxSubject-len(id))
 	}
 	put := func(count int) int {
 		ids := make([]string, count)
@@ -63,7 +63,7 @@ func TestBlockedListBounds(t *testing.T) {
 	}
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"k1","typ":"JWT"}`))
 	token := func(subject string) string {
-		payload, err := json.Marshal(map[string]any{"iss": issuer, "aud": audience, "sub": subject, "roles": []string{"reader"}, "exp": time.Now().Add(time.Minute).Unix()})
+		payload, err := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": subject, "roles": []string{"reader"}, "exp": time.Now().Add(time.Minute).Unix()})
 		if err != nil {
 			t.Fatal(err)
 		}
