@@ -28,6 +28,24 @@ type reservationResult struct {
 	Items    []PricedLine `json:"items"`
 	Subtotal int64        `json:"subtotal_sen"`
 }
+
+// priced checks that Inventory priced exactly the lines ordered, in order,
+// each at a unit price inside Inventory's own bounds, and returns their
+// subtotal.
+func priced(ordered []Line, reserved []PricedLine) (int64, bool) {
+	if len(reserved) != len(ordered) {
+		return 0, false
+	}
+	var subtotal int64
+	for i, line := range reserved {
+		if line.Item != ordered[i].Item || line.Quantity != ordered[i].Quantity || line.UnitPrice < minPrice || line.UnitPrice > maxPrice {
+			return 0, false
+		}
+		subtotal += int64(line.Quantity) * line.UnitPrice
+	}
+	return subtotal, true
+}
+
 type reservationState uint8
 
 const (

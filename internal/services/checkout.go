@@ -235,18 +235,20 @@ func (d *orders) place(r *http.Request, body []byte, key string) result {
 		return result{status: status, body: problem}
 	}
 	var reserved reservationResult
-	if json.Unmarshal(reply, &reserved) != nil || reserved.Merchant.ID != request.Merchant || len(reserved.Items) != len(request.Items) {
+	decoded := json.Unmarshal(reply, &reserved)
+	subtotal, matched := priced(request.Items, reserved.Items)
+	if decoded != nil || reserved.Merchant.ID != request.Merchant || !matched {
 		d.release(r.Context(), reservationKey)
 		return inventoryUnavailable()
 	}
 	fee, _ := d.fee(subject, reserved.Merchant)
-	total := reserved.Subtotal + fee
+	total := subtotal + fee
 	if request.Payment == "wallet" && d.wallets[subject] < total {
 		d.release(r.Context(), reservationKey)
 		return failure(http.StatusConflict, "insufficient_wallet", "Your Fetch wallet balance is too low for this order.", "payment")
 	}
 	now := time.Now().UTC()
-	created := Order{ID: fmt.Sprintf("ORD-%04d", d.next), Customer: subject, Merchant: request.Merchant, MerchantName: reserved.Merchant.Name, Items: reserved.Items, Subtotal: reserved.Subtotal, DeliveryFee: fee, Total: total, Payment: request.Payment, Address: request.Address, Note: request.Note, Status: "placed", Timeline: []TimelineEntry{{"placed", now}}, CreatedAt: now}
+	created := Order{ID: fmt.Sprintf("ORD-%04d", d.next), Customer: subject, Merchant: request.Merchant, MerchantName: reserved.Merchant.Name, Items: reserved.Items, Subtotal: subtotal, DeliveryFee: fee, Total: total, Payment: request.Payment, Address: request.Address, Note: request.Note, Status: "placed", Timeline: []TimelineEntry{{"placed", now}}, CreatedAt: now}
 	if request.Payment == "wallet" {
 		d.wallets[subject] -= total
 	}
