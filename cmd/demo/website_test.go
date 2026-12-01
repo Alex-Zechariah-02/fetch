@@ -1,13 +1,22 @@
-// The Fetch website server: the targets it answers and the headers it sets.
+// The Fetch website build and server: a failed copy keeps the deployed
+// build, and the server answers approved targets with their headers and
+// reports a failed shutdown.
 
 package main
 
 import (
+	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // Catch accidental SPA fallback over an API or acceptance of a decoded target.
@@ -120,5 +129,88 @@ func TestFetchWebsiteServesLoadedBuild(t *testing.T) {
 	}
 	if _, err := loadWebsite(fstest.MapFS{}); err == nil {
 		t.Fatal("a build without index.html was loaded")
+	}
+}
+
+func TestBuildWebsiteKeepsTheDeployedBuildWhenCopyFails(t *testing.T) {
+	bin := t.TempDir()
+	name, script := "npm", "#!/bin/sh\nexit 0\n"
+	if runtime.GOOS == "windows" {
+		name, script = "npm.cmd", "@echo off\r\nexit /b 0\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	source := t.TempDir()
+	if err := os.Mkdir(filepath.Join(source, "node_modules"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "site")
+	if err := os.MkdirAll(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "index.html"), []byte("deployed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := buildWebsite(source, target); err == nil {
+		t.Fatal("a source without dist built")
+	}
+	data, err := os.ReadFile(filepath.Join(target, "index.html"))
+	if err != nil || string(data) != "deployed" {
+		t.Fatalf("failed copy changed the deployed build: %q %v", data, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(target))
+	if err != nil || len(entries) != 1 || entries[0].Name() != "site" {
+		t.Fatalf("files beside the build: %v %v", entries, err)
+	}
+}
+
+// failingListener closes its listener but reports err, so Shutdown has a failure to return.
+type failingListener struct {
+	net.Listener
+	err       error
+	accepting chan<- struct{}
+}
+
+func (l failingListener) Accept() (net.Conn, error) {
+	select {
+	case l.accepting <- struct{}{}:
+	default:
+	}
+	return l.Listener.Accept()
+}
+
+func (l failingListener) Close() error {
+	return errors.Join(l.Listener.Close(), l.err)
+}
+
+func TestServeWebsiteReportsAFailedShutdown(t *testing.T) {
+	t.Parallel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("listener close failed")
+	accepting := make(chan struct{}, 1)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	finished := make(chan error, 1)
+	go func() {
+		finished <- serveWebsite(ctx, failingListener{Listener: listener, err: failed, accepting: accepting}, http.NotFoundHandler())
+	}()
+	select {
+	case <-accepting:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the website never accepted")
+	}
+	stop()
+	select {
+	case err := <-finished:
+		if !errors.Is(err, failed) {
+			t.Fatalf("failed shutdown: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the website never stopped")
 	}
 }

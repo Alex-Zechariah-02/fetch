@@ -63,6 +63,9 @@ func (g *gatewayLog) next() ([]logEvent, error) {
 			g.skipping = false
 			continue
 		}
+		if len(line) >= logLine {
+			continue
+		}
 		var event logEvent
 		if json.Unmarshal(line, &event) == nil && event.Message != "" {
 			events = append(events, event)

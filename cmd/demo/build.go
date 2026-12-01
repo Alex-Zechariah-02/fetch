@@ -94,7 +94,7 @@ func buildWebsites(source sources, web string) error {
 
 // buildWebsite builds the website in folder and replaces target with a copy
 // of its build.
-func buildWebsite(folder, target string) error {
+func buildWebsite(folder, target string) (err error) {
 	// Install only when node_modules is absent: a full reinstall on every build is slow.
 	if _, err := os.Stat(filepath.Join(folder, "node_modules")); errors.Is(err, os.ErrNotExist) {
 		fmt.Println("Installing the", folder, "packages...")
@@ -105,6 +105,24 @@ func buildWebsite(folder, target string) error {
 	fmt.Println("Building the", folder+"...")
 	if err := npm(folder, "run", "build"); err != nil {
 		return err
+	}
+	parent := filepath.Dir(target)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return err
+	}
+	staged, err := os.MkdirTemp(parent, "."+filepath.Base(target)+"-")
+	if err != nil {
+		return err
+	}
+	swapped := false
+	defer func() {
+		if !swapped {
+			err = errors.Join(err, os.RemoveAll(staged))
+		}
+	}()
+	// Copy beside target first: a failed copy keeps the deployed website.
+	if err := os.CopyFS(staged, os.DirFS(filepath.Join(folder, "dist"))); err != nil {
+		return fmt.Errorf("copying the %s build: %w", folder, err)
 	}
 	info, err := os.Lstat(target)
 	switch {
@@ -122,12 +140,10 @@ func buildWebsite(folder, target string) error {
 			return err
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+	if err := os.Rename(staged, target); err != nil {
 		return err
 	}
-	if err := os.CopyFS(target, os.DirFS(filepath.Join(folder, "dist"))); err != nil {
-		return fmt.Errorf("copying the %s build: %w", folder, err)
-	}
+	swapped = true
 	return nil
 }
 

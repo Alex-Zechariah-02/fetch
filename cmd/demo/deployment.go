@@ -63,7 +63,7 @@ func identifyDemo(dir string) error {
 	}
 	identity := demoIdentity{Format: "fetch-demo-1", Directory: dir, Config: config, Secret: secret}
 	// The identity names the directory and both digests; it is created readable by its owner only.
-	return os.WriteFile(filepath.Join(dir, identityFile), indented(identity), 0o600)
+	return replaceFile(filepath.Join(dir, identityFile), indented(identity))
 }
 
 // checkDemo refuses dir unless it is the identified demonstration directory
@@ -196,13 +196,7 @@ func rebind(args []string) error {
 // lockDemo holds dir's operator lock, so two demo commands never rewrite its
 // settings at once; a second one is refused at once. The caller closes it.
 func lockDemo(dir string) (*os.File, error) {
-	path := filepath.Join(dir, lockFile)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	file.Close()
-	lock, err := lockEarlierDemoFile(path)
+	lock, err := lockEarlierDemoFile(filepath.Join(dir, lockFile))
 	if err != nil {
 		return nil, fmt.Errorf("another demo command is changing %s: %w", dir, err)
 	}

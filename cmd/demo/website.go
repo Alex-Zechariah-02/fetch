@@ -190,18 +190,19 @@ func demoServer(handler http.Handler, write time.Duration) *http.Server {
 func serveWebsite(ctx context.Context, listener net.Listener, site http.Handler) error {
 	server := demoServer(site, shopWrite)
 	stopped := make(chan struct{})
+	var shutdownErr error
 	go func() {
 		defer close(stopped)
 		<-ctx.Done()
 		// Five seconds let in-flight answers finish, then the website stop gives up.
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		server.Shutdown(shutdown)
+		shutdownErr = server.Shutdown(shutdown)
 	}()
 	err := server.Serve(listener)
 	if errors.Is(err, http.ErrServerClosed) {
 		<-stopped
-		return nil
+		return shutdownErr
 	}
 	return err
 }

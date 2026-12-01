@@ -1,7 +1,11 @@
+// Windows process and console support: password input without echo,
+// process interruption, the operator lock file and private directory creation.
+
 package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,7 +21,7 @@ func readSecretLine(prompt string) (string, error) {
 	return readSecretLineFrom(prompt, stdinLines)
 }
 
-func readSecretLineFrom(prompt string, r *bufio.Reader) (string, error) {
+func readSecretLineFrom(prompt string, r *bufio.Reader) (line string, err error) {
 	fmt.Print(prompt)
 	if r != stdinLines {
 		defer fmt.Println()
@@ -34,7 +38,7 @@ func readSecretLineFrom(prompt string, r *bufio.Reader) (string, error) {
 		return "", err
 	}
 	defer func() {
-		windows.SetConsoleMode(console, mode)
+		err = errors.Join(err, windows.SetConsoleMode(console, mode))
 		fmt.Println()
 	}()
 	return readLineFrom(r)
@@ -49,7 +53,7 @@ func interruptProcess(cmd *exec.Cmd) error {
 }
 
 func lockEarlierDemoFile(path string) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -86,3 +90,6 @@ func privateDirectory(path string) error {
 	}
 	return nil
 }
+
+// syncFolder does nothing on Windows: a directory handle cannot be flushed there.
+func syncFolder(string) error { return nil }

@@ -190,10 +190,27 @@ func fetchRepository() (string, error) {
 
 // removeState deletes an earlier demonstration directory, after checking it
 // is one.
-func removeState(state string) error {
-	if _, err := os.Stat(state); errors.Is(err, os.ErrNotExist) {
+func removeState(state string) (err error) {
+	info, statErr := os.Lstat(state)
+	if errors.Is(statErr, os.ErrNotExist) {
 		return nil
 	}
+	if statErr != nil {
+		return statErr
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("not deleting %s: it is not a folder", state)
+	}
+	lock, err := lockDemo(state)
+	if err != nil {
+		return err
+	}
+	locked := true
+	defer func() {
+		if locked {
+			err = errors.Join(err, lock.Close())
+		}
+	}()
 	if err := checkDemo(state); err != nil {
 		// Earlier native state is never run or migrated. An explicit -fresh
 		// may replace it only when its original directory/file binding holds.
@@ -201,7 +218,27 @@ func removeState(state string) error {
 			return fmt.Errorf("not deleting %s: %w", state, errors.Join(err, oldErr))
 		}
 	}
-	if err := os.RemoveAll(state); err != nil {
+	entries, err := os.ReadDir(state)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() == lockFile {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(state, entry.Name())); err != nil {
+			return err
+		}
+	}
+	closeErr := lock.Close()
+	locked = false
+	if closeErr != nil {
+		return closeErr
+	}
+	if err := os.Remove(filepath.Join(state, lockFile)); err != nil {
+		return err
+	}
+	if err := os.Remove(state); err != nil {
 		return err
 	}
 	fmt.Println("Deleted the earlier demonstration state.")

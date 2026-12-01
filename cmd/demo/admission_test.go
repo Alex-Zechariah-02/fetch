@@ -18,7 +18,7 @@ func TestGatewayLogContinuesAndSkipsLongLines(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.log")
 	earlier := `{"msg":"protected admission","admission":"ready"}` + "\n"
-	long := strings.Repeat("x", logLine+10) + "\n"
+	long := `{"msg":"protected admission","admission":"rejected","reason":"` + strings.Repeat("x", logLine) + `"}` + "\n"
 	start := `{"msg":"protected admission","admission":"bootstrap_locked"}` + "\n" + `{"msg":"protected ad`
 	if err := os.WriteFile(path, []byte(earlier+long+start), 0o600); err != nil {
 		t.Fatal(err)

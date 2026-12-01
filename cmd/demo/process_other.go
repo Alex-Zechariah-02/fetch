@@ -1,9 +1,13 @@
 //go:build !windows
 
+// Non-Windows process and terminal support: password input without echo,
+// process interruption, the operator lock file and private directory creation.
+
 package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -40,7 +44,7 @@ func interruptProcess(cmd *exec.Cmd) error {
 }
 
 func lockEarlierDemoFile(path string) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -55,4 +59,13 @@ func lockEarlierDemoFile(path string) (*os.File, error) {
 func privateDirectory(path string) error {
 	// 0700 at creation: only this user enters, so files written inside stay private.
 	return os.Mkdir(path, 0o700)
+}
+
+// syncFolder makes a file's new name in dir durable.
+func syncFolder(dir string) error {
+	handle, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(handle.Sync(), handle.Close())
 }

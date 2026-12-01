@@ -93,7 +93,9 @@ func (c *children) stop() error {
 		// A process that already exited cannot be signalled. Its exit is
 		// still received below, so every child is reaped exactly once.
 		if err := interruptProcess(process); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			process.Process.Kill()
+			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				stopErr = errors.Join(stopErr, err)
+			}
 		}
 	}
 	reaped := make(chan struct{})
@@ -108,9 +110,12 @@ func (c *children) stop() error {
 	case <-reaped:
 	case <-timer.C:
 		for _, process := range c.processes {
-			process.Process.Kill()
+			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				stopErr = errors.Join(stopErr, err)
+			}
 		}
-		stopErr = errors.New("child shutdown exceeded 12s; remaining processes killed")
+		stopErr = errors.Join(stopErr, errors.New("child shutdown exceeded 12s; remaining processes killed"))
+		<-reaped
 	}
 	// Every reaper sends once into a buffer with a slot per child, so the
 	// exits nobody received are all waiting here.
@@ -137,12 +142,29 @@ type fetchHost struct {
 	measure bool   // the services and Accounts run in measurement mode
 }
 
+func serviceListen(name string) (string, error) {
+	for _, service := range fetchServices {
+		if service.name == name {
+			return service.listen, nil
+		}
+	}
+	return "", fmt.Errorf("unknown service %q", name)
+}
+
 // startServices starts the four Fetch APIs and Accounts with the control
 // secret and signing settings in dir and new internal call keys written there, on this machine's loopback addresses or, with host,
 // on the Fetch host's address, and returns every address they listen on. The
 // calls between services stay on loopback either way. With protect, each
 // checks requests itself with the settings in dir (built-in protection).
 func (c *children) startServices(dir, serviceBinary, accountsBinary string, host *fetchHost, protect bool) ([]string, error) {
+	inventory, err := serviceListen("inventory")
+	if err != nil {
+		return nil, err
+	}
+	orders, err := serviceListen("orders")
+	if err != nil {
+		return nil, err
+	}
 	secret := filepath.Join(dir, secretFile)
 	if err := newKeys(dir); err != nil {
 		return nil, fmt.Errorf("writing the internal call keys: %w", err)
@@ -176,11 +198,10 @@ func (c *children) startServices(dir, serviceBinary, accountsBinary string, host
 			binary = accountsBinary
 			args = append(args, "-signing-settings", filepath.Join(dir, signingFile))
 		case "orders":
-			// fetchServices lists inventory first and orders second, which is what these indexes mean.
-			args = append(args, "-service", f.name, "-keys", dir, "-inventory", "http://"+fetchServices[0].listen)
+			args = append(args, "-service", f.name, "-keys", dir, "-inventory", "http://"+inventory)
 		case "reports", "support":
 			// Reports reads order history and Support checks a ticket's order at Orders.
-			args = append(args, "-service", f.name, "-keys", dir, "-orders", "http://"+fetchServices[1].listen)
+			args = append(args, "-service", f.name, "-keys", dir, "-orders", "http://"+orders)
 		default:
 			args = append(args, "-service", f.name, "-keys", dir)
 		}
