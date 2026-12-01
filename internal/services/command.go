@@ -8,20 +8,52 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 	"io"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 
+	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 	"github.com/Alex-Zechariah-02/fetch/internal/ports"
 	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 )
 
-const (
-	minArchive    = 64 << 20
-	controlOffset = 100
-)
+const minArchive = 64 << 20
+
+// Listener is one Fetch API's default loopback addresses before
+// EAT_PORT_OFFSET: its API and, 100 ports above, its control listener.
+type Listener struct {
+	Name, API, Control string
+}
+
+// listeners are the five services in the order the demonstration starts them.
+var listeners = []Listener{
+	{"inventory", "127.0.0.1:9501", "127.0.0.1:9601"},
+	{"orders", "127.0.0.1:9502", "127.0.0.1:9602"},
+	{"reports", "127.0.0.1:9503", "127.0.0.1:9603"},
+	{"support", "127.0.0.1:9504", "127.0.0.1:9604"},
+	{"accounts", "127.0.0.1:9505", "127.0.0.1:9605"},
+}
+
+// Listeners returns a copy of the services' default addresses.
+func Listeners() []Listener { return slices.Clone(listeners) }
+
+// ListenerOf is the named service's default addresses.
+func ListenerOf(name string) (Listener, bool) {
+	at := slices.IndexFunc(listeners, func(l Listener) bool { return l.Name == name })
+	if at < 0 {
+		return Listener{}, false
+	}
+	return listeners[at], true
+}
+
+// addressOr is value, or base moved by offset when value is empty.
+func addressOr(value, base string, offset uint16) (string, error) {
+	if value != "" {
+		return value, nil
+	}
+	return ports.Offset(base, offset)
+}
 
 // Command starts one service. Explicit addresses are already resolved by the
 // operator; defaults apply the process port offset exactly once.
@@ -67,38 +99,34 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 		return fmt.Errorf("-local-security-archive must be an absolute path")
 	}
 	storage.Refuse = *whenFull == "refuse"
-	bases := map[string]int{"inventory": 9501, "orders": 9502, "reports": 9503, "support": 9504, "accounts": 9505}
-	base, found := bases[name]
+	own, found := ListenerOf(name)
 	if !found {
 		return fmt.Errorf("choose a known service")
 	}
 	if fixedName == "" && name == "accounts" {
 		return fmt.Errorf("use the accounts command for Fetch Accounts")
 	}
-	defaultAddress, err := ports.Offset("127.0.0.1:" + strconv.Itoa(base))
+	offset, err := ports.Read()
 	if err != nil {
 		return err
 	}
-	// The control default is the API port plus controlOffset, so the two listeners never collide.
-	defaultControl, err := ports.Offset("127.0.0.1:" + strconv.Itoa(base+controlOffset))
-	if err != nil {
+	if *listen, err = addressOr(*listen, own.API, offset); err != nil {
 		return err
 	}
-	if *listen == "" {
-		*listen = defaultAddress
-	}
-	if *control == "" {
-		*control = defaultControl
+	if *control, err = addressOr(*control, own.Control, offset); err != nil {
+		return err
 	}
 	if name == "orders" && *inventoryURL == "" {
-		address, err := ports.Offset("127.0.0.1:" + strconv.Itoa(bases["inventory"]))
+		inventory, _ := ListenerOf("inventory")
+		address, err := ports.Offset(inventory.API, offset)
 		if err != nil {
 			return err
 		}
 		*inventoryURL = "http://" + address
 	}
 	if (name == "reports" || name == "support") && *ordersURL == "" {
-		address, err := ports.Offset("127.0.0.1:" + strconv.Itoa(bases["orders"]))
+		orders, _ := ListenerOf("orders")
+		address, err := ports.Offset(orders.API, offset)
 		if err != nil {
 			return err
 		}

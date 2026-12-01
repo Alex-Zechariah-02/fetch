@@ -1,3 +1,5 @@
+// Every demo address is its base moved by the process's EAT_PORT_OFFSET.
+
 package main
 
 import (
@@ -16,7 +18,11 @@ func TestDemoAddressesRespectOffset(t *testing.T) {
 		{"127.0.0.1:9505", fetchServices[4].listen}, {"127.0.0.1:9605", fetchServices[4].control},
 		{"127.0.0.1:9450", metricsListen},
 	} {
-		want, err := ports.Offset(entry.base)
+		offset, err := ports.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := ports.Offset(entry.base, offset)
 		if err != nil || entry.got != want {
 			t.Errorf("demo address %s: %s, want %s (%v)", entry.base, entry.got, want, err)
 		}

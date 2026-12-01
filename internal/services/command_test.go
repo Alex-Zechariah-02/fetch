@@ -50,7 +50,7 @@ func TestServiceCommandValidation(t *testing.T) {
 	}
 	t.Setenv("EAT_PORT_OFFSET", "65535")
 	err := Command(context.Background(), "", append([]string{"-service", "inventory"}, valid...), io.Discard)
-	if err == nil || err.Error() != "EAT_PORT_OFFSET exceeds the available port range" {
+	if err == nil || err.Error() != "the port offset exceeds the available port range" {
 		t.Fatalf("overflowing offset: %v", err)
 	}
 }

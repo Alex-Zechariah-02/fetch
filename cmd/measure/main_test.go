@@ -48,7 +48,8 @@ func TestBuiltinOffsetMustDiffer(t *testing.T) {
 	}
 }
 
-// The addresses measure reaches are the demo's, as cmd/demo/main.go lists them.
+// The gateway data address measure reaches is the demo's, as cmd/demo/main.go
+// lists it; both take the services' addresses from services.Listeners.
 func TestDemoAddressesMatch(t *testing.T) {
 	parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "demo", "main.go"), nil, 0)
 	if err != nil {
@@ -63,29 +64,12 @@ func TestDemoAddressesMatch(t *testing.T) {
 		for i, name := range spec.Names {
 			if name.Name == "dataListen" {
 				addresses[name.Name] = literal(spec.Values[i])
-				continue
-			}
-			if name.Name != "fetchServices" {
-				continue
-			}
-			list, ok := spec.Values[i].(*ast.CompositeLit)
-			if !ok {
-				continue
-			}
-			for _, element := range list.Elts {
-				entry, ok := element.(*ast.CompositeLit)
-				if !ok || len(entry.Elts) < 2 {
-					continue
-				}
-				addresses[literal(entry.Elts[0])] = literal(entry.Elts[1])
 			}
 		}
 		return true
 	})
 	for _, check := range []struct{ name, value string }{
 		{"dataListen", dataBase},
-		{"orders", ordersBase},
-		{"accounts", "127.0.0.1:" + strconv.Itoa(accountsPort)},
 	} {
 		if addresses[check.name] != check.value {
 			t.Errorf("cmd/demo/main.go %s is %q, want %q", check.name, addresses[check.name], check.value)

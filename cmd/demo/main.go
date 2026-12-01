@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/ports"
+	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
 // The demonstration addresses. The administrator dashboard and the data plane
@@ -40,25 +41,27 @@ type demoService struct {
 	name, listen, control string
 }
 
-var fetchServices = []demoService{
-	{"inventory", "127.0.0.1:9501", "127.0.0.1:9601"},
-	{"orders", "127.0.0.1:9502", "127.0.0.1:9602"},
-	{"reports", "127.0.0.1:9503", "127.0.0.1:9603"},
-	{"support", "127.0.0.1:9504", "127.0.0.1:9604"},
-	{"accounts", "127.0.0.1:9505", "127.0.0.1:9605"},
-}
+// fetchServices are the services' addresses, after EAT_PORT_OFFSET.
+var fetchServices []demoService
 
 // Resolve the process's environment once. Invalid offsets stop the command
 // before it opens deployment state or starts any process.
 var portSetupError = applyDemoPortOffset()
 
 func applyDemoPortOffset() error {
+	offset, err := ports.Read()
+	if err != nil {
+		return err
+	}
+	for _, listener := range services.Listeners() {
+		fetchServices = append(fetchServices, demoService{listener.Name, listener.API, listener.Control})
+	}
 	addresses := []*string{&adminListen, &dataListen, &metricsListen, &siteListen}
 	for i := range fetchServices {
 		addresses = append(addresses, &fetchServices[i].listen, &fetchServices[i].control)
 	}
 	for _, address := range addresses {
-		value, err := ports.Offset(*address)
+		value, err := ports.Offset(*address, offset)
 		if err != nil {
 			return err
 		}

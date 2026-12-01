@@ -17,7 +17,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"slices"
 	"time"
@@ -26,14 +25,9 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
-// The demo's addresses before EAT_PORT_OFFSET, as cmd/demo/main.go lists
-// them (dataListen and fetchServices); TestDemoAddressesMatch fails when they part.
-const (
-	dataBase     = "127.0.0.2:9480"
-	ordersBase   = "127.0.0.1:9502"
-	ordersPort   = 9502
-	accountsPort = 9505
-)
+// dataBase is the gateway's data address before EAT_PORT_OFFSET, as
+// cmd/demo/main.go lists it; TestDemoAddressesMatch fails when they part.
+const dataBase = "127.0.0.2:9480"
 
 // warmupRounds are measured but not kept, one per condition order.
 const (
@@ -110,16 +104,22 @@ func run(args []string, output io.Writer) error {
 	if email == "" {
 		return errAccount
 	}
-	data, err := ports.Offset(dataBase)
+	offset, err := ports.Read()
 	if err != nil {
 		return err
 	}
-	orders, err := ports.Offset(ordersBase)
+	data, err := ports.Offset(dataBase, offset)
+	if err != nil {
+		return err
+	}
+	ordersBase, _ := services.ListenerOf("orders")
+	accountsBase, _ := services.ListenerOf("accounts")
+	orders, err := ports.Offset(ordersBase.API, offset)
 	if err != nil {
 		return err
 	}
 	// The built-in stack runs beside the gateway's: at the same offset it would be the same ports.
-	if *builtin >= 0 && at(ordersPort, *builtin) == orders {
+	if *builtin >= 0 && uint16(*builtin) == offset {
 		return errors.New("-builtin-offset is EAT_PORT_OFFSET: the built-in stack must run at another offset than the gateway's")
 	}
 	// A stack that stalls on dial or headers fails the run at 2 s instead of hanging it.
@@ -136,11 +136,19 @@ func run(args []string, output io.Writer) error {
 	if *builtin >= 0 {
 		// The built-in stack is called directly, as its APIs are, with a
 		// token from its own Accounts: its keys differ from the gateway's.
-		local, err := login(client, "http://"+at(accountsPort, *builtin), email)
+		accounts, err := ports.Offset(accountsBase.API, uint16(*builtin))
 		if err != nil {
 			return err
 		}
-		conditions = append(conditions, condition{"builtin", "http://" + at(ordersPort, *builtin), local})
+		local, err := login(client, "http://"+accounts, email)
+		if err != nil {
+			return err
+		}
+		builtinOrders, err := ports.Offset(ordersBase.API, uint16(*builtin))
+		if err != nil {
+			return err
+		}
+		conditions = append(conditions, condition{"builtin", "http://" + builtinOrders, local})
 	}
 	conditions = append(conditions, condition{"gateway", "http://" + data, token})
 	result, err := measure(client, conditions, *account, *samples)
@@ -148,11 +156,6 @@ func run(args []string, output io.Writer) error {
 		return err
 	}
 	return json.NewEncoder(output).Encode(result)
-}
-
-// at is the loopback address of base moved by offset.
-func at(base, offset int) string {
-	return netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(base+offset)).String()
 }
 
 // login signs in at origin's Accounts and returns the token; credentials
