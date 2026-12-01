@@ -28,7 +28,6 @@ const final = (status: OrderStatus) => status === 'delivered' || status === 'can
 
 export function OrderPage({ id }: { id: string }) {
   const { params } = useLocation()
-  // Follow the order until it is delivered or cancelled; useQuery stops polling once final.
   const page = useOrderDetail(id, { poll: orderPollMs, stopWhen: (d) => final(d.order.status) })
   const problem = page.answer && !page.data ? describe(page.answer) : null
   if (problem) {

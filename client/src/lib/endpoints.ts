@@ -8,7 +8,6 @@ import type { List, Order, Ticket, TicketSummary, User } from './types'
 export const orderPollMs = 5_000
 export const supportPollMs = { list: 20_000, queue: 10_000, ticket: 10_000 } as const
 
-// Service-enforced field bounds mirrored for immediate client feedback.
 export const supportLimits = { subjectMin: 5, subjectMax: 120, messageMax: 2000, refMin: 16, refMax: 64 } as const
 export const inventoryLimits = { minPriceSen: 50, maxPriceSen: 100_000, maxStockDelta: 100 } as const
 

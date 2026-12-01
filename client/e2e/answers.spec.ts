@@ -180,7 +180,6 @@ test.describe.serial('Answers the app is given', () => {
       }
       await visitor.goto(siteURL + '/signin', { waitUntil: 'networkidle' })
       await submit('customer1@fetch.test')
-      // The tab moves away and back while the first answer is held.
       await follow(visitor, '/')
       await expect(visitor.getByRole('heading', { level: 1, name: 'Sign in to Fetch' })).toHaveCount(0)
       await follow(visitor, '/signin')

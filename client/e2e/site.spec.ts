@@ -28,8 +28,6 @@ test.describe.serial('Fetch app on the gateway data plane', () => {
         })),
       ).toEqual({ faces: ['Plus Jakarta Sans:loaded'], text: true })
 
-      // Each section says in plain words that Fetch isn't allowing it, that the
-      // gateway answered, and the reference of the very answer it got.
       const problems = site.getByRole('alert').filter({ hasText: 'Your account can’t do this right now.' })
       await expect(problems).toHaveCount(2)
       const shown: string[] = []
@@ -37,17 +35,14 @@ test.describe.serial('Fetch app on the gateway data plane', () => {
         await expect(problem).toContainText('Answered by the Fetch gateway · 403')
         const ref = ((await problem.getByTitle(/^Full reference /).getAttribute('title')) ?? '').replace(/^Full reference /, '')
         expect(answers.get(ref), ref).toEqual({ status: 403, service: undefined })
-        // The page shows the reference's first eight characters, grouped.
         await expect(problem.getByText(`Ref ${ref.slice(0, 4).toUpperCase()}-${ref.slice(4, 8).toUpperCase()}`, { exact: true })).toBeVisible()
         shown.push(ref)
       }
       await shot(site, '01-home-not-admitting')
 
-      // Try again asks again and shows the new answer's reference.
       await problems.first().getByRole('button', { name: 'Try again' }).click()
       await expect(problems.first().getByTitle(/^Full reference /)).not.toHaveAttribute('title', `Full reference ${shown[0]}`)
 
-      // Signing in reaches the gateway too, and its refusal carries a Ref.
       await open(site, '/signin')
       await site.getByLabel('Email').fill('customer1@fetch.test')
       await site.getByLabel('Password', { exact: true }).fill('FetchDemo2026!')

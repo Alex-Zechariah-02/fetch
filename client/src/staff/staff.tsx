@@ -57,7 +57,7 @@ type ActionState =
 
 // useAction runs one write at a time across every card that shares it and
 // describes its outcome; blocked(key) tells the other cards to disable their
-// buttons meanwhile. Unmounting cancels timers and ignores late completions.
+// buttons meanwhile.
 export function useAction(onDone: () => void) {
   const [state, setState] = useState<ActionState>({ kind: 'idle' })
   // running guards against a second click before React paints the running state.

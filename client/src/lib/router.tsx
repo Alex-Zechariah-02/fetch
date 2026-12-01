@@ -64,8 +64,6 @@ export function Link({ to, replace = false, onClick, ...rest }: AnchorHTMLAttrib
   return <a href={to} onClick={follow} {...rest} />
 }
 
-// withParam returns the address with one query parameter set or removed,
-// so the choice survives a reload and can be shared as a link.
 export function withParam(path: string, params: URLSearchParams, name: string, value: string): string {
   const next = new URLSearchParams(params)
   if (value) next.set(name, value)

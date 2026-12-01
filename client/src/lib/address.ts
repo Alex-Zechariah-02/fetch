@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 import { lapsedAtLoad, onIdentityChange } from './session'
 import { states, type Address } from './types'
 
-// Field bounds matching the Orders service's address schema (counted in Unicode code points).
+// Counted in Unicode code points, as the Orders service counts them.
 export const addressLimits = { line1: 100, line2: 100, postcode: 5, city: 40 } as const
 
 // Prefilled with Kuala Lumpur, where the shops are; any town or state may replace it.
