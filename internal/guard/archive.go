@@ -39,10 +39,10 @@ type archiver struct {
 	halted                sync.Once
 	ctx                   context.Context
 	cancel                context.CancelFunc
-	spaceSeen             uint64        // the spaceFails count last answered by an eviction; archiver only
-	released              atomic.Int64  // when the writer last released the general reserve (Unix ns)
-	evictReleased         atomic.Int64  // when the writer last released the eviction reserve (Unix ns)
-	pause                 time.Duration // how long a reserve is not made again after release
+	spaceSeen             uint64                    // the spaceFails count last answered by an eviction; archiver only
+	released              atomic.Pointer[time.Time] // when the writer last released the general reserve
+	evictReleased         atomic.Pointer[time.Time] // when the writer last released the eviction reserve
+	pause                 time.Duration             // how long a reserve is not made again after release
 	usable                atomic.Bool
 	stored, waiting, held atomic.Int64
 	freeLog, freeArchive  atomic.Int64
@@ -108,6 +108,7 @@ func (r *archiver) pass() {
 	r.note(r.probe())
 	files, err := rotatedFiles(r.log.path, r.dir)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "security log files not listed yet: %v\n", err)
 		return
 	}
 	for _, f := range files {
@@ -123,7 +124,9 @@ func (r *archiver) pass() {
 		}
 	}
 	if !r.log.refuse {
-		r.trim()
+		if err := r.trim(); err != nil {
+			fmt.Fprintf(os.Stderr, "security log files not listed for eviction yet: %v\n", err)
+		}
 	}
 	r.keepReserve()
 	r.measure(diskOf)

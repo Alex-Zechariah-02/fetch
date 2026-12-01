@@ -87,7 +87,7 @@ func (l *securityLog) ready() bool {
 			return false
 		}
 		l.tried = time.Now()
-		if l.folderFull() {
+		if full, err := l.folderFull(); err != nil || full {
 			return false
 		}
 		l.moveHealth(healthFull, healthWriting)

@@ -24,11 +24,12 @@ type eviction struct {
 	seen uint64
 }
 
-// trim evicts until every bound holds or nothing is left to evict.
-func (r *archiver) trim() {
+// trim evicts until every bound holds or nothing is left to evict; a
+// listing failure is returned so the pass reports it.
+func (r *archiver) trim() error {
 	files, err := rotatedFiles(r.log.path, r.dir)
 	if err != nil {
-		return
+		return err
 	}
 	for _, rule := range []struct {
 		reason string
@@ -48,12 +49,13 @@ func (r *archiver) trim() {
 			}
 			if err := r.evict(files[at], rule.reason); err != nil {
 				fmt.Fprintf(os.Stderr, "security log file %s not evicted yet: %v\n", files[at].name, err)
-				return
+				return nil
 			}
 			r.spaceSeen = picked.seen
 			files = slices.Delete(files, at, at+1)
 		}
 	}
+	return nil
 }
 
 func (r *archiver) overArchive(files []logFile, seen uint64) eviction {
@@ -164,7 +166,7 @@ func (r *archiver) keepReserve() {
 	for _, item := range []struct {
 		path     string
 		size     int64
-		released *atomic.Int64
+		released *atomic.Pointer[time.Time]
 	}{
 		{r.log.reservePath, r.generalReserve, &r.released},
 		{r.log.evictReservePath, r.evictReserve, &r.evictReleased},
@@ -176,7 +178,7 @@ func (r *archiver) keepReserve() {
 			held += info.Size()
 			continue
 		}
-		if time.Since(time.Unix(0, item.released.Load())) < r.pause {
+		if at := item.released.Load(); at != nil && time.Since(*at) < r.pause {
 			continue
 		}
 		if d, err := diskOf(r.live); err != nil || d.below(r.minFree) || (d.total > 0 && d.free < 2*r.reserve) {
@@ -221,7 +223,7 @@ func makeReserve(path string, size int64) error {
 
 // release deletes path, syncs its folder and stamps released. A missing file
 // is nothing to release; any other remove error is reported.
-func release(path string, released *atomic.Int64, label string) bool {
+func release(path string, released *atomic.Pointer[time.Time], label string) bool {
 	if path == "" {
 		return false
 	}
@@ -235,7 +237,8 @@ func release(path string, released *atomic.Int64, label string) bool {
 		fmt.Fprintf(os.Stderr, "security log %s folder sync failed: %v\n", label, err)
 	}
 	if released != nil {
-		released.Store(time.Now().UnixNano())
+		now := time.Now()
+		released.Store(&now)
 	}
 	return true
 }
@@ -243,7 +246,7 @@ func release(path string, released *atomic.Int64, label string) bool {
 // releaseReserve deletes the reserve file so a write that met no space can
 // be tried again; only the writer calls it.
 func (l *securityLog) releaseReserve() bool {
-	var released *atomic.Int64
+	var released *atomic.Pointer[time.Time]
 	if l.archive != nil {
 		released = &l.archive.released
 	}
@@ -258,7 +261,7 @@ func (l *securityLog) releaseReserve() bool {
 // releaseEvictReserve deletes the eviction reserve file and syncs its folder
 // so an eviction record can be written while the log is in noSpace.
 func (l *securityLog) releaseEvictReserve() bool {
-	var released *atomic.Int64
+	var released *atomic.Pointer[time.Time]
 	if l.archive != nil {
 		released = &l.archive.evictReleased
 	}
@@ -267,17 +270,17 @@ func (l *securityLog) releaseEvictReserve() bool {
 
 // folderFull reports, under refuse, that the log folder has no room for
 // another file: its rotated files and two files' room past logFiles ×
-// maxLogBytes.
-func (l *securityLog) folderFull() bool {
+// maxLogBytes. A folder it cannot list is returned as an error.
+func (l *securityLog) folderFull() (bool, error) {
 	files, err := listRotated(filepath.Dir(l.path), filepath.Base(l.path))
 	if err != nil {
-		return false
+		return false, err
 	}
 	var held int64
 	for _, f := range files {
 		held += min(f.bytes, l.limit)
 	}
-	return held+2*l.limit > logFiles*l.limit
+	return held+2*l.limit > logFiles*l.limit, nil
 }
 
 // api is the API the log belongs to: its file name before "-security".

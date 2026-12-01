@@ -79,9 +79,12 @@ func (l *securityLog) open() error {
 // one, then wakes the archiver. Under refuse it first checks the log folder
 // has room for another file.
 func (l *securityLog) rotate() error {
-	if l.refuse && l.folderFull() {
-		l.moveHealth(healthWriting, healthRotating)
-		return errFolderFull
+	if l.refuse {
+		// A folder that cannot be listed cannot show the bound holds.
+		if full, err := l.folderFull(); err != nil || full {
+			l.moveHealth(healthWriting, healthRotating)
+			return errors.Join(errFolderFull, err)
+		}
 	}
 	err := errors.Join(l.trim(), l.file.Close())
 	l.file = nil

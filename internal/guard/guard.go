@@ -5,9 +5,7 @@
 package guard
 
 import (
-	"bytes"
 	"crypto/rsa"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,8 +16,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 )
 
 // Files of the settings folder every API of a run shares: the trusted keys
@@ -102,22 +98,10 @@ func New(cfg Config) (*Guard, error) {
 		}
 		trustedProxy = addr.Unmap()
 	}
-	g := &Guard{api: cfg.API, trustedProxy: trustedProxy, table: t, roles: slices.Clone(cfg.Roles), limiter: newLimiter(), keys: map[string]*rsa.PublicKey{}, blockedPath: filepath.Join(cfg.Dir, BlockedFile)}
+	g := &Guard{api: cfg.API, trustedProxy: trustedProxy, table: t, roles: slices.Clone(cfg.Roles), limiter: newLimiter(), blockedPath: filepath.Join(cfg.Dir, BlockedFile)}
 	g.ids.prefix = newIdentifiers().prefix
-	var keys []Key
-	// One key at least, so tokens can verify; maxKeys bounds the key files read at startup.
-	const maxKeys = 64
-	if err := readJSON(filepath.Join(cfg.Dir, KeysFile), &keys); err != nil || len(keys) == 0 || len(keys) > maxKeys {
-		return nil, fmt.Errorf("%s: one to %d trusted keys are required (%v)", KeysFile, maxKeys, err)
-	}
-	for _, key := range keys {
-		data, err := readFile(key.PublicKeyFile, maxFile)
-		if err != nil {
-			return nil, err
-		}
-		if g.keys[key.Kid], err = parseKey(data); err != nil {
-			return nil, fmt.Errorf("key %s: %w", key.Kid, err)
-		}
+	if g.keys, err = readKeys(filepath.Join(cfg.Dir, KeysFile)); err != nil {
+		return nil, err
 	}
 	if err := g.loadBlocked(g.blockedPath); err != nil {
 		return nil, fmt.Errorf("%s: %w", BlockedFile, err)
@@ -138,24 +122,6 @@ func (g *Guard) Close() {
 		<-g.stopped
 		g.log.close()
 	})
-}
-
-func readFile(path string, limit int64) ([]byte, error) {
-	return trusted.ReadBounded(path, limit, trusted.Trusted)
-}
-
-// readJSON decodes one strict JSON value: no unknown or repeated members.
-func readJSON(path string, value any) error {
-	data, err := readFile(path, maxFile)
-	if err != nil {
-		return err
-	}
-	if _, reason := decodeJSON(data); reason != "" {
-		return errors.New(reason)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(value)
 }
 
 // Wrap returns next behind every check. /internal/ calls between services
