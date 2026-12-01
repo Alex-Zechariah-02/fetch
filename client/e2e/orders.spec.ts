@@ -7,6 +7,12 @@ import { siteURL } from './env'
 import { addToBasket, follow, orderCard, placeOrder, record, shot } from './pages'
 import { demo, person, quiet, ref, since, useRoles } from './roles'
 
+function parseSen(text: string, pattern: RegExp): number {
+  const match = pattern.exec(text)
+  if (!match) throw new Error(`expected ringgit amount in ${JSON.stringify(text)}`)
+  return Number(match[1]) * 100 + Number(match[2])
+}
+
 test.describe.serial('Orders on the real services', () => {
   useRoles()
 
@@ -17,7 +23,7 @@ test.describe.serial('Orders on the real services', () => {
     await customer3.goto(siteURL + '/?q=nasi', { waitUntil: 'networkidle' })
     await expect(customer3.getByText('Nasi Lemak Ayam Goreng').first()).toBeVisible()
     // Results sort by price, and the choice stays in the address.
-    const prices = async () => (await customer3.locator('a[href*="?item="]').allTextContents()).map((text) => Number(/RM\s*([\d.]+)/.exec(text)?.[1]))
+    const prices = async () => (await customer3.locator('a[href*="?item="]').allTextContents()).map((text) => parseSen(text, /RM\s*(\d+)\.(\d{2})/))
     await customer3.getByLabel('Sort by').selectOption({ label: 'Price, high to low' })
     await expect(customer3).toHaveURL(/\/\?q=nasi&sort=price-desc$/)
     const highToLow = await prices()
@@ -34,7 +40,7 @@ test.describe.serial('Orders on the real services', () => {
     await customer3.goto(siteURL + '/food', { waitUntil: 'networkidle' })
     await customer3.getByLabel('Sort by').selectOption({ label: 'Lowest delivery fee' })
     await expect(customer3).toHaveURL(/\/food\?sort=fee$/)
-    const fees = (await customer3.locator('a[href^="/store/"]').filter({ hasText: 'Delivery fee' }).allTextContents()).map((text) => Number(/Delivery fee\s*RM\s*([\d.]+)/.exec(text)?.[1]))
+    const fees = (await customer3.locator('a[href^="/store/"]').filter({ hasText: 'Delivery fee' }).allTextContents()).map((text) => parseSen(text, /Delivery fee\s*RM\s*(\d+)\.(\d{2})/))
     expect(fees.length).toBeGreaterThan(1)
     expect(fees).toEqual([...fees].sort((a, b) => a - b))
     await customer3.getByLabel('Open now').check()

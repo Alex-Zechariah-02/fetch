@@ -1,62 +1,67 @@
-import { expect, test } from '@playwright/test'
-import { siteURL } from './env'
-import { accessible, record, shot } from './pages'
-import { context, demo, open, site, useSite, violations } from './site'
-
 // The Fetch app in the browser behind a policy that allows only the shop's
 // own pages and assets: a gateway that admits no API call is shown with its
 // Ref, malformed saved data cannot break the
 // tab, and the reachable pages pass the accessibility rules.
+
+import { expect, test, type Response } from '@playwright/test'
+import { siteURL } from './env'
+import { accessible, record, shot } from './pages'
+import { context, demo, open, site, useSite, violations } from './site'
 
 test.describe.serial('Fetch app on the gateway data plane', () => {
   useSite()
 
   test('the app loads its typeface from its own script, and a gateway that admits nothing is shown with its Ref, never as an empty shop', async () => {
     const answers = new Map<string, { status: number; service: string | undefined }>()
-    site.on('response', (response) => {
+    const onResponse = (response: Response) => {
       const id = response.headers()['x-request-id']
       if (id && !new URL(response.url()).pathname.startsWith('/assets/')) answers.set(id, { status: response.status(), service: response.headers()['x-service'] })
-    })
-    await open(site, '/')
-    await expect(site.getByRole('heading', { level: 1, name: 'What can we fetch for you?' })).toBeVisible()
-    expect(
-      await site.evaluate(() => ({
-        faces: [...document.fonts].map((face) => `${face.family.replace(/["']/g, '')}:${face.status}`),
-        text: getComputedStyle(document.body).fontFamily.split(',')[0].replace(/["']/g, '').trim() === 'Plus Jakarta Sans' && document.fonts.check('16px "Plus Jakarta Sans"'),
-      })),
-    ).toEqual({ faces: ['Plus Jakarta Sans:loaded'], text: true })
-
-    // Each section says in plain words that Fetch isn't allowing it, that the
-    // gateway answered, and the reference of the very answer it got.
-    const problems = site.getByRole('alert').filter({ hasText: 'Your account can’t do this right now.' })
-    await expect(problems).toHaveCount(2)
-    const shown: string[] = []
-    for (const problem of await problems.all()) {
-      await expect(problem).toContainText('Answered by the Fetch gateway · 403')
-      const ref = ((await problem.getByTitle(/^Full reference /).getAttribute('title')) ?? '').replace(/^Full reference /, '')
-      expect(answers.get(ref), ref).toEqual({ status: 403, service: undefined })
-      // The page shows the reference's first eight characters, grouped.
-      await expect(problem.getByText(`Ref ${ref.slice(0, 4).toUpperCase()}-${ref.slice(4, 8).toUpperCase()}`, { exact: true })).toBeVisible()
-      shown.push(ref)
     }
-    await shot(site, '01-home-not-admitting')
+    site.on('response', onResponse)
+    try {
+      await open(site, '/')
+      await expect(site.getByRole('heading', { level: 1, name: 'What can we fetch for you?' })).toBeVisible()
+      expect(
+        await site.evaluate(() => ({
+          faces: [...document.fonts].map((face) => `${face.family.replace(/["']/g, '')}:${face.status}`),
+          text: getComputedStyle(document.body).fontFamily.split(',')[0].replace(/["']/g, '').trim() === 'Plus Jakarta Sans' && document.fonts.check('16px "Plus Jakarta Sans"'),
+        })),
+      ).toEqual({ faces: ['Plus Jakarta Sans:loaded'], text: true })
 
-    // Try again asks again and shows the new answer's reference.
-    await problems.first().getByRole('button', { name: 'Try again' }).click()
-    await expect(problems.first().getByTitle(/^Full reference /)).not.toHaveAttribute('title', `Full reference ${shown[0]}`)
+      // Each section says in plain words that Fetch isn't allowing it, that the
+      // gateway answered, and the reference of the very answer it got.
+      const problems = site.getByRole('alert').filter({ hasText: 'Your account can’t do this right now.' })
+      await expect(problems).toHaveCount(2)
+      const shown: string[] = []
+      for (const problem of await problems.all()) {
+        await expect(problem).toContainText('Answered by the Fetch gateway · 403')
+        const ref = ((await problem.getByTitle(/^Full reference /).getAttribute('title')) ?? '').replace(/^Full reference /, '')
+        expect(answers.get(ref), ref).toEqual({ status: 403, service: undefined })
+        // The page shows the reference's first eight characters, grouped.
+        await expect(problem.getByText(`Ref ${ref.slice(0, 4).toUpperCase()}-${ref.slice(4, 8).toUpperCase()}`, { exact: true })).toBeVisible()
+        shown.push(ref)
+      }
+      await shot(site, '01-home-not-admitting')
 
-    // Signing in reaches the gateway too, and its refusal carries a Ref.
-    await open(site, '/signin')
-    await site.getByLabel('Email').fill('customer1@fetch.test')
-    await site.getByLabel('Password', { exact: true }).fill('FetchDemo2026!')
-    await site.getByRole('button', { name: 'Sign in', exact: true }).click()
-    const refusal = site.getByRole('alert').filter({ hasText: 'Answered by the Fetch gateway · 403' })
-    await expect(refusal).toBeVisible()
-    const ref = ((await refusal.getByTitle(/^Full reference /).getAttribute('title')) ?? '').replace(/^Full reference /, '')
-    expect(answers.get(ref)?.status).toBe(403)
-    await shot(site, '02-signin-not-admitting')
-    for (const count of Object.values(await demo.counts())) expect(count).toBe(0)
-    record('refusals-with-ref', { home: shown, signIn: ref })
+      // Try again asks again and shows the new answer's reference.
+      await problems.first().getByRole('button', { name: 'Try again' }).click()
+      await expect(problems.first().getByTitle(/^Full reference /)).not.toHaveAttribute('title', `Full reference ${shown[0]}`)
+
+      // Signing in reaches the gateway too, and its refusal carries a Ref.
+      await open(site, '/signin')
+      await site.getByLabel('Email').fill('customer1@fetch.test')
+      await site.getByLabel('Password', { exact: true }).fill('FetchDemo2026!')
+      await site.getByRole('button', { name: 'Sign in', exact: true }).click()
+      const refusal = site.getByRole('alert').filter({ hasText: 'Answered by the Fetch gateway · 403' })
+      await expect(refusal).toBeVisible()
+      const ref = ((await refusal.getByTitle(/^Full reference /).getAttribute('title')) ?? '').replace(/^Full reference /, '')
+      expect(answers.get(ref)?.status).toBe(403)
+      await shot(site, '02-signin-not-admitting')
+      for (const count of Object.values(await demo.counts())) expect(count).toBe(0)
+      record('refusals-with-ref', { home: shown, signIn: ref })
+    } finally {
+      site.off('response', onResponse)
+    }
   })
 
   test('malformed saved basket, address and session data cannot break the tab', async () => {

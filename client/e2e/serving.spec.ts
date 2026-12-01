@@ -1,3 +1,8 @@
+// How the Fetch app reaches the browser through the gateway, under a policy
+// that allows only the shop's own pages and assets: its routes and assets,
+// what the page may reach and keep, and that the built files hold nothing
+// secret.
+
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -5,10 +10,6 @@ import { adminURL, applicationDist, controls, gatewayIdentity, pageRoutes, raw, 
 import { record, storage } from './pages'
 import { consoleLines, context, demo, files, open, requests, scriptDialogs, site, useSite, violations } from './site'
 
-// How the Fetch app reaches the browser through the gateway, under a policy
-// that allows only the shop's own pages and assets: its routes and assets,
-// what the page may reach and keep, and that the built files hold nothing
-// secret.
 const assetTypes: Record<string, string> = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webp: 'image/webp' }
 
 test.describe.serial('How the gateway serves the Fetch app', () => {
@@ -106,10 +107,13 @@ test.describe.serial('How the gateway serves the Fetch app', () => {
     expect((await context.cookies(siteURL)).length).toBe(0)
     // Another tab starts with nothing.
     const other = await context.newPage()
-    await open(other, '/')
-    expect(await storage(other)).toEqual({ session: [], local: [], cookie: '' })
-    await expect(other.getByRole('button', { name: 'Add a delivery address' })).toBeVisible()
-    await other.close()
+    try {
+      await open(other, '/')
+      expect(await storage(other)).toEqual({ session: [], local: [], cookie: '' })
+      await expect(other.getByRole('button', { name: 'Add a delivery address' })).toBeVisible()
+    } finally {
+      await other.close()
+    }
 
     // Every request the app made went to its own origin, and none to /admin.
     const made = requests.slice(start)
