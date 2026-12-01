@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -129,14 +130,18 @@ func (l *securityLog) reopen() error {
 		_ = l.file.Close()
 		l.file = nil
 	}
-	if _, err := os.Lstat(l.path); err == nil {
-		if l.fresh {
-			if err := os.Remove(l.path); err != nil {
-				return err
-			}
-		} else if err := l.setAside(); err != nil {
+	_, err := os.Lstat(l.path)
+	switch {
+	case err == nil && l.fresh:
+		if err := os.Remove(l.path); err != nil {
 			return err
 		}
+	case err == nil:
+		if err := l.setAside(); err != nil {
+			return err
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
 	}
 	openFn := l.openFile
 	if openFn == nil {
@@ -176,14 +181,13 @@ func (l *securityLog) commitEviction(ctx context.Context, r *record) error {
 		return errLogFailed
 	}
 	r.Seq, r.Time = l.seq.Add(1), time.Now().UTC()
+	l.mu.RUnlock()
 	e := entry{line: appendRecord(nil, r), done: done}
 	ctx, cancel := context.WithTimeout(ctx, commitWait)
 	defer cancel()
 	select {
 	case l.evictCh <- e:
-		l.mu.RUnlock()
 	case <-ctx.Done():
-		l.mu.RUnlock()
 		return errLogTimedOut
 	}
 	select {
