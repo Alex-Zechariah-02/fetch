@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -73,18 +74,28 @@ func passwordKey(password string, salt []byte) []byte {
 	return argon2.IDKey([]byte(password), salt, 2, 64*1024, 2, 32)
 }
 
-// checkPassword derives password's key in a hashing slot and compares it;
-// busy reports that no slot came free within hashWait.
-func (d *accounts) checkPassword(ctx context.Context, password string) (valid, busy bool) {
+// errBusy reports that no hashing slot came free within hashWait.
+var errBusy = errors.New("no hashing slot came free")
+
+// checkPassword derives password's key in a hashing slot and compares it.
+// It fails with ctx's error when the caller has left, before or while
+// waiting, and with errBusy when no slot came free within hashWait.
+func (d *accounts) checkPassword(ctx context.Context, password string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	wait, cancel := context.WithTimeout(ctx, hashWait)
 	defer cancel()
 	select {
 	case d.hashing <- struct{}{}:
 	case <-wait.Done():
-		return false, true
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		return false, errBusy
 	}
 	defer func() { <-d.hashing }()
-	return subtle.ConstantTimeCompare(passwordKey(password, d.salt), d.passwordHash) == 1, false
+	return subtle.ConstantTimeCompare(passwordKey(password, d.salt), d.passwordHash) == 1, nil
 }
 
 func (d *accounts) reset() {
@@ -192,11 +203,13 @@ func (d *accounts) login(r *http.Request, body []byte) result {
 	// whether or not the email names any account.
 	var res result
 	d.outside(r.Context(), func() {
-		valid, busy := d.checkPassword(r.Context(), request.Password)
+		valid, err := d.checkPassword(r.Context(), request.Password)
 		switch {
-		case busy:
+		case errors.Is(err, errBusy):
 			res = failure(http.StatusServiceUnavailable, "accounts_busy", "Sign-in is busy. Try again in a moment.", "")
 			res.retryAfter = 1
+		case err != nil:
+			res = failure(499, "request_cancelled", "The caller cancelled the request before the sign-in was checked.", "")
 		case !valid || !found:
 			res = failure(http.StatusUnauthorized, "invalid_credentials", "The email or password is incorrect.", "")
 		default:

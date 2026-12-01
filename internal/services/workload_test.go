@@ -116,6 +116,23 @@ func TestSignInBusyRefused(t *testing.T) {
 	}
 }
 
+// A sign-in whose caller already left is answered 499 without taking a
+// hashing slot, and never reported as busy.
+func TestSignInCancelledSkipsHashing(t *testing.T) {
+	s, _, _ := accountService(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 20 {
+		r := httptest.NewRequest("POST", "/accounts/login", strings.NewReader(`{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != 499 || !strings.Contains(w.Body.String(), "request_cancelled") {
+			t.Fatalf("sign-in for a cancelled caller: %d %s", w.Code, w.Body)
+		}
+	}
+}
+
 // A merchant's board pages: 50 orders by default, newest first, then the
 // rest after the cursor.
 func TestMerchantOrdersPage(t *testing.T) {
