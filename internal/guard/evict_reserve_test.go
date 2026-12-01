@@ -16,7 +16,7 @@ import (
 // record is written through the eviction reserve before its file is deleted,
 // and admission stays refused until recovery writes log.recovered.
 func TestGuardEvictionReserveRecoversFullDisk(t *testing.T) {
-	l, dir := archived(t, Storage{ArchiveBytes: 1 << 30, Reserve: 1 << 20})
+	l, dir := archived(t, small(Storage{ArchiveBytes: 1 << 30, Reserve: 1 << 20}))
 	defer l.close()
 
 	for range 4 {
@@ -76,7 +76,7 @@ func TestGuardEvictionReserveRecoversFullDisk(t *testing.T) {
 // disk costs the oldest file, not the whole history, before the writer tries
 // again.
 func TestGuardNoSpaceEvictsOneFile(t *testing.T) {
-	l, dir := archived(t, Storage{ArchiveBytes: 1 << 30, Reserve: 1 << 20})
+	l, dir := archived(t, small(Storage{ArchiveBytes: 1 << 30, Reserve: 1 << 20}))
 	defer l.close()
 
 	for range 10 {

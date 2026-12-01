@@ -3,107 +3,19 @@
 package guard
 
 import (
-	"bytes"
-	"compress/gzip"
-	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
-
-// archived opens a log under a fresh folder that archives into its
-// "archive" folder with s's other settings.
-func archived(t *testing.T, s Storage, opts ...logOption) (*securityLog, string) {
-	t.Helper()
-	dir := t.TempDir()
-	s.Archive = filepath.Join(dir, "archive")
-	if s.MinFree == 0 {
-		s.MinFree = 1 // a developer's full disk must not evict what a test counts
-	}
-	allOpts := append([]logOption{withLimit(512)}, opts...)
-	l, err := openLog(filepath.Join(dir, "orders-security.log"), s, allOpts...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return l, dir
-}
-
-// records reads every record of the log's files, plain or compressed.
-func records(t *testing.T, dir string) []record {
-	t.Helper()
-	var all []record
-	walkErr := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.Contains(path, "security") || strings.HasSuffix(path, ".reserve") {
-			return err
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer file.Close()
-		var reader io.Reader = file
-		if strings.HasSuffix(path, packedSuffix) {
-			zr, err := gzip.NewReader(file)
-			if err != nil {
-				t.Fatalf("%s: %v", path, err)
-			}
-			reader = zr
-		}
-		data, err := io.ReadAll(reader)
-		if err != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
-		// A file closed without its trim keeps its zero-filled tail (fill.go).
-		for line := range bytes.Lines(bytes.TrimRight(data, "\x00")) {
-			var r record
-			if err := json.Unmarshal(line, &r); err != nil {
-				t.Fatalf("%s: %v", path, err)
-			}
-			all = append(all, r)
-		}
-		return nil
-	})
-	if walkErr != nil {
-		t.Fatal(walkErr)
-	}
-	return all
-}
-
-func count(rs []record, kind string) int {
-	n := 0
-	for _, r := range rs {
-		if r.Kind == kind {
-			n++
-		}
-	}
-	return n
-}
-
-func waitUntil(t *testing.T, what string, done func() bool) {
-	t.Helper()
-	for limit := time.Now().Add(10 * time.Second); !done(); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(limit) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-	}
-}
-
-func admit(l *securityLog, method string) error {
-	return l.commit(context.Background(), &record{Kind: "request.admitted", Method: method, Path: "/orders"})
-}
 
 // A log past its size bound rotates; each rotated file is compressed into
 // the archive, recorded, then deleted from the log folder, and a method of
 // any length is recorded at most maxMethod bytes long.
 func TestLogRotates(t *testing.T) {
-	l, dir := archived(t, Storage{ArchiveBytes: 1 << 30})
+	l, dir := archived(t, small(Storage{ArchiveBytes: 1 << 30}))
 	for range 4 * logFiles {
 		if err := admit(l, strings.Repeat("M", 4096)); err != nil {
 			t.Fatal(err)
@@ -137,7 +49,7 @@ func TestLogUpgradesEarlierFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	l, err := openLog(path, Storage{Archive: filepath.Join(dir, "archive"), ArchiveBytes: 1 << 30, MinFree: 1})
+	l, err := openLog(path, logSettings(Storage{Archive: filepath.Join(dir, "archive"), ArchiveBytes: 1 << 30, MinFree: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +69,7 @@ func TestLogZeroTail(t *testing.T) {
 	if err := os.WriteFile(path, append(first, make([]byte, 4096)...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l, err := openLog(path, Storage{})
+	l, err := openLog(path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +94,9 @@ func TestLogRotationFailure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "orders-security.log")
 	const bound = 512
-	l, err := openLog(path, Storage{Refuse: true}, withLimit(bound))
+	cfg := logSettings(Storage{Refuse: true})
+	cfg.limit = bound
+	l, err := openLog(path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +132,7 @@ func TestLogRotationFailure(t *testing.T) {
 // Over the archive's bound the oldest archived file is deleted only after a
 // log.evicted record naming it, and no file a record names remains.
 func TestLogEvictsRecordedFirst(t *testing.T) {
-	l, dir := archived(t, Storage{ArchiveBytes: 1})
+	l, dir := archived(t, small(Storage{ArchiveBytes: 1}))
 	for range 6 * logFiles {
 		if err := admit(l, strings.Repeat("M", 2048)); err != nil {
 			t.Fatal(err)
@@ -251,7 +165,7 @@ func TestLogEvictsRecordedFirst(t *testing.T) {
 func TestLogRecovers(t *testing.T) {
 	for _, fault := range []string{"sync_failed", "storage_space"} {
 		t.Run(fault, func(t *testing.T) {
-			l, dir := archived(t, Storage{ArchiveBytes: 1 << 30})
+			l, dir := archived(t, small(Storage{ArchiveBytes: 1 << 30}))
 			if err := admit(l, "GET"); err != nil {
 				t.Fatal(err)
 			}
@@ -279,19 +193,13 @@ func TestLogRecovers(t *testing.T) {
 // The reserve file is made, released once, and made again.
 func TestLogReserve(t *testing.T) {
 	t.Parallel()
-	l, _ := archived(t, Storage{ArchiveBytes: 1 << 30, Reserve: 64 << 10}, withReservePause(0))
+	cfg := small(Storage{ArchiveBytes: 1 << 30, Reserve: 64 << 10})
+	cfg.pause = 0
+	l, _ := archived(t, cfg)
 	defer l.close()
 	waitUntil(t, "the reserve", func() bool { _, err := os.Stat(l.reservePath); return err == nil })
 	if !l.releaseReserve() || l.releaseReserve() {
 		t.Fatal("the reserve was not released exactly once")
 	}
 	waitUntil(t, "the reserve made again", func() bool { _, err := os.Stat(l.reservePath); return err == nil })
-}
-
-// fullDisk is the error a write to a full disk gives on this system.
-func fullDisk() error {
-	if runtime.GOOS == "windows" {
-		return syscall.Errno(112) // ERROR_DISK_FULL
-	}
-	return syscall.ENOSPC
 }

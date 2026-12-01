@@ -19,15 +19,15 @@ func TestLogHealthStaysUnavailableDuringFailedRecovery(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "orders-security.log")
-	l := &securityLog{path: path, limit: maxLogBytes, queue: make(chan entry, 1), evictCh: make(chan entry, 1), done: make(chan struct{})}
+	l := newLog(path, logSettings(Storage{}))
 	if err := l.open(); err != nil {
 		t.Fatal(err)
 	}
 	l.file.Close()
-	if !l.moveHealth(healthWriting, healthNoSpace) {
-		t.Fatal("failed to enter healthNoSpace")
+	l.fail(fullDisk())
+	if l.currentHealth() != healthNoSpace {
+		t.Fatal("a full disk did not move the log to healthNoSpace")
 	}
-	l.reason, l.since = "storage_space", time.Now()
 
 	var stop atomic.Bool
 	var sawHealthy atomic.Int64
@@ -164,7 +164,9 @@ func TestLogHealthTransitions(t *testing.T) {
 func TestLogHealthRecoveryAndRotation(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	l := &securityLog{path: filepath.Join(dir, "orders-security.log"), limit: 1, queue: make(chan entry, 1), evictCh: make(chan entry, 1), done: make(chan struct{})}
+	cfg := logSettings(Storage{})
+	cfg.limit = 1
+	l := newLog(filepath.Join(dir, "orders-security.log"), cfg)
 	if err := l.open(); err != nil {
 		t.Fatal(err)
 	}
@@ -182,19 +184,15 @@ func TestLogHealthRecoveryAndRotation(t *testing.T) {
 	}
 
 	// healthNoSpace recovery resumes writing without incrementing recoveries.
-	if !l.moveHealth(healthWriting, healthNoSpace) {
-		t.Fatal("failed to enter healthNoSpace")
-	}
-	l.reason, l.since, l.tried = "storage_space", time.Now(), time.Time{}
+	l.fail(fullDisk())
+	l.tried = time.Time{}
 	if !l.ready() || l.currentHealth() != healthWriting || l.recoveries.Load() != 0 {
 		t.Fatalf("after no-space recovery: health=%d recoveries=%d", l.currentHealth(), l.recoveries.Load())
 	}
 
 	// healthDown recovery replaces the file and increments recoveries.
-	if !l.moveHealth(healthWriting, healthDown) {
-		t.Fatal("failed to enter healthDown")
-	}
-	l.reason, l.since, l.tried = "sync_failed", time.Now(), time.Time{}
+	l.fail(errors.New("sync failed"))
+	l.tried = time.Time{}
 	if !l.ready() || l.currentHealth() != healthWriting || l.recoveries.Load() != 1 {
 		t.Fatalf("after down recovery: health=%d recoveries=%d", l.currentHealth(), l.recoveries.Load())
 	}
@@ -205,12 +203,14 @@ func TestCloseAfterFailedReopenDoesNotPanic(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	var opens atomic.Int32
-	l, err := openLog(filepath.Join(dir, "orders-security.log"), Storage{}, withOpener(func(name string, flag int, perm os.FileMode) (*os.File, error) {
+	cfg := logSettings(Storage{})
+	cfg.openFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
 		if opens.Add(1) > 1 {
 			return nil, errors.New("reopen blocked")
 		}
 		return os.OpenFile(name, flag, perm)
-	}))
+	}
+	l, err := openLog(filepath.Join(dir, "orders-security.log"), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestCloseAfterFailedReopenDoesNotPanic(t *testing.T) {
 
 func BenchmarkLogHealth(b *testing.B) {
 	dir := b.TempDir()
-	l, err := openLog(filepath.Join(dir, "orders-security.log"), Storage{})
+	l, err := openLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		b.Fatal(err)
 	}

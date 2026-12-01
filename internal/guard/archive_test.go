@@ -80,9 +80,11 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 func TestLogOpenerErrorFailsOpen(t *testing.T) {
 	t.Parallel()
 	want := errors.New("opener refused")
-	_, err := openLog(filepath.Join(t.TempDir(), "orders-security.log"), Storage{}, withOpener(func(string, int, os.FileMode) (*os.File, error) {
+	cfg := logSettings(Storage{})
+	cfg.openFile = func(string, int, os.FileMode) (*os.File, error) {
 		return nil, want
-	}))
+	}
+	_, err := openLog(filepath.Join(t.TempDir(), "orders-security.log"), cfg)
 	if !errors.Is(err, want) {
 		t.Fatalf("openLog with failing opener: %v, want %v", err, want)
 	}

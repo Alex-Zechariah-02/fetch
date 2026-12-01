@@ -41,6 +41,8 @@ const (
 	// drained queue of queueSize lines of about 320 bytes fits, so a busy log
 	// reuses one buffer instead of allocating one per batch.
 	keptBuffer = queueSize * 512
+	// noteRoom is the queue share notes may hold; the rest is kept for admissions.
+	noteRoom = queueSize - queueSize/4
 )
 
 type entry struct {
@@ -92,43 +94,41 @@ type securityLog struct {
 	// spaceFails counts writes refused for want of space; the archiver evicts
 	// one file on the log disk for each.
 	spaceFails atomic.Uint64
+	// notes counts queued entries nobody waits for; enqueue claims a slot
+	// before sending and take releases it, so they never pass noteRoom.
+	notes atomic.Int64
 }
 
-// logOption configures an opened securityLog before its goroutines start.
-type logOption func(*logConfig)
-
+// logConfig is what a securityLog is built from; logSettings gives the
+// production values.
 type logConfig struct {
-	limit    int64
-	pause    time.Duration
+	storage  Storage
+	limit    int64         // the rotation size
+	pause    time.Duration // the archiver's reserve pause
 	openFile func(string, int, os.FileMode) (*os.File, error)
 }
 
-func withLimit(bytes int64) logOption {
-	return func(c *logConfig) { c.limit = bytes }
+// logSettings is the configuration of a log stored as s.
+func logSettings(s Storage) logConfig {
+	return logConfig{storage: s, limit: maxLogBytes, pause: defaultReservePause, openFile: os.OpenFile}
 }
 
-func withReservePause(d time.Duration) logOption {
-	return func(c *logConfig) { c.pause = d }
-}
-
-func withOpener(fn func(string, int, os.FileMode) (*os.File, error)) logOption {
-	return func(c *logConfig) { c.openFile = fn }
+// newLog builds the log for path from cfg, not yet opened or started.
+func newLog(path string, cfg logConfig) *securityLog {
+	l := &securityLog{path: path, limit: cfg.limit, openFile: cfg.openFile, queue: make(chan entry, queueSize), evictCh: make(chan entry, 1), done: make(chan struct{})}
+	l.refuse = cfg.storage.Refuse
+	return l
 }
 
 // openLog writes to path from its logical end, creating it private to this
-// user, and starts the archiver unless s names no archive folder.
-func openLog(path string, s Storage, opts ...logOption) (*securityLog, error) {
-	cfg := logConfig{limit: maxLogBytes, pause: defaultReservePause, openFile: os.OpenFile}
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-	l := &securityLog{path: path, limit: cfg.limit, openFile: cfg.openFile, queue: make(chan entry, queueSize), evictCh: make(chan entry, 1), done: make(chan struct{})}
+// user, and starts the archiver unless cfg names no archive folder.
+func openLog(path string, cfg logConfig) (*securityLog, error) {
+	l := newLog(path, cfg)
 	if err := l.open(); err != nil {
 		return nil, err
 	}
-	l.refuse = s.Refuse
-	if s.Archive != "" {
-		l.archive = newArchiver(l, s, cfg.pause)
+	if cfg.storage.Archive != "" {
+		l.archive = newArchiver(l, cfg.storage, cfg.pause)
 		go l.archive.run()
 	}
 	go l.run()
@@ -170,7 +170,11 @@ func (l *securityLog) note(r *record) {
 func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) bool {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	if l.closed || done == nil && len(l.queue) >= queueSize-queueSize/4 {
+	if l.closed {
+		return false
+	}
+	if done == nil && l.notes.Add(1) > noteRoom {
+		l.notes.Add(-1)
 		return false
 	}
 	r.Seq, r.Time = l.seq.Add(1), time.Now().UTC()
@@ -184,106 +188,11 @@ func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) b
 	case l.queue <- entry{appendRecord(nil, r), done, state}:
 		return true
 	default:
+		if done == nil {
+			l.notes.Add(-1)
+		}
 		return false
 	}
-}
-
-// run writes batches in queue order until close empties the queue.
-func (l *securityLog) run() {
-	defer close(l.done)
-	batch := make([]entry, 0, queueSize)
-	for {
-		select {
-		case e := <-l.evictCh:
-			e.done <- l.writeEviction(e)
-		case first, open := <-l.queue:
-			if !open {
-				goto finish
-			}
-			batch = take(batch[:0], first)
-		fill:
-			for len(batch) < queueSize {
-				select {
-				case next, open := <-l.queue:
-					if !open {
-						break fill
-					}
-					batch = take(batch, next)
-				default:
-					break fill
-				}
-			}
-			if len(batch) == 0 {
-				continue
-			}
-			err := l.write(batch)
-			for _, e := range batch {
-				if e.done != nil {
-					e.done <- err
-				}
-			}
-		}
-	}
-finish:
-	if l.lost.Load() > 0 {
-		l.write(nil)
-	}
-	l.archive.halt()
-	if l.file != nil {
-		if err := errors.Join(l.trim(), l.file.Close()); err != nil {
-			fmt.Fprintf(os.Stderr, "security log close failed: %v\n", err)
-		}
-		l.file = nil
-	}
-}
-
-// take adds e to batch unless its commit withdrew it.
-func take(batch []entry, e entry) []entry {
-	if e.state != nil && !e.state.CompareAndSwap(entryQueued, entryTaken) {
-		return batch
-	}
-	return append(batch, e)
-}
-
-// write adds the pending loss count and batch at the logical end, then
-// syncs. A batch the log cannot take (recover.go) is refused, its records
-// that nobody waits for counted as lost.
-func (l *securityLog) write(batch []entry) error {
-	if !l.ready() {
-		l.lose(batch, 0)
-		return errLogFailed
-	}
-	lost := l.lost.Swap(0)
-	buffer := l.buffer[:0]
-	if lost > 0 {
-		buffer = appendRecord(buffer, &record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: kindLoss, Lost: lost})
-	}
-	for _, e := range batch {
-		buffer = append(buffer, e.line...)
-	}
-	// Synced before the admission returns, so an acknowledged request is on disk.
-	err := l.persist(buffer)
-	if err != nil && spaceError(err) && l.releaseReserve() {
-		err = l.persist(buffer)
-	}
-	if err != nil {
-		l.lose(batch, lost)
-		return l.fail(err)
-	}
-	// A batch beyond a full queue's size is not kept, so idle memory stays bounded.
-	if cap(buffer) <= keptBuffer {
-		l.buffer = buffer
-	}
-	l.written.Store(l.size)
-	if l.size >= l.limit {
-		if err := l.rotate(); err != nil {
-			return l.keepActive(err)
-		}
-		if l.currentHealth() == healthRotating {
-			l.moveHealth(healthRotating, healthWriting)
-		}
-	}
-	return nil
 }
 
 // close stops the archiver, whose records need the queue, then stops

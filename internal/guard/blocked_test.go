@@ -24,7 +24,7 @@ import (
 // whole; one more ID is refused and the list in force stays.
 func TestBlockedListBounds(t *testing.T) {
 	dir := t.TempDir()
-	log, err := openLog(filepath.Join(dir, "orders-security.log"), Storage{})
+	log, err := openLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}

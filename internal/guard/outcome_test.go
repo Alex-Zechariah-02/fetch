@@ -20,7 +20,7 @@ import (
 // instead of an admission without one.
 func TestPanicRecordsOutcome(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orders-security.log")
-	log, err := openLog(path, Storage{})
+	log, err := openLog(path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestPanicRecordsOutcome(t *testing.T) {
 // never written.
 func TestCommitWithdrawsOnTimeout(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orders-security.log")
-	l := &securityLog{path: path, limit: maxLogBytes, queue: make(chan entry, queueSize), done: make(chan struct{})}
+	l := newLog(path, logSettings(Storage{}))
 	if err := l.open(); err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,9 @@ func TestLogFullDiskReleasesReserve(t *testing.T) {
 		}
 		return os.OpenFile("/dev/full", os.O_RDWR, 0)
 	}
-	l, _ := archived(t, Storage{ArchiveBytes: 1 << 30, Reserve: 64 << 10}, withLimit(1), withOpener(opener))
+	cfg := small(Storage{ArchiveBytes: 1 << 30, Reserve: 64 << 10})
+	cfg.limit, cfg.openFile = 1, opener
+	l, _ := archived(t, cfg)
 	defer l.close()
 	waitUntil(t, "the reserve", func() bool { _, err := os.Stat(l.reservePath); return err == nil })
 	// The first admission exceeds the 1-byte limit and rotates onto /dev/full.

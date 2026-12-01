@@ -21,7 +21,7 @@ func testGuard(t *testing.T) (*Guard, string) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "orders-security.log")
-	log, err := openLog(path, Storage{})
+	log, err := openLog(path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestAbsoluteFormLeavesHost(t *testing.T) {
 func TestGuardEncodedJSONBodyRefused415(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "orders-security.log")
-	log, err := openLog(path, Storage{})
+	log, err := openLog(path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}

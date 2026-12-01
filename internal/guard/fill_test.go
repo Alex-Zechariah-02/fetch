@@ -114,7 +114,7 @@ func TestLogTornTail(t *testing.T) {
 	if err := os.WriteFile(path, append(append(first, torn...), make([]byte, 4096)...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l, err := openLog(path, Storage{})
+	l, err := openLog(path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,8 +140,9 @@ func TestLogTornTailUnwritable(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"seq":1,"kind":"request.adm`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	readOnly := withOpener(func(name string, _ int, _ os.FileMode) (*os.File, error) { return os.Open(name) })
-	if l, err := openLog(path, Storage{}, readOnly); err == nil {
+	cfg := logSettings(Storage{})
+	cfg.openFile = func(name string, _ int, _ os.FileMode) (*os.File, error) { return os.Open(name) }
+	if l, err := openLog(path, cfg); err == nil {
 		l.close()
 		t.Fatal("a log whose torn tail cannot be ended was opened")
 	}

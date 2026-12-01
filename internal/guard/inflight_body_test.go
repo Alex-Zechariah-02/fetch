@@ -37,7 +37,7 @@ func (s *slowReader) Read(p []byte) (int, error) {
 
 func TestSlowBodyDoesNotHoldInFlightSlot(t *testing.T) {
 	dir := t.TempDir()
-	log, err := openLog(filepath.Join(dir, "orders-security.log"), Storage{})
+	log, err := openLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestSlowBodyDoesNotHoldInFlightSlot(t *testing.T) {
 
 func TestInFlightCapAtLimitAndRelease(t *testing.T) {
 	dir := t.TempDir()
-	log, err := openLog(filepath.Join(dir, "orders-security.log"), Storage{})
+	log, err := openLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ func TestLogKeepsQuarterForAdmissions(t *testing.T) {
 func TestLogReportsLossAtClose(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	l := &securityLog{path: filepath.Join(dir, "orders-security.log"), limit: maxLogBytes, queue: make(chan entry, queueSize), done: make(chan struct{})}
+	l := newLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
 	if err := l.open(); err != nil {
 		t.Fatal(err)
 	}
@@ -53,8 +53,8 @@ func TestLogReportsLossAtClose(t *testing.T) {
 	if err := l.write([]entry{{line: appendRecord(nil, r)}}); err != nil {
 		t.Fatal(err)
 	}
-	// Two refusals the queue could not take, as note counts them.
-	for range queueSize - queueSize/4 {
+	// Two refusals the full queue could not take, as note counts them.
+	for range queueSize {
 		state := new(atomic.Int32)
 		state.Store(entryWithdrawn)
 		l.enqueue(&record{Kind: "request.admitted"}, make(chan error, 1), state)
@@ -81,7 +81,7 @@ func TestLogReportsLossAtClose(t *testing.T) {
 func TestLogRotatesAtItsBound(t *testing.T) {
 	t.Parallel()
 	probeDir := t.TempDir()
-	probe, err := openLog(filepath.Join(probeDir, "orders-security.log"), Storage{})
+	probe, err := openLog(filepath.Join(probeDir, "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,9 @@ func TestLogRotatesAtItsBound(t *testing.T) {
 	for range 20 {
 		dir := t.TempDir()
 		bound := 2 * line
-		l, err := openLog(filepath.Join(dir, "orders-security.log"), Storage{}, withLimit(bound))
+		cfg := logSettings(Storage{})
+		cfg.limit = bound
+		l, err := openLog(filepath.Join(dir, "orders-security.log"), cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
