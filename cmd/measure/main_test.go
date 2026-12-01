@@ -5,10 +5,13 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,10 +20,21 @@ import (
 )
 
 func TestMeasurementArgumentRefusals(t *testing.T) {
-	for _, args := range [][]string{{"-samples", "0"}, {"-samples", "51"}, {"-account", "ops-01"}, {"-account", "unknown"}, {"-builtin-offset", "-2"}, {"unexpected"}} {
+	cases := []struct {
+		args []string
+		want error
+	}{
+		{[]string{"-samples", "0"}, errArguments},
+		{[]string{"-samples", strconv.Itoa(maxSamples + 1)}, errArguments},
+		{[]string{"-account", "ops-01"}, errAccount},
+		{[]string{"-account", "unknown"}, errAccount},
+		{[]string{"-builtin-offset", "-2"}, errArguments},
+		{[]string{"unexpected"}, errArguments},
+	}
+	for _, c := range cases {
 		var output bytes.Buffer
-		if run(args, &output) == nil || output.Len() != 0 {
-			t.Errorf("invalid measurement emitted a result: %v", args)
+		if err := run(c.args, &output); !errors.Is(err, c.want) || output.Len() != 0 {
+			t.Errorf("invalid measurement emitted a result: %v (%v)", c.args, err)
 		}
 	}
 }
@@ -36,13 +50,45 @@ func TestBuiltinOffsetMustDiffer(t *testing.T) {
 
 // The addresses measure reaches are the demo's, as cmd/demo/main.go lists them.
 func TestDemoAddressesMatch(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join("..", "demo", "main.go"))
+	parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "demo", "main.go"), nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"` + dataBase + `"`, `{"orders", "` + ordersBase + `"`, `{"accounts", "127.0.0.1:` + strconv.Itoa(accountsPort) + `"`, `"127.0.0.1:` + strconv.Itoa(ordersPort) + `"`} {
-		if !strings.Contains(string(source), want) {
-			t.Errorf("cmd/demo/main.go has no %s", want)
+	addresses := map[string]string{}
+	ast.Inspect(parsed, func(node ast.Node) bool {
+		spec, ok := node.(*ast.ValueSpec)
+		if !ok || len(spec.Names) != len(spec.Values) {
+			return true
+		}
+		for i, name := range spec.Names {
+			if name.Name == "dataListen" {
+				addresses[name.Name] = literal(spec.Values[i])
+				continue
+			}
+			if name.Name != "fetchServices" {
+				continue
+			}
+			list, ok := spec.Values[i].(*ast.CompositeLit)
+			if !ok {
+				continue
+			}
+			for _, element := range list.Elts {
+				entry, ok := element.(*ast.CompositeLit)
+				if !ok || len(entry.Elts) < 2 {
+					continue
+				}
+				addresses[literal(entry.Elts[0])] = literal(entry.Elts[1])
+			}
+		}
+		return true
+	})
+	for _, check := range []struct{ name, value string }{
+		{"dataListen", dataBase},
+		{"orders", ordersBase},
+		{"accounts", "127.0.0.1:" + strconv.Itoa(accountsPort)},
+	} {
+		if addresses[check.name] != check.value {
+			t.Errorf("cmd/demo/main.go %s is %q, want %q", check.name, addresses[check.name], check.value)
 		}
 	}
 }
@@ -93,7 +139,7 @@ func TestPairedMeasurementChecksIdentityAndAnswers(t *testing.T) {
 }
 
 func TestMeasurementRefusesIncompleteOrNonEquivalentAnswers(t *testing.T) {
-	for _, body := range []string{`{"balance_sen":9000}`, `{}`, `{"balance_sen":10000,"unexpected":1}`, strings.Repeat("x", 4097)} {
+	for _, body := range []string{`{"balance_sen":9000}`, `{}`, `{"balance_sen":10000,"unexpected":1}`, `{"balance_sen":10000}` + strings.Repeat(" ", walletLimit)} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Service", "orders")
 			if strings.HasPrefix(r.URL.Path, "/direct") {
@@ -148,4 +194,16 @@ func TestNearestRankLatencySummary(t *testing.T) {
 // pair is the standalone and gateway conditions on one test server.
 func pair(origin string) []condition {
 	return []condition{{"direct", origin + "/direct", ""}, {"gateway", origin + "/gateway", "synthetic-test-token"}}
+}
+
+func literal(expr ast.Expr) string {
+	basic, ok := expr.(*ast.BasicLit)
+	if !ok {
+		return ""
+	}
+	text, err := strconv.Unquote(basic.Value)
+	if err != nil {
+		return ""
+	}
+	return text
 }

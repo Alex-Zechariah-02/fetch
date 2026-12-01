@@ -45,6 +45,12 @@ const (
 	walletLimit   = 4 << 10
 )
 
+// The refusals of run's arguments, before anything is sent.
+var (
+	errArguments = errors.New("use 1 to 50 samples, a built-in offset of -1 to 50000 and no positional arguments")
+	errAccount   = errors.New("choose cust-001, cust-002 or cust-003")
+)
+
 type latency struct {
 	MeanMS float64 `json:"mean_ms"`
 	P50MS  float64 `json:"p50_ms"`
@@ -93,7 +99,7 @@ func run(args []string, output io.Writer) error {
 	// 50 rounds and the warm-ups stay under the wallet's 60 calls a minute an
 	// account; offset 50000 keeps the highest port (9505) below 65536.
 	if flags.NArg() != 0 || *samples < 1 || *samples > maxSamples || *builtin < -1 || *builtin > maxOffset {
-		return errors.New("use 1 to 50 samples, a built-in offset of -1 to 50000 and no positional arguments")
+		return errArguments
 	}
 	email := ""
 	for _, user := range services.Users() {
@@ -102,7 +108,7 @@ func run(args []string, output io.Writer) error {
 		}
 	}
 	if email == "" {
-		return errors.New("choose cust-001, cust-002 or cust-003")
+		return errAccount
 	}
 	data, err := ports.Offset(dataBase)
 	if err != nil {
