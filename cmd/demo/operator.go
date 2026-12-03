@@ -262,7 +262,7 @@ func policy(args []string) error {
 		return err
 	}
 	defer admin.signOut(os.Stderr)
-	response, body, err := admin.send("GET", "/admin/policy", nil, nil, http.StatusOK)
+	header, body, err := admin.send("GET", "/admin/policy", nil, nil, http.StatusOK)
 	if err != nil {
 		return err
 	}
@@ -279,7 +279,7 @@ func policy(args []string) error {
 		fmt.Println("confirmed policy exported to", *path)
 		return nil
 	}
-	candidate, err := admin.stage(document, response.Header.Get("ETag"))
+	candidate, err := admin.stage(document, header.Get("ETag"))
 	if err != nil {
 		return err
 	}

@@ -14,8 +14,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
-	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
 
 // hostChecks is who checks the requests of a Fetch host's APIs.
@@ -55,8 +53,7 @@ func hostFiles(dir, folder, kid string, checks hostChecks) (map[string][]byte, e
 		return nil, err
 	}
 	files[publicKeyFile] = public
-	files[guard.KeysFile] = indented([]guard.Key{{Kid: kid, PublicKeyFile: filepath.Join(dir, publicKeyFile)}})
-	files[guard.BlockedFile] = indented([]string{})
+	localSettings(files, dir, kid)
 	return files, nil
 }
 

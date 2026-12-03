@@ -161,12 +161,14 @@ func (c *children) runGateway(ctx context.Context, gateway string, addresses []s
 	}
 	log := &gatewayLog{path: filepath.Join(c.dir, "gateway.log"), offset: logStart}
 	status := ""
+	var rest []logEvent
 	for status == "" {
 		events, err := log.next()
 		if err != nil {
 			return err
 		}
-		if status = admission(events); status != "" {
+		status, rest = admission(events)
+		if status != "" {
 			break
 		}
 		select {
@@ -180,6 +182,9 @@ func (c *children) runGateway(ctx context.Context, gateway string, addresses []s
 		if time.Now().After(deadline) {
 			return errors.New("gateway did not report native admission status; see gateway.log")
 		}
+	}
+	for _, line := range admissionChanges(rest) {
+		fmt.Println(line)
 	}
 	fmt.Printf("listening; protected admission: %s\n", status)
 	fmt.Printf("  dashboard: http://%s/\n  website:   %s\n", adminListen, shopURL)

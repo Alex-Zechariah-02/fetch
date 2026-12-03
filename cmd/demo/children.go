@@ -155,7 +155,7 @@ func serviceListen(name string) (string, error) {
 // secret and signing settings in dir and new internal call keys written there, on this machine's loopback addresses or, with host,
 // on the Fetch host's address, and returns every address they listen on. The
 // calls between services stay on loopback either way. With protect, each
-// checks requests itself with the settings in dir (built-in protection).
+// checks requests itself with the settings in its subdirectory (built-in protection).
 func (c *children) startServices(dir, serviceBinary, accountsBinary string, host *fetchHost, protect bool) ([]string, error) {
 	inventory, err := serviceListen("inventory")
 	if err != nil {
@@ -183,7 +183,7 @@ func (c *children) startServices(dir, serviceBinary, accountsBinary string, host
 		}
 		args = append(args, "-listen", listen)
 		if protect {
-			args = append(args, "-local-security", dir, "-local-security-trusted-proxy", localProxyAddress)
+			args = append(args, "-local-security", filepath.Join(dir, f.name), "-local-security-trusted-proxy", localProxyAddress)
 		}
 		// Accounts takes the account for refresh and me from the gateway,
 		// so it requires the assertion there too; signing in stays open.

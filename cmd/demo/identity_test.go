@@ -59,8 +59,12 @@ func TestRemoveRetiredDeletesOnlyRotatedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	removeRetired(dir, "k1", filepath.Join(dir, "k1.pem"))
-	removeRetired(dir, "setup", filepath.Join(dir, "issuer.pem"))
+	if err := removeRetired(dir, "k1", filepath.Join(dir, "k1.pem")); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeRetired(dir, "setup", filepath.Join(dir, "issuer.pem")); err != nil {
+		t.Fatal(err)
+	}
 	for name, kept := range map[string]bool{"k1-key.pem": false, "k1.pem": false, "issuer.pem": true} {
 		_, err := os.Stat(filepath.Join(dir, name))
 		if exists := !errors.Is(err, os.ErrNotExist); exists != kept {

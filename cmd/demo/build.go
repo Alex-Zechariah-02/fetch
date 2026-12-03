@@ -175,31 +175,6 @@ func enrolmentSecret(install string) (string, error) {
 	return "", errors.New("the apiward install output holds no enrolment secret")
 }
 
-// prepareGateway gives a deployment without a policy its administrator and
-// baseline policy, the steps an administrator would take in the Dashboard,
-// and finishes a baseline an earlier launch left unconfirmed.
-func prepareGateway(state string, firstRun bool, secret, password string) error {
-	admin := newAdminClient()
-	mode, err := admin.health()
-	if err != nil {
-		return err
-	}
-	switch mode {
-	case "normal":
-		return resumeGateway(admin, state, func() (string, error) { return readSecretLine(passwordPrompt) })
-	case "recovery_required":
-		fmt.Println("The gateway needs recovery: sign in to the Dashboard and establish a recovery base on the Changes page.")
-		return nil
-	case "bootstrap_locked":
-	default:
-		return fmt.Errorf("the gateway reports state %q", mode)
-	}
-	if err := bootstrapGateway(admin, state, firstRun, secret, password); err != nil {
-		return err
-	}
-	return markConfirmed(state)
-}
-
 // checkReused compares a deployment a later run reuses with what this run
 // would create. It refuses when the stored baseline sends the APIs to other
 // hosts, when the settings name another certificate folder for Fetch, or when

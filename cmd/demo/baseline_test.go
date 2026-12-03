@@ -35,8 +35,17 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 			w.Write([]byte(status))
 			return
 		case "GET /admin/policy":
+			if strings.Contains(status, `"confirmed":2`) {
+				w.Header().Set("ETag", `"r2"`)
+				doc := baselinePolicy()
+				if strings.Contains(status, `"foreign":true`) {
+					doc = denyAll(doc)
+				}
+				encodeAnswer(t, w, map[string]any{"id": 2, "document": doc})
+				return
+			}
 			w.Header().Set("ETag", `"r1"`)
-			w.Write([]byte("{}"))
+			encodeAnswer(t, w, map[string]any{"id": 1, "document": denyAll(baselinePolicy())})
 			return
 		case "GET /admin/provisional":
 			w.Header().Set("ETag", `"p2"`)
@@ -48,8 +57,11 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 		case "POST /admin/candidates":
 			w.WriteHeader(http.StatusCreated)
 			w.Write([]byte(`{"candidate":{"id":7,"checksum":"c"}}`))
-		case "POST /admin/provisional", "POST /admin/provisional/confirm":
-			w.Write([]byte("{}"))
+		case "POST /admin/provisional":
+			w.Header().Set("ETag", `"r1"`)
+			writeAnswer(t, w, `{"provisional":2}`)
+		case "POST /admin/provisional/confirm":
+			writeAnswer(t, w, `{"revision":2,"disposition":"confirmed"}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -63,6 +75,9 @@ func baselineState(t *testing.T) string {
 	t.Helper()
 	state := t.TempDir()
 	if err := os.WriteFile(filepath.Join(state, baselineFile), indented(baselinePolicy()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, denyAllFile), indented(denyAll(baselinePolicy())), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return state
@@ -80,6 +95,9 @@ func TestResumeFinishesUnconfirmedBaseline(t *testing.T) {
 	}{
 		{"deny-all genesis only", `{"state":"normal","confirmed":1}`, activation, true, ""},
 		{"baseline confirmed before the marker", `{"state":"normal","confirmed":2}`, nil, true, ""},
+		{"missing confirmed revision", `{}`, nil, false, "confirmed revision"},
+		{"zero confirmed revision", `{"state":"normal","confirmed":0}`, nil, false, "confirmed revision"},
+		{"foreign confirmed revision", `{"state":"normal","confirmed":2,"foreign":true}`, nil, false, "does not match"},
 		{"activation waiting", `{"state":"normal","confirmed":1,"provisional":2,"deadline":"2026-11-29T12:00:00Z"}`, nil, false, "Changes page"},
 		{"authority unreadable", `{"state":"normal","stored_authority":"unreadable"}`, nil, false, "could not read"},
 	} {

@@ -67,9 +67,19 @@ func localFiles(dir string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	files[guard.KeysFile] = indented([]guard.Key{{Kid: localKid, PublicKeyFile: filepath.Join(dir, publicKeyFile)}})
-	files[guard.BlockedFile] = indented([]string{})
+	localSettings(files, dir, localKid)
 	return files, nil
+}
+
+func localSettings(files map[string][]byte, dir, kid string) {
+	keys := indented([]guard.Key{{Kid: kid, PublicKeyFile: filepath.Join(dir, publicKeyFile)}})
+	empty := indented([]string{})
+	files[guard.BlockedFile] = empty
+	// The command owns the desired list at the root. Each service owns its durable copy.
+	for _, service := range fetchServices {
+		files[filepath.Join(service.name, guard.KeysFile)] = keys
+		files[filepath.Join(service.name, guard.BlockedFile)] = empty
+	}
 }
 
 // block is demo block -local: it adds an account to (or with -unblock removes

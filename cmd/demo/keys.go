@@ -4,6 +4,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -63,6 +65,47 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (string, err
 		return "", err
 	}
 	defer lock.Close()
+	pendingPath := filepath.Join(dir, pendingFile)
+	var operation pending
+	if _, err := os.Lstat(pendingPath); err == nil {
+		if err := decodeIdentity(pendingPath, &operation); err != nil {
+			return "", fmt.Errorf("invalid pending key operation: %w", err)
+		}
+		identity, err := readIdentity(dir)
+		if err != nil {
+			return "", err
+		}
+		digest, err := demoDigest(filepath.Join(dir, configFile))
+		if err != nil {
+			return "", err
+		}
+		finishing := digest == operation.Config
+		if finishing && digest == identity.Config {
+			// A rebound identity has the operation digest too, so the key list decides.
+			reached, err := reachedSettings(dir, operation)
+			if err != nil {
+				return "", err
+			}
+			finishing = reached
+		}
+		if finishing {
+			if err := checkBinding(dir, identity); err != nil {
+				return "", err
+			}
+			if err := finishPending(dir, admin, operation); err != nil {
+				return "", err
+			}
+			return "", fmt.Errorf("interrupted keys %s of key %s is now complete; the requested command did not run, so run it again", operation.Action, operation.Kid)
+		}
+		if digest != identity.Config {
+			return "", fmt.Errorf("%s does not match %s; inspect the interruption and accept the settings with: demo rebind -dir %s; delete %s after the rebind", pendingFile, configFile, dir, pendingFile)
+		}
+		if err := removePending(dir, pendingPath); err != nil {
+			return "", err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
 	if err := checkDemo(dir); err != nil {
 		return "", err
 	}
@@ -143,40 +186,48 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (string, err
 		return "", errors.New("unknown key action")
 	}
 	jwt["keys"] = trusted
-	if err := replaceOperatorFile(filepath.Join(dir, configFile), indented(config)); err != nil {
+	settings := indented(config)
+	sum := sha256.Sum256(settings)
+	operation = pending{Action: action, Kid: kid, Private: newPrivate, Public: retired, Config: hex.EncodeToString(sum[:])}
+	if err := writeNewFile(pendingPath, indented(operation)); err != nil {
 		return "", err
 	}
-	if err := identifyDemo(dir); err != nil {
-		return "", fmt.Errorf("settings written but not bound; check them and run demo rebind -dir %s: %w", dir, err)
+	if err := replaceOperatorFile(filepath.Join(dir, configFile), settings); err != nil {
+		return "", errors.Join(err, removePending(dir, pendingPath))
 	}
-	if _, _, err := admin.send("POST", "/admin/keys/reload", nil, mutationHeaders(""), http.StatusOK); err != nil {
-		return "", fmt.Errorf("settings written; key reload was not confirmed, Accounts signing is unchanged; inspect /admin/keys before continuing: %w", err)
+	if err := finishPending(dir, admin, operation); err != nil {
+		return "", err
 	}
-	if action == "rotate" {
-		if err := replaceOperatorFile(filepath.Join(dir, signingFile), signingSettings(kid, newPrivate)); err != nil {
-			return "", fmt.Errorf("gateway trusts new key but Accounts did not switch: %w", err)
-		}
-		return kid, nil
-	}
-	removeRetired(dir, kid, retired)
 	return kid, nil
 }
 
 // removeRetired deletes the key pair rotate wrote for kid, which the
 // settings named at public. The pair setup made, and any file outside dir,
 // stays and is named instead: it may serve another purpose.
-func removeRetired(dir, kid, public string) {
+func removeRetired(dir, kid, public string) error {
 	if public != filepath.Join(dir, kid+".pem") {
 		fmt.Printf("retired key %s; its files were not made by keys rotate and stay: %s\n", kid, public)
-		return
+		return nil
 	}
+	var failed error
 	for _, path := range []string{filepath.Join(dir, kid+"-key.pem"), public} {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "warning: retired key file %s was not deleted: %v\n", path, err)
+		info, err := os.Lstat(path)
+		if err == nil && !info.Mode().IsRegular() {
+			err = fmt.Errorf("%s: retired key file must be a regular file", path)
+		}
+		if err == nil {
+			err = os.Remove(path)
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			failed = errors.Join(failed, err)
 			continue
 		}
 		fmt.Println("deleted", path)
 	}
+	return failed
 }
 
 // recentKeyUse is how recently a key must have verified a token for retiring

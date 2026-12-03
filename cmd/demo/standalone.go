@@ -243,8 +243,12 @@ func prepareFolder(dir string, files map[string][]byte) error {
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}
 	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
 		// These hold the service secret and signing settings, so only their owner reads them.
-		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
 			return err
 		}
 	}

@@ -50,9 +50,12 @@ func TestHostFilesTrustTheSigningKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var keys []guard.Key
-	if err := json.Unmarshal(files[guard.KeysFile], &keys); err != nil || len(keys) != 1 || keys[0].Kid != kid || keys[0].PublicKeyFile != filepath.Join(dir, publicKeyFile) {
-		t.Fatalf("keys %s: %v", files[guard.KeysFile], err)
+	for _, service := range fetchServices {
+		var keys []guard.Key
+		data := files[filepath.Join(service.name, guard.KeysFile)]
+		if err := json.Unmarshal(data, &keys); err != nil || len(keys) != 1 || keys[0].Kid != kid || keys[0].PublicKeyFile != filepath.Join(dir, publicKeyFile) {
+			t.Fatalf("%s keys %s: %v", service.name, data, err)
+		}
 	}
 	if public, err := keyID(files[publicKeyFile]); err != nil || public != kid {
 		t.Fatalf("the trusted public key %q is not the signing key %q: %v", public, kid, err)

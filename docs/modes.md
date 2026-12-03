@@ -50,9 +50,9 @@ go run ./cmd/demo block -local [-unblock] cust-002
 
 - The demo process only routes each API path to its service with the caller's token, dials the services from loopback address `127.0.0.3` and names the caller in `X-Forwarded-For`.
 - An API trusts `X-Forwarded-For` only from the address given by `-local-security-trusted-proxy` (`127.0.0.3` under `demo up -local`, empty by default so no peer is trusted), so its public limits count each visitor; any other peer counts as itself. Known limit: another process on the same host could choose `127.0.0.3` as its source address.
-- Each run makes a new folder `local` in the demo home with a new signing key, the public key file every API trusts (`keys.json`), an empty `blocked.json` and the security logs.
-- `block -local` replaces `blocked.json` whole and then each running API's list through its control listener; every API is tried and each one that did not take the list is named.
-- An API writes each list it takes to `blocked.json` (a new file renamed over the old, then synced) before it is in force, so an API restarted within a run keeps it; the next `up -local` starts a new folder with no blocked account.
+- Each run makes a new folder `local` in the demo home with a new signing key and its public key, the list `block -local` last wrote (`blocked.json`, empty at start), and one subfolder per API holding that API's own trusted key set (`keys.json`), its own `blocked.json` and its security logs.
+- `block -local` replaces `local/blocked.json` whole and then each running API's list through its control listener; every API is tried and each one that did not take the list is named.
+- An API writes each list it takes to the `blocked.json` in its own subfolder (a new file renamed over the old, then synced) before it is in force: no two APIs write one file, and an API restarted within a run keeps its list; the next `up -local` starts a new folder with no blocked account.
 - Changing a role, a rate or a schema means editing `internal/services/rules.go` and restarting the APIs; a new signing key means restarting every API.
 - `demo up -role fetch -local` runs the same checks on a Fetch host's `-bind` address over TLS, without the demo's proxy, for measurements ([programs.md](programs.md)).
 

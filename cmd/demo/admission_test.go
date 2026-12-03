@@ -14,6 +14,22 @@ import (
 	"time"
 )
 
+func TestAdmissionReturnsEventsAfterStart(t *testing.T) {
+	t.Parallel()
+	events := []logEvent{
+		{Message: "protected admission", Admission: "ready"},
+		{Message: "protected admission unavailable", Reason: "generation_expired"},
+	}
+	status, rest := admission(events)
+	if status != "ready" {
+		t.Fatalf("status %q", status)
+	}
+	changes := admissionChanges(rest)
+	if len(changes) != 1 || changes[0] != "gateway: protected admission unavailable (generation_expired)" {
+		t.Fatalf("changes %q", changes)
+	}
+}
+
 func TestGatewayLogContinuesAndSkipsLongLines(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.log")
@@ -25,8 +41,9 @@ func TestGatewayLogContinuesAndSkipsLongLines(t *testing.T) {
 	}
 	log := &gatewayLog{path: path, offset: int64(len(earlier))}
 	events, err := log.next()
-	if err != nil || admission(events) != "bootstrap_locked" {
-		t.Fatalf("start: %q %v", admission(events), err)
+	status, rest := admission(events)
+	if err != nil || status != "bootstrap_locked" || len(rest) != 0 {
+		t.Fatalf("start: %q %v, rest %v", status, err, rest)
 	}
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
@@ -39,8 +56,9 @@ func TestGatewayLogContinuesAndSkipsLongLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	events, err = log.next()
-	if err != nil || admission(events) != "" {
-		t.Fatalf("second read repeated the start: %v %v", events, err)
+	status, rest = admission(events)
+	if err != nil || status != "" || len(rest) != 0 {
+		t.Fatalf("second read repeated the start: %q %v, rest %v", status, err, rest)
 	}
 	if changes := admissionChanges(events); len(changes) != 1 || !strings.Contains(changes[0], "generation_expired") {
 		t.Fatalf("changes %q", changes)

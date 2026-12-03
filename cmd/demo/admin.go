@@ -41,7 +41,7 @@ func newAdminClientAt(address string) *adminClient {
 
 // send makes one request and requires the wanted status. It never resends: a
 // request without an answer may still have been applied.
-func (a *adminClient) send(method, path string, body []byte, headers map[string]string, wanted int) (*http.Response, []byte, error) {
+func (a *adminClient) send(method, path string, body []byte, headers map[string]string, wanted int) (http.Header, []byte, error) {
 	request, err := http.NewRequest(method, "http://"+a.address+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
@@ -72,7 +72,7 @@ func (a *adminClient) send(method, path string, body []byte, headers map[string]
 	if response.StatusCode != wanted {
 		return nil, nil, fmt.Errorf("%s %s: %d %s", method, path, response.StatusCode, strings.TrimSpace(string(reply)))
 	}
-	return response, reply, nil
+	return response.Header, reply, nil
 }
 
 func marshal(value any) []byte {
@@ -98,17 +98,51 @@ func newKey() string {
 	return hex.EncodeToString(key)
 }
 
-func (a *adminClient) health() (string, error) {
-	_, reply, err := a.send(http.MethodGet, "/admin/health", nil, nil, http.StatusOK)
+// healthBody bounds the small state object a health answer carries.
+const healthBody = 1024
+
+func (a *adminClient) read(request *http.Request, limit int64) (status int, body []byte, err error) {
+	response, err := a.client.Do(request)
+	if err != nil {
+		return 0, nil, fmt.Errorf("%s %s: no answer from the gateway: %w", request.Method, request.URL.Path, err)
+	}
+	defer func() {
+		err = errors.Join(err, response.Body.Close())
+	}()
+	body, err = io.ReadAll(io.LimitReader(response.Body, limit))
+	if err != nil {
+		return 0, nil, err
+	}
+	return response.StatusCode, body, nil
+}
+
+// health reads the health answer, which is 200 in a deployment mode and
+// 503 when no authority is usable.
+func (a *adminClient) health() (state string, err error) {
+	request, err := http.NewRequest(http.MethodGet, "http://"+a.address+"/admin/health", nil)
 	if err != nil {
 		return "", err
+	}
+	request.Header.Set("Origin", "http://"+a.address)
+	status, body, err := a.read(request, healthBody)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK && status != http.StatusServiceUnavailable {
+		return "", fmt.Errorf("GET /admin/health: status %d", status)
 	}
 	var health struct {
 		State string `json:"state"`
 	}
-	// Unmarshal first: a return statement may read health.State before the call.
-	err = json.Unmarshal(reply, &health)
-	return health.State, err
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&health); err != nil {
+		return "", err
+	}
+	if health.State == "" {
+		return "", errors.New("GET /admin/health: the answer holds no state")
+	}
+	return health.State, nil
 }
 
 func (a *adminClient) enrol(secret, password string) error {
@@ -117,11 +151,15 @@ func (a *adminClient) enrol(secret, password string) error {
 }
 
 func (a *adminClient) signIn(password string) error {
-	response, reply, err := a.send(http.MethodPost, "/admin/session", marshal(map[string]string{"name": upAdmin, "password": password}), nil, http.StatusCreated)
+	header, reply, err := a.send(http.MethodPost, "/admin/session", marshal(map[string]string{"name": upAdmin, "password": password}), nil, http.StatusCreated)
 	if err != nil {
 		return fmt.Errorf("signing in as %s: %w", upAdmin, err)
 	}
-	for _, cookie := range response.Cookies() {
+	for _, value := range header.Values("Set-Cookie") {
+		cookie, err := http.ParseSetCookie(value)
+		if err != nil {
+			return fmt.Errorf("the session answer held a malformed cookie: %w", err)
+		}
 		if cookie.Name == adminSessionCookie {
 			a.cookie = cookie.Name + "=" + cookie.Value
 		}

@@ -45,7 +45,7 @@ func addImageFiles(gateway map[string][]byte, fetch netip.Addr) error {
 // prepare gives a new gateway, started from the APIWard image with the
 // settings of the gateway folder certs, its administrator and baseline
 // policy through the Admin API on this host's loopback address. It asks for
-// the enrolment secret that apiward install printed and a new password.
+// the enrolment secret and a new password, or resumes with the existing password.
 func prepare(args []string) error {
 	set := flag.NewFlagSet("prepare", flag.ContinueOnError)
 	certs := set.String("certs", "", "the gateway folder from demo certs")
@@ -64,20 +64,24 @@ func prepare(args []string) error {
 	if err != nil {
 		return err
 	}
-	if mode != "bootstrap_locked" {
-		return fmt.Errorf("the gateway reports state %q: prepare sets up only a gateway that has no policy yet", mode)
-	}
-	secret, err := readSecretLine("Enrolment secret printed by apiward install (not shown): ")
-	if err != nil {
-		return err
-	}
-	fmt.Println("Choose the password for the Dashboard administrator", upAdmin+".")
-	password, err := choosePassword()
-	if err != nil {
-		return err
-	}
-	if err := bootstrapGateway(admin, folder, true, secret, password); err != nil {
-		return err
+	switch mode {
+	case "bootstrap_locked":
+		secret, password, err := bootstrapInput()
+		if err != nil {
+			return err
+		}
+		if err := bootstrapGateway(admin, folder, secret, password); err != nil {
+			return err
+		}
+	case "normal":
+		if err := signInBaseline(admin, folder, func() (string, error) { return readSecretLine(passwordPrompt) }); err != nil {
+			return err
+		}
+	case "unavailable":
+		return errors.New("the gateway reports unavailable: it has no usable state; after an interrupted first install, " +
+			"remove the gateway volume with `docker compose down -v`, then repeat the documented install, start and setup commands")
+	default:
+		return fmt.Errorf("the gateway reports state %q: prepare requires bootstrap or normal mode", mode)
 	}
 	printSignIns()
 	fmt.Printf("\nDashboard: http://%s/  (sign in as %s)\n", adminListen, upAdmin)

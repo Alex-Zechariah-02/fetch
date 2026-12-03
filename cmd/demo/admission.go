@@ -78,14 +78,15 @@ func (g *gatewayLog) next() ([]logEvent, error) {
 	return events, nil
 }
 
-// admission is the status of the start record among events, or "".
-func admission(events []logEvent) string {
-	for _, event := range events {
+// admission is the status of the start record among events and the events
+// after it, or "" and nil.
+func admission(events []logEvent) (string, []logEvent) {
+	for index, event := range events {
 		if event.Message == "protected admission" {
-			return event.Admission
+			return event.Admission, events[index+1:]
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // admissionChanges are the lines that tell the operator protected admission

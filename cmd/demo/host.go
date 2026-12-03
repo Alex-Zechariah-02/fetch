@@ -140,7 +140,8 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 			return err
 		}
 		if secret, err = enrolmentSecret(install.String()); err != nil {
-			return errors.Join(err, removeFailed(h.state))
+			showEnrolment(h.state, programs.gateway)
+			return err
 		}
 	}
 
@@ -161,7 +162,7 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 		return err
 	}
 
-	if err := prepareGateway(h.state, firstRun, secret, password); err != nil {
+	if err := prepareGateway(h.state, programs.gateway, secret, password); err != nil {
 		cancel()
 		return errors.Join(err, <-finished)
 	}

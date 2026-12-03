@@ -6,10 +6,58 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
+
+func TestLocalBlockedReplacementPersistsForOnlyItsService(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), localFolder)
+	files, err := localFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareFolder(dir, files); err != nil {
+		t.Fatal(err)
+	}
+	replace := func(api, list string) {
+		t.Helper()
+		g, err := guard.New(guard.Config{
+			Dir: filepath.Join(dir, api),
+			API: api,
+			Operations: []guard.Operation{
+				{ID: api, API: api, Method: http.MethodGet, Target: "/" + api, Count: 2, Window: time.Minute},
+			},
+		})
+		if err != nil {
+			t.Fatalf("%s lacks its own built-in protection settings: %v", api, err)
+		}
+		defer g.Close()
+		reply := httptest.NewRecorder()
+		g.Blocked(reply, httptest.NewRequest(http.MethodPut, "/blocked", strings.NewReader(list)))
+		if reply.Code != http.StatusNoContent {
+			t.Fatalf("%s refused its blocked list with status %d", api, reply.Code)
+		}
+	}
+	replace("orders", `["customer-1"]`)
+	replace("inventory", `["customer-2"]`)
+	for name, want := range map[string]string{
+		filepath.Join("orders", guard.BlockedFile):    `["customer-1"]`,
+		filepath.Join("inventory", guard.BlockedFile): `["customer-2"]`,
+		guard.BlockedFile: "[]",
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || strings.TrimSpace(string(data)) != want {
+			t.Errorf("%s has %q and error %v, want %q", name, data, err, want)
+		}
+	}
+}
 
 func TestPutBlockedTriesEveryService(t *testing.T) {
 	t.Parallel()
