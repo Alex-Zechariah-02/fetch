@@ -33,6 +33,7 @@ export interface Receipt {
   effect?: string
   subject?: string
   roles?: string
+  internal?: boolean
 }
 
 export class Demo {
@@ -165,9 +166,12 @@ export class Demo {
     return this.control(service, 'GET', '/state')
   }
 
+  // counts returns each service's receipts of requests from outside the
+  // services; calls between services, such as Orders naming itself to
+  // Inventory at start, are left out.
   async counts(): Promise<Record<string, number>> {
     const counts: Record<string, number> = {}
-    for (const service of Object.keys(controls)) counts[service] = (await this.receipts(service)).length
+    for (const service of Object.keys(controls)) counts[service] = (await this.receipts(service)).filter((receipt) => !receipt.internal).length
     return counts
   }
 }
