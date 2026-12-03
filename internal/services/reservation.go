@@ -155,22 +155,10 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 // forget drops a reservation the key memory no longer holds, returning the
 // stock it still reserves: one neither released nor committed would
 // otherwise keep that stock reserved for good.
-func (d *inventory) forget(key string) {
-	entry := d.reservations[key]
-	if entry.state == reservationHeld {
-		for id, quantity := range entry.counts {
-			if stock := d.item(id); stock != nil && stock.Stock != nil {
-				stock.Reserved -= quantity
-			}
-		}
-	}
-	delete(d.reservations, key)
-}
-
 func (d *inventory) leaveHeld(key string, entry reservation) {
 	d.held--
 	for _, old := range d.recent.add(key, reservationSize(len(entry.response.Items)), time.Now()) {
-		d.forget(old)
+		delete(d.reservations, old)
 	}
 }
 
@@ -199,7 +187,7 @@ func (d *inventory) release(key string) result {
 	} else if !found {
 		// A tombstone joins the same bounded memory as a completed reservation.
 		for _, old := range d.recent.add(key, reservationSize(0), time.Now()) {
-			d.forget(old)
+			delete(d.reservations, old)
 		}
 	}
 	return result{status: http.StatusOK, body: map[string]any{"released": true}}

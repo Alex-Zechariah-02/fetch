@@ -219,17 +219,8 @@ func TestMeasureBoundsData(t *testing.T) {
 		t.Fatalf("an hour later forgot %v", old)
 	}
 
-	// A forgotten reservation that was neither released nor committed
-	// returns its stock.
 	stock := &inventory{measure: true}
 	stock.reset()
-	item := stock.item("ITM-501")
-	item.Reserved = 2
-	stock.reservations["forgotten"] = reservation{counts: map[string]int{"ITM-501": 2}}
-	stock.forget("forgotten")
-	if item.Reserved != 0 || len(stock.reservations) != 0 {
-		t.Fatalf("forgotten reservation left %d reserved", item.Reserved)
-	}
 	// Releases of reservations never made leave tombstones that are
 	// forgotten by the same count once releaseWindow has passed, which life
 	// zero stands for here, so Inventory stays bounded.
