@@ -170,7 +170,12 @@ func TestLogHealthRecoveryAndRotation(t *testing.T) {
 	if err := l.open(); err != nil {
 		t.Fatal(err)
 	}
-	defer l.file.Close()
+	// Recovery replaces l.file, so the file to close is read at the end.
+	defer func() {
+		if err := l.file.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	// healthRotating clears back to healthWriting on a succeeding rotation.
 	if !l.moveHealth(healthWriting, healthRotating) {
