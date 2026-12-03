@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 )
 
@@ -40,7 +41,6 @@ type trouble struct {
 	suspect          string    // the replaced file's rotated name
 	suspectEnd       int64     // the end of its last synced batch
 	fresh            bool      // the active file was opened by a recovery and holds nothing synced
-	synced           int64     // the end of the last synced batch of the active file
 	reservePath      string    // the general reserve file ("" for none)
 	evictReservePath string    // the eviction reserve file ("" for none)
 	lastName         time.Time // the time in the last rotated name, which only rises
@@ -57,12 +57,15 @@ func (l *securityLog) fail(err error) error {
 		}
 		return errLogFailed
 	}
-	l.reason, l.since = "sync_failed", time.Now()
 	to := healthDown
 	if spaceError(err) {
-		l.reason, to = "storage_space", healthNoSpace
-	} else {
-		l.suspect, l.suspectEnd = "", l.synced
+		to = healthNoSpace
+		if l.reason == "" {
+			l.reason, l.since = "storage_space", l.tried
+		}
+	} else if l.reason != "sync_failed" {
+		l.reason, l.since = "sync_failed", l.tried
+		l.suspectEnd = l.size
 	}
 	if l.moveHealth(from, to) && from != to {
 		fmt.Fprintf(os.Stderr, "security log cannot write (%s); admission refused until it can: %v\n", l.reason, err)
@@ -112,11 +115,13 @@ func (l *securityLog) ready() bool {
 			l.fail(err)
 			return false
 		}
-		if l.moveHealth(state, healthWriting) && state == healthDown {
+		l.written.Store(l.size)
+		if l.moveHealth(state, healthWriting) && l.reason == "sync_failed" {
 			l.recoveries.Add(1)
 		}
-		l.fresh = false
 		fmt.Fprintf(os.Stderr, "security log writing again (%s)\n", l.reason)
+		l.reason, l.suspect, l.suspectEnd = "", "", 0
+		l.since = time.Time{}
 		return true
 	default:
 		return false
@@ -138,7 +143,11 @@ func (l *securityLog) reopen() error {
 			return err
 		}
 	case err == nil:
-		if err := l.setAside(); err != nil {
+		name, err := l.setAside()
+		if name != "" && l.suspect == "" {
+			l.suspect = name
+		}
+		if err != nil {
 			return err
 		}
 	case !errors.Is(err, fs.ErrNotExist):
@@ -148,23 +157,25 @@ func (l *securityLog) reopen() error {
 	if err != nil {
 		return err
 	}
-	l.file, l.size, l.filled, l.synced, l.fresh = file, 0, 0, 0, true
+	l.fresh = true
+	if err := syncDir(filepath.Dir(l.path)); err != nil {
+		return errors.Join(err, file.Close())
+	}
+	l.file, l.size, l.filled = file, 0, 0
 	l.written.Store(0)
 	l.archive.signal()
-	return syncDir(filepath.Dir(l.path))
+	return nil
 }
 
 // lose counts the records of a refused batch nobody waits for, and the
 // loss count it carried, as lost.
 func (l *securityLog) lose(batch []entry, carried uint64) {
-	n := carried
+	var n uint64
 	for _, e := range batch {
-		if e.done == nil {
-			n++
-		}
+		n += e.loss
 	}
-	l.lost.Add(n)
-	l.dropped.Add(n - carried)
+	l.lost.Add(carried)
+	l.loseNotes(n)
 }
 
 // commitEviction writes and syncs a log.evicted record, using the eviction
@@ -179,7 +190,7 @@ func (l *securityLog) commitEviction(ctx context.Context, r *record) error {
 	}
 	r.Seq, r.Time = l.seq.Add(1), time.Now().UTC()
 	l.mu.RUnlock()
-	e := entry{line: appendRecord(nil, r), done: done}
+	e := entry{line: appendRecord(nil, r), done: done, state: new(atomic.Int32)}
 	ctx, cancel := context.WithTimeout(ctx, commitWait)
 	defer cancel()
 	select {
@@ -191,7 +202,11 @@ func (l *securityLog) commitEviction(ctx context.Context, r *record) error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		return errLogTimedOut
+		if e.state.CompareAndSwap(entryQueued, entryWithdrawn) {
+			return errLogTimedOut
+		}
+		// The writer owns the record now. Its result decides whether to unlink.
+		return <-done
 	}
 }
 
@@ -210,6 +225,9 @@ func (l *securityLog) writeEviction(e entry) error {
 	}
 	l.releaseEvictReserve()
 	if err := l.persist(e.line); err != nil {
+		if !spaceError(err) {
+			return l.fail(err)
+		}
 		return err
 	}
 	l.written.Store(l.size)

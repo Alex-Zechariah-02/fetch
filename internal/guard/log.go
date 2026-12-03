@@ -51,6 +51,7 @@ type entry struct {
 	// state settles an admission once: the writer takes it, or a commit
 	// whose wait ended withdraws it first, so it is never written.
 	state *atomic.Int32
+	loss  uint64
 }
 
 const (
@@ -85,9 +86,10 @@ type securityLog struct {
 	health     atomic.Int32  // logHealth state; only moveHealth writes it (health.go)
 	trouble                  // the writer's recovery state
 	archive    *archiver
-	slow       atomic.Int64 // saves that waited longer than slowSave
-	recoveries atomic.Int64 // active files replaced after a failed write
-	mu         sync.RWMutex // orders queueing against close
+	rotation   atomic.Uint64 // odd while renaming the active file and publishing its size
+	slow       atomic.Int64  // saves that waited longer than slowSave
+	recoveries atomic.Int64  // active files replaced after a failed write
+	mu         sync.RWMutex  // orders queueing against close
 	closed     bool
 	done       chan struct{}
 
@@ -160,14 +162,32 @@ func (l *securityLog) commit(ctx context.Context, r *record) error {
 // note queues r without waiting, counting it as lost when it cannot be.
 func (l *securityLog) note(r *record) {
 	if !l.enqueue(r, nil, nil) {
-		l.lost.Add(1)
-		l.dropped.Add(1)
+		l.loseNotes(lossOf(r))
 	}
+}
+
+func lossOf(r *record) uint64 {
+	if r == nil || r.Kind != kindSummary {
+		return 1
+	}
+	var total uint64
+	for _, count := range r.Counts {
+		total += count
+	}
+	return total
+}
+
+func (l *securityLog) loseNotes(n uint64) {
+	l.lost.Add(n)
+	l.dropped.Add(n)
 }
 
 // enqueue stamps and queues r. The last quarter of the queue is kept for
 // admissions, so a flood of refusals never refuses a request that passed.
 func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) bool {
+	if r == nil {
+		return false
+	}
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.closed {
@@ -184,8 +204,12 @@ func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) b
 	if len(r.Path) > maxPath {
 		r.Path = r.Path[:maxPath]
 	}
+	e := entry{line: appendRecord(nil, r), done: done, state: state}
+	if done == nil {
+		e.loss = lossOf(r)
+	}
 	select {
-	case l.queue <- entry{appendRecord(nil, r), done, state}:
+	case l.queue <- e:
 		return true
 	default:
 		if done == nil {

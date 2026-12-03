@@ -24,7 +24,7 @@ func TestPlaceRecordsUncompressedContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packed, err := pack(src, live)
+	packed, err := pack(src, live, unboundedArchive)
 	if err != nil {
 		t.Fatal(err)
 	}

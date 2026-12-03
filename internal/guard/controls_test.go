@@ -37,6 +37,15 @@ func testGuard(t *testing.T) (*Guard, string) {
 
 func ok(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 
+func takeSummary(g *Guard) (record, bool) {
+	var summary record
+	g.refusals.flush(g.api, func(r *record) bool {
+		summary = *r
+		return true
+	})
+	return summary, summary.Kind == kindSummary
+}
+
 // A second Close neither panics nor blocks; the first writes the last summary.
 func TestGuardCloseIsIdempotent(t *testing.T) {
 	g, path := testGuard(t)
@@ -67,7 +76,7 @@ func TestOverloadRefusedFirst(t *testing.T) {
 	if g.inFlight.Load() != maxInFlight {
 		t.Fatal("a refused request kept its place in flight")
 	}
-	summary, found := g.refusals.take("orders")
+	summary, found := takeSummary(g)
 	if !found || summary.Counts["overloaded"] != 1 {
 		t.Fatalf("overload not summarised: %+v", summary)
 	}
@@ -106,7 +115,7 @@ func TestRefusalsSummarisedAndRecorded(t *testing.T) {
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
 		t.Fatalf("rate refusal %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
 	}
-	summary, found := g.refusals.take("orders")
+	summary, found := takeSummary(g)
 	if !found || summary.Counts["not_found"] != 2 || summary.Counts["method_not_allowed"] != 1 || summary.Counts["path_not_canonical"] != 1 {
 		t.Fatalf("summary counts %v", summary.Counts)
 	}

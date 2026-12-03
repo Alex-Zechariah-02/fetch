@@ -1,0 +1,200 @@
+// Rotation and recovery preserve the active byte count and the original suspect.
+
+package guard
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestRotationDoesNotCountTheRenamedFileAsActive(t *testing.T) {
+	t.Parallel()
+	cfg := logSettings(Storage{})
+	var l *securityLog
+	var atOpen int64
+	cfg.openFile = func(name string, flags int, mode os.FileMode) (*os.File, error) {
+		if l.file == nil && l.written.Load() > 0 {
+			atOpen = l.written.Load()
+		}
+		return os.OpenFile(name, flags, mode)
+	}
+	l = newLog(filepath.Join(t.TempDir(), LogFile("orders")), cfg)
+	if err := l.open(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if l.file == nil {
+			return
+		}
+		if err := l.file.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := l.write([]entry{{line: appendRecord(nil, &record{Kind: kindAdmitted})}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.rotate(); err != nil {
+		t.Fatal(err)
+	}
+	if atOpen != 0 {
+		t.Fatalf("opening a new file still counted %d bytes from the rotation as active", atOpen)
+	}
+}
+
+func TestRecoveryAfterRotationReportsTheActiveFile(t *testing.T) {
+	t.Parallel()
+	for _, fault := range []struct {
+		name   string
+		err    error
+		reason string
+	}{
+		{"space", fullDisk(), "storage_space"},
+		{"sync", syscall.EIO, "sync_failed"},
+	} {
+		t.Run(fault.name, func(t *testing.T) {
+			dir := t.TempDir()
+			l := newLog(filepath.Join(dir, LogFile("orders")), logSettings(Storage{}))
+			if err := l.open(); err != nil {
+				t.Fatal(err)
+			}
+			if err := l.write([]entry{{line: appendRecord(nil, &record{Kind: kindAdmitted})}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := l.rotate(); err != nil {
+				t.Fatal(err)
+			}
+			if err := l.fail(fault.err); !errors.Is(err, errLogFailed) {
+				t.Fatalf("log failure response: %v", err)
+			}
+			l.tried = time.Time{}
+			if !l.ready() {
+				t.Fatal("retry did not recover the log")
+			}
+			go l.run()
+			l.close()
+			got := recovered(t, dir)
+			if got.Reason != fault.reason || got.Offset != 0 || (fault.name == "space" && got.File != "") {
+				t.Fatalf("recovery after rotation: reason=%s file=%q offset=%d, want %s, offset 0 and no suspect for space recovery", got.Reason, got.File, got.Offset, fault.reason)
+			}
+		})
+	}
+}
+
+func TestRecoveryKeepsOriginalSuspectAfterReplacementWriteFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg := logSettings(Storage{})
+	opens := 0
+	cfg.openFile = func(name string, flags int, mode os.FileMode) (*os.File, error) {
+		opens++
+		file, err := os.OpenFile(name, flags, mode)
+		if err != nil || opens != 2 {
+			return file, err
+		}
+		if err := file.Close(); err != nil {
+			return nil, err
+		}
+		return os.Open(name)
+	}
+	l := newLog(filepath.Join(dir, LogFile("orders")), cfg)
+	if err := l.open(); err != nil {
+		t.Fatal(err)
+	}
+	line := appendRecord(nil, &record{Kind: kindAdmitted})
+	if err := l.write([]entry{{line: line}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.fail(syncError{syscall.EIO}); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
+	l.tried = time.Time{}
+	if l.ready() {
+		t.Fatal("first replacement acknowledged an unwritable log")
+	}
+	rotated, err := listRotated(dir, filepath.Base(l.path))
+	if err != nil || len(rotated) != 1 {
+		t.Fatalf("original suspect was not rotated: %v (%v)", rotated, err)
+	}
+	l.tried = time.Time{}
+	if !l.ready() {
+		t.Fatal("second replacement did not recover the log")
+	}
+	go l.run()
+	l.close()
+	got := recovered(t, dir)
+	if got.File != rotated[0].name || got.Offset != int64(len(line)) {
+		t.Fatalf("second replacement reported suspect %q at %d, want %q at %d", got.File, got.Offset, rotated[0].name, len(line))
+	}
+}
+
+func TestEvictionWriteFailureRequiresReplacingTheLog(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	l := newLog(filepath.Join(dir, LogFile("orders")), logSettings(Storage{}))
+	if err := l.open(); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(l.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.file = file
+	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
+	line := appendRecord(nil, &record{Kind: kindEvicted})
+	if err := l.writeEviction(entry{line: line}); err == nil {
+		t.Fatal("eviction was acknowledged by a read-only file")
+	}
+	l.tried = time.Time{}
+	if !l.ready() {
+		if err := l.file.Close(); err != nil {
+			t.Error(err)
+		}
+		t.Fatal("eviction write failure left the log unable to recover by replacing the file")
+	}
+	go l.run()
+	l.close()
+	if got := recovered(t, dir); got.Reason != "sync_failed" {
+		t.Fatalf("eviction write failure recovered as %q, want sync_failed", got.Reason)
+	}
+}
+
+func recovered(t *testing.T, dir string) record {
+	t.Helper()
+	for _, r := range records(t, dir) {
+		if r.Kind == kindRecovered {
+			return r
+		}
+	}
+	t.Fatal("no recovery record persisted")
+	return record{}
+}
+
+func TestOpeningNewActiveFileRequiresDurableDirectory(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "absent", LogFile("orders"))
+	cfg := logSettings(Storage{})
+	cfg.openFile = func(_ string, flags int, mode os.FileMode) (*os.File, error) {
+		return os.OpenFile(filepath.Join(dir, "detached"), flags, mode)
+	}
+	if os.PathSeparator == '\\' {
+		t.Skip("Windows uses write-through rename instead of directory sync")
+	}
+	l, err := openLog(path, cfg)
+	if l != nil {
+		l.close()
+	}
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "absent") {
+		t.Fatalf("open acknowledged an active directory that could not be synced: %v", err)
+	}
+}

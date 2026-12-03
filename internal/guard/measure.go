@@ -2,24 +2,12 @@
 
 package guard
 
-import "sync/atomic"
+import (
+	"path/filepath"
+	"sync/atomic"
+)
 
-func (r *archiver) measure(readDisk func(string) (disk, error)) {
-	files, err := rotatedFiles(r.log.path, r.dir)
-	if err != nil {
-		return
-	}
-	var stored, waiting int64
-	for _, f := range files {
-		switch {
-		case f.dir == r.dir:
-			stored += f.bytes
-		case !f.packed:
-			waiting++
-		}
-	}
-	r.stored.Store(stored)
-	r.waiting.Store(waiting)
+func (r *archiver) measure(readDisk func(string) (disk, error)) error {
 	targets := make(map[string][]*atomic.Int64)
 	targets[r.live] = append(targets[r.live], &r.freeLog)
 	targets[r.dir] = append(targets[r.dir], &r.freeArchive)
@@ -32,4 +20,26 @@ func (r *archiver) measure(readDisk func(string) (disk, error)) {
 			field.Store(d.free)
 		}
 	}
+	if r.live == r.dir {
+		return r.measureArchive()
+	}
+	files, err := rotatedFiles(r.log.path, "")
+	if err != nil {
+		return err
+	}
+	r.waiting.Store(int64(len(files)))
+	return nil
+}
+
+func (r *archiver) measureArchive() error {
+	files, err := listRotated(r.dir, filepath.Base(r.log.path))
+	if err != nil {
+		return err
+	}
+	var stored int64
+	for _, f := range files {
+		stored += f.bytes
+	}
+	r.stored.Store(stored)
+	return nil
 }

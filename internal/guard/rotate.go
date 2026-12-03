@@ -61,6 +61,9 @@ func (l *securityLog) open() error {
 	if err != nil {
 		return errors.Join(err, file.Close())
 	}
+	if err := syncDir(filepath.Dir(l.path)); err != nil {
+		return errors.Join(err, file.Close())
+	}
 	l.file, l.size, l.filled = file, end, info.Size()
 	// A crash can keep part of an unsynced record; ending its line keeps the
 	// fragment as evidence and the next record on a line of its own.
@@ -91,7 +94,7 @@ func (l *securityLog) rotate() error {
 	if err != nil {
 		return err
 	}
-	if err := l.setAside(); err != nil {
+	if _, err := l.setAside(); err != nil {
 		return err
 	}
 	if err := l.open(); err != nil {
@@ -105,7 +108,7 @@ func (l *securityLog) rotate() error {
 // folder. A name never repeats: its time is later than the last one used,
 // and a millisecond later for each name taken in either folder, plain or
 // compressed (an evicted file's record would otherwise name two files).
-func (l *securityLog) setAside() error {
+func (l *securityLog) setAside() (string, error) {
 	at := time.Now()
 	if !at.After(l.lastName) {
 		at = l.lastName.Add(time.Millisecond)
@@ -114,14 +117,21 @@ func (l *securityLog) setAside() error {
 		name := rotatedName(l.path, at)
 		taken, err := l.taken(filepath.Base(name))
 		if err != nil {
-			return err
+			return "", err
 		}
 		if !taken {
-			if err := rename(l.path, name); err != nil {
-				return err
+			l.rotation.Add(1)
+			err := rename(l.path, name)
+			if err == nil {
+				l.size, l.filled = 0, 0
+				l.written.Store(0)
 			}
-			l.suspect, l.lastName = filepath.Base(name), at
-			return syncDir(filepath.Dir(l.path))
+			l.rotation.Add(1)
+			if err != nil {
+				return "", err
+			}
+			l.lastName = at
+			return filepath.Base(name), syncDir(filepath.Dir(l.path))
 		}
 		at = at.Add(time.Millisecond)
 	}

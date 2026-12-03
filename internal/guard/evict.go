@@ -2,7 +2,7 @@
 // log.evicted record naming it, its size, SHA-256 and first and last record
 // times; the archive is kept within its bound, the log folder within
 // logFiles × maxLogBytes and each disk above its free-space threshold, as
-// the gateway does. Also the archiver's measurements and the reserve file.
+// the gateway does.
 
 package guard
 
@@ -27,9 +27,17 @@ type eviction struct {
 // trim evicts until every bound holds or nothing is left to evict; a
 // listing failure is returned so the pass reports it.
 func (r *archiver) trim() error {
+	rotation := r.log.rotation.Load()
+	if rotation%2 != 0 {
+		return nil
+	}
 	files, err := rotatedFiles(r.log.path, r.dir)
+	active := r.log.written.Load()
 	if err != nil {
 		return err
+	}
+	if r.log.rotation.Load() != rotation {
+		return nil
 	}
 	for _, rule := range []struct {
 		reason string
@@ -37,7 +45,7 @@ func (r *archiver) trim() error {
 	}{
 		{"archive_budget", r.overArchive},
 		{"log_budget", func(fs []logFile, seen uint64) eviction {
-			return eviction{at: oldestOver(fs, r.live, logFiles*r.log.limit-r.log.written.Load()), seen: seen}
+			return eviction{at: oldestOver(fs, r.live, logFiles*r.log.limit-active), seen: seen}
 		}},
 		{"disk_pressure", r.underPressure},
 	} {
@@ -47,11 +55,10 @@ func (r *archiver) trim() error {
 			if at < 0 {
 				break
 			}
-			if err := r.evict(files[at], rule.reason); err != nil {
+			if err := r.evict(files[at], rule.reason, picked.seen); err != nil {
 				fmt.Fprintf(os.Stderr, "security log file %s not evicted yet: %v\n", files[at].name, err)
 				return nil
 			}
-			r.spaceSeen = picked.seen
 			files = slices.Delete(files, at, at+1)
 		}
 	}
@@ -109,7 +116,7 @@ func (r *archiver) underPressure(files []logFile, seen uint64) eviction {
 }
 
 // evict records f, then deletes it.
-func (r *archiver) evict(f logFile, reason string) error {
+func (r *archiver) evict(f logFile, reason string, seen uint64) error {
 	e, err := stored(f)
 	if err != nil {
 		return err
@@ -124,14 +131,18 @@ func (r *archiver) evict(f logFile, reason string) error {
 	if err := r.log.commitEviction(context.Background(), &e); err != nil {
 		return err
 	}
-	if err := errors.Join(os.Remove(f.path()), syncDir(f.dir)); err != nil {
+	if err := os.Remove(f.path()); err != nil {
 		return err
+	}
+	r.spaceSeen = seen
+	if f.dir == r.dir {
+		r.stored.Add(-f.bytes)
 	}
 	r.evictions.Add(1)
 	if reason == "disk_pressure" {
 		r.pressure.Add(1)
 	}
-	return nil
+	return syncDir(f.dir)
 }
 
 // reserveName is the reserve file of the active file: <stem>.reserve.
@@ -222,13 +233,20 @@ func makeReserve(path string, size int64) error {
 	return syncDir(filepath.Dir(path))
 }
 
-// release deletes path, syncs its folder and stamps released. A missing file
-// is nothing to release; any other remove error is reported.
+// release starts the refill pause before unlink makes the reserve absent.
 func release(path string, released *atomic.Pointer[time.Time], label string) bool {
 	if path == "" {
 		return false
 	}
+	var previous *time.Time
+	if released != nil {
+		now := time.Now()
+		previous = released.Swap(&now)
+	}
 	if err := os.Remove(path); err != nil {
+		if released != nil {
+			released.Store(previous)
+		}
 		if !errors.Is(err, fs.ErrNotExist) {
 			fmt.Fprintf(os.Stderr, "security log %s not released yet: %v\n", label, err)
 		}
@@ -236,10 +254,6 @@ func release(path string, released *atomic.Pointer[time.Time], label string) boo
 	}
 	if err := syncDir(filepath.Dir(path)); err != nil {
 		fmt.Fprintf(os.Stderr, "security log %s folder sync failed: %v\n", label, err)
-	}
-	if released != nil {
-		now := time.Now()
-		released.Store(&now)
 	}
 	return true
 }
@@ -267,25 +281,4 @@ func (l *securityLog) releaseEvictReserve() bool {
 		released = &l.archive.evictReleased
 	}
 	return release(l.evictReservePath, released, "eviction reserve")
-}
-
-// folderFull reports, under refuse, that the log folder has no room for
-// another file: its rotated files and two files' room past logFiles ×
-// maxLogBytes. A folder it cannot list is returned as an error.
-func (l *securityLog) folderFull() (bool, error) {
-	files, err := listRotated(filepath.Dir(l.path), filepath.Base(l.path))
-	if err != nil {
-		return false, err
-	}
-	var held int64
-	for _, f := range files {
-		held += min(f.bytes, l.limit)
-	}
-	return held+2*l.limit > logFiles*l.limit, nil
-}
-
-// api is the API the log belongs to: its file name before "-security".
-func (l *securityLog) api() string {
-	name, _, _ := strings.Cut(filepath.Base(l.path), "-security")
-	return name
 }

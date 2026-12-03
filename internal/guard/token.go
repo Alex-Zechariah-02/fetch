@@ -151,8 +151,9 @@ func checkHeader(segment string) (string, string) {
 	if err != nil || josejson.Unmarshal(data, &header) != nil || header == nil {
 		return "", "malformed_credential"
 	}
-	kid, _ := header["kid"].(string)
-	if alg, _ := header["alg"].(string); alg != string(jose.RS256) || kid == "" || len(kid) > maxKid {
+	kid, hasKid := header["kid"].(string)
+	alg, hasAlg := header["alg"].(string)
+	if !hasAlg || alg != string(jose.RS256) || !hasKid || kid == "" || len(kid) > maxKid || !printableASCII(kid) {
 		return "", "unsupported_header"
 	}
 	for name, value := range header {
@@ -263,18 +264,22 @@ func numericDate(value any) (time.Time, bool) {
 	return time.Unix(int64(whole), int64(math.Round((seconds-whole)*1e9))), true
 }
 
+func printableASCII(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] < 0x21 || value[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
 // subjectID accepts 1 to MaxSubject printable ASCII characters, no spaces,
 // so a subject is safe to log and to pass on in a header.
 func subjectID(id string) bool {
 	if id == "" || len(id) > MaxSubject {
 		return false
 	}
-	for i := 0; i < len(id); i++ {
-		if id[i] < 0x21 || id[i] > 0x7e {
-			return false
-		}
-	}
-	return true
+	return printableASCII(id)
 }
 
 // roleID accepts 1 to 64 letters, digits, '.', '_' and '-', starting with a

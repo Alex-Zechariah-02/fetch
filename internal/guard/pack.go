@@ -66,9 +66,8 @@ func lineTime(line []byte) (time.Time, bool) {
 	return at, err == nil
 }
 
-// pack compresses the plain file src into dir as <name>.gz; the result's
-// Archived is the stored size.
-func pack(src, dir string) (record, error) {
+// pack publishes a compressed file only when its stored size fits room.
+func pack(src, dir string, room int64) (record, error) {
 	r, err := describe(src)
 	if err != nil {
 		return record{}, err
@@ -80,6 +79,12 @@ func pack(src, dir string) (record, error) {
 	}
 	if r.Archived, err = writePacked(src, temporary, r); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))
+	}
+	if r.Archived > room {
+		if err := os.Remove(temporary); err != nil {
+			return record{}, err
+		}
+		return record{}, errArchiveFull
 	}
 	if err := rename(temporary, target); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))

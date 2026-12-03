@@ -18,7 +18,9 @@ func (l *securityLog) run() {
 	for {
 		select {
 		case e := <-l.evictCh:
-			e.done <- l.writeEviction(e)
+			if e.state.CompareAndSwap(entryQueued, entryTaken) {
+				e.done <- l.writeEviction(e)
+			}
 		case first, open := <-l.queue:
 			if !open {
 				goto finish

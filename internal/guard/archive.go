@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -129,31 +128,36 @@ func (r *archiver) pass() {
 		}
 	}
 	r.keepReserve()
-	r.measure(diskOf)
+	if err := r.measure(diskOf); err != nil {
+		fmt.Fprintf(os.Stderr, "security log backlog not listed yet: %v\n", err)
+		return
+	}
 }
 
 // archive compresses or moves one rotated file of the log folder, records
 // it and deletes the original.
 func (r *archiver) archive(f logFile) error {
-	target, where := r.live, "live"
-	if r.usable.Load() && !(r.log.refuse && r.budget > 0 && r.stored.Load() >= r.budget) {
-		target, where = r.dir, "archive"
-	}
 	var e record
 	var err error
-	switch {
-	case target == r.live && f.packed:
-		return nil
-	case f.packed:
-		e, err = place(f, target)
-	default:
-		e, err = pack(f.path(), target)
-	}
-	if err != nil {
-		if target == r.dir {
+	where := "live"
+	if r.usable.Load() && r.dir != r.live {
+		e, err = r.store(f)
+		switch {
+		case err == nil:
+			where = "archive"
+		case !errors.Is(err, errArchiveFull):
 			r.note(false)
+			return err
 		}
-		return err
+	}
+	if where == "live" {
+		if f.packed {
+			return nil
+		}
+		e, err = pack(f.path(), r.live, unboundedArchive)
+		if err != nil {
+			return err
+		}
 	}
 	e.Kind, e.API, e.File, e.Target = kindArchived, r.log.api(), f.plain(), where
 	// Not cancelled by halt: a record the writer took must be followed by
@@ -161,45 +165,10 @@ func (r *archiver) archive(f logFile) error {
 	if err := r.log.commit(context.Background(), &e); err != nil {
 		return err
 	}
-	return errors.Join(os.Remove(f.path()), syncDir(r.live))
-}
-
-// place copies a compressed file into dir under its name and describes it
-// as compressing it did: the original file's size and SHA-256.
-func place(f logFile, dir string) (record, error) {
-	e, err := header(f.path())
-	if err != nil {
-		return record{}, err
-	}
-	target := filepath.Join(dir, f.name)
-	if err := copyFile(f.path(), target+".tmp"); err != nil {
-		return record{}, errors.Join(err, os.Remove(target+".tmp"))
-	}
-	if err := rename(target+".tmp", target); err != nil {
-		return record{}, errors.Join(err, os.Remove(target+".tmp"))
-	}
-	e.Archived = f.bytes
-	return e, syncDir(dir)
-}
-
-// copyFile copies src to a new file dst and syncs it.
-func copyFile(src, dst string) error {
-	// #nosec G304 -- a file in the configured security log folder
-	in, err := os.Open(src)
-	if err != nil {
+	if err := os.Remove(f.path()); err != nil {
 		return err
 	}
-	defer in.Close()
-	// #nosec G304 -- a copy in the configured archive folder
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	if err == nil {
-		err = out.Sync()
-	}
-	return errors.Join(err, out.Close())
+	return syncDir(r.live)
 }
 
 // probe checks the archive folder takes a synced write and can be listed,
@@ -209,7 +178,7 @@ func (r *archiver) probe() bool {
 	if err := os.MkdirAll(r.dir, 0o700); err != nil {
 		return false
 	}
-	if _, err := os.ReadDir(r.dir); err != nil {
+	if err := r.measureArchive(); err != nil {
 		return false
 	}
 	path := filepath.Join(r.dir, "."+filepath.Base(r.log.path)+".probe")

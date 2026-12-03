@@ -77,6 +77,7 @@ type Guard struct {
 	stop     chan struct{}
 	stopped  chan struct{}
 	closing  sync.Once
+	requests sync.RWMutex
 	inFlight atomic.Int64
 	// overloads and capacity count refusals past maxInFlight and past a
 	// full rate table, for the control listener.
@@ -114,11 +115,12 @@ func New(cfg Config) (*Guard, error) {
 	return g, nil
 }
 
-// Close writes the last refusal summary and every queued record, then
-// closes the log.
+// Close waits for guarded requests to finish, then flushes and closes the log.
 func (g *Guard) Close() {
 	g.closing.Do(func() {
+		g.requests.Lock()
 		close(g.stop)
+		g.requests.Unlock()
 		<-g.stopped
 		g.log.close()
 	})
@@ -138,6 +140,14 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/internal/") {
 			next.ServeHTTP(w, r)
 			return
+		}
+		g.requests.RLock()
+		defer g.requests.RUnlock()
+		select {
+		case <-g.stop:
+			answer(w, http.StatusServiceUnavailable, codeUnavailable)
+			return
+		default:
 		}
 		g.serve(w, r, next)
 	})

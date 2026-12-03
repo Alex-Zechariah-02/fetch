@@ -23,20 +23,29 @@ const fillStep = 1 << 20
 // stay the shared zero page.
 var zeros [fillStep]byte
 
-// persist writes data at the logical end and makes it durable. A failed
-// sync is marked (syncError), so it is never taken for a full disk.
+// persist advances the logical end only after sync. A partial write on a
+// full disk must leave no suffix that a shorter recovery record could expose.
 func (l *securityLog) persist(data []byte) error {
-	if err := l.reserve(l.size + int64(len(data))); err != nil {
+	end := l.size + int64(len(data))
+	if err := l.reserve(end); err != nil {
 		return err
 	}
-	if _, err := l.file.WriteAt(data, l.size); err != nil {
+	n, err := l.file.WriteAt(data, l.size)
+	if err != nil {
+		if n > 0 && spaceError(err) {
+			if truncateErr := l.file.Truncate(l.size); truncateErr != nil {
+				return syncError{errors.Join(err, truncateErr)}
+			}
+			l.filled = l.size
+		}
 		return err
 	}
-	l.size += int64(len(data))
 	if err := l.sync(); err != nil {
 		return syncError{err}
 	}
-	l.synced = l.size
+	l.size = end
+	l.filled = max(l.filled, end)
+	l.fresh = false
 	return nil
 }
 

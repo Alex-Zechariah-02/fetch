@@ -7,7 +7,6 @@ package guard
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -52,24 +51,24 @@ func (s *summary) count(reason, address string) {
 	}
 }
 
-// take returns the counted refusals as one record and starts a new
-// interval, or false when none were counted.
-func (s *summary) take(api string) (record, bool) {
+// flush starts a new interval only once the current counts are accepted.
+func (s *summary) flush(api string, accept func(*record) bool) {
 	s.mu.Lock()
-	reasons, addresses, since := s.reasons, s.addresses, s.since
-	s.reasons, s.addresses = nil, nil
-	s.mu.Unlock()
-	if reasons == nil {
-		return record{}, false
+	defer s.mu.Unlock()
+	if s.reasons == nil {
+		return
 	}
-	top := make([]addressCount, 0, len(addresses))
-	for address, n := range addresses {
+	top := make([]addressCount, 0, len(s.addresses))
+	for address, n := range s.addresses {
 		top = append(top, addressCount{address, n})
 	}
 	slices.SortFunc(top, func(x, y addressCount) int {
 		return cmp.Or(cmp.Compare(y.Count, x.Count), cmp.Compare(x.Address, y.Address))
 	})
-	return record{Kind: kindSummary, API: api, First: since, Counts: maps.Clone(reasons), Addresses: top[:min(len(top), summaryTop)]}, true
+	r := record{Kind: kindSummary, API: api, First: s.since, Counts: s.reasons, Addresses: top[:min(len(top), summaryTop)]}
+	if accept(&r) {
+		s.reasons, s.addresses = nil, nil
+	}
 }
 
 // summarise writes a summary record every interval until stop closes, then
@@ -78,17 +77,17 @@ func (g *Guard) summarise(stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(summaryInterval)
 	defer ticker.Stop()
-	flush := func() {
-		if r, found := g.refusals.take(g.api); found {
-			g.log.note(&r)
-		}
-	}
 	for {
 		select {
 		case <-ticker.C:
-			flush()
+			g.refusals.flush(g.api, func(r *record) bool {
+				return g.log.enqueue(r, nil, nil)
+			})
 		case <-stop:
-			flush()
+			g.refusals.flush(g.api, func(r *record) bool {
+				g.log.note(r)
+				return true
+			})
 			return
 		}
 	}

@@ -18,6 +18,27 @@ import (
 
 const packedSuffix = ".gz"
 
+// folderFull reports, under refuse, that the log folder has no room for
+// another file: its rotated files and two files' room past logFiles ×
+// maxLogBytes. A folder it cannot list is returned as an error.
+func (l *securityLog) folderFull() (bool, error) {
+	files, err := rotatedFiles(l.path, "")
+	if err != nil {
+		return false, err
+	}
+	var held int64
+	for _, f := range files {
+		held += min(f.bytes, l.limit)
+	}
+	return held+2*l.limit > logFiles*l.limit, nil
+}
+
+// api is the API the log belongs to: its file name before "-security".
+func (l *securityLog) api() string {
+	name, _, _ := strings.Cut(filepath.Base(l.path), "-security")
+	return name
+}
+
 // logFile is one rotated file.
 type logFile struct {
 	name, dir string
@@ -32,8 +53,8 @@ func (f logFile) plain() string { return strings.TrimSuffix(f.name, packedSuffix
 
 // rotatedFiles lists the rotated files of active in its folder and in
 // archive ("" for none), oldest first, one per plain name (the original
-// while both copies exist). An unreadable archive adds nothing: the probe
-// has then marked it unusable, so no file is moved there.
+// while both copies exist). Live copies win ties so an interrupted move
+// can finish. An unreadable archive adds nothing.
 func rotatedFiles(active, archive string) ([]logFile, error) {
 	files, err := listRotated(filepath.Dir(active), filepath.Base(active))
 	if err != nil {
@@ -44,7 +65,7 @@ func rotatedFiles(active, archive string) ([]logFile, error) {
 			files = append(files, archived...)
 		}
 	}
-	slices.SortFunc(files, func(a, b logFile) int {
+	slices.SortStableFunc(files, func(a, b logFile) int {
 		packed := func(f logFile) int {
 			if f.packed {
 				return 1

@@ -46,6 +46,9 @@ func readKeys(path string) (map[string]*rsa.PublicKey, error) {
 	}
 	keys := map[string]*rsa.PublicKey{}
 	for _, key := range listed {
+		if _, exists := keys[key.Kid]; exists {
+			return nil, fmt.Errorf("%s: duplicate key ID %q", KeysFile, key.Kid)
+		}
 		data, err := readFile(key.PublicKeyFile, maxFile)
 		if err != nil {
 			return nil, err

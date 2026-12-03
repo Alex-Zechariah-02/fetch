@@ -128,7 +128,7 @@ func identityEncoding(fields []string) bool {
 	if len(fields) == 0 {
 		return true
 	}
-	return len(fields) == 1 && strings.EqualFold(strings.Trim(fields[0], " \t"), "identity")
+	return len(fields) == 1 && strings.EqualFold(strings.TrimSpace(fields[0]), "identity")
 }
 
 // decodeJSON decodes exactly one JSON value into the form the schema library
@@ -208,8 +208,11 @@ func decodeJSON(data []byte) (any, string) {
 				value = top.items
 			}
 		case json.Number:
-			if values > maxValues || !boundedNumber(t) {
+			if values > maxValues {
 				return nil, "limit_exceeded"
+			}
+			if !boundedNumber(t) {
+				return nil, "number_not_comparable"
 			}
 			value = t
 		default:

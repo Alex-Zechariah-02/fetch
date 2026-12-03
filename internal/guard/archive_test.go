@@ -20,7 +20,7 @@ func TestPlaceRemovesTmpOnRenameFailure(t *testing.T) {
 	if err := os.WriteFile(src, []byte(`{"kind":"request.admitted","time":"2026-01-01T00:00:00Z"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pack(src, live); err != nil {
+	if _, err := pack(src, live, unboundedArchive); err != nil {
 		t.Fatal(err)
 	}
 	packedName := filepath.Base(src) + packedSuffix
@@ -96,7 +96,9 @@ func TestMeasureRecordsBothFreeSpacesWhenSameDir(t *testing.T) {
 	dir := t.TempDir()
 	l := &securityLog{path: filepath.Join(dir, "orders-security.log")}
 	r := newArchiver(l, Storage{Archive: dir}, defaultReservePause)
-	r.measure(diskOf)
+	if err := r.measure(diskOf); err != nil {
+		t.Fatal(err)
+	}
 	if r.freeLog.Load() != r.freeArchive.Load() || r.freeLog.Load() <= 0 {
 		t.Fatalf("freeLog=%d freeArchive=%d, want both positive and equal", r.freeLog.Load(), r.freeArchive.Load())
 	}
@@ -117,10 +119,12 @@ func TestMeasureUsesOneObservationForEachDirectory(t *testing.T) {
 			if !shared {
 				free[archive] = 200
 			}
-			r.measure(func(path string) (disk, error) {
+			if err := r.measure(func(path string) (disk, error) {
 				free[path]--
 				return disk{free: free[path]}, nil
-			})
+			}); err != nil {
+				t.Fatal(err)
+			}
 			wantArchive := int64(199)
 			if shared {
 				wantArchive = 99
