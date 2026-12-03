@@ -22,7 +22,7 @@ const (
 
 // page answers the order lists: support and operations see every order, a
 // customer their own, a merchant its shop's, and Reports reads every order
-// with the data's epoch, so a report can refuse pages of two resets.
+// with the page epoch, so a report can refuse pages that span a reset or retention.
 func (d *orders) page(r *http.Request, path, subject string) result {
 	q, ok := query(r, "status", "limit", "after")
 	if !ok {
@@ -80,7 +80,7 @@ func (d *orders) page(r *http.Request, path, subject string) result {
 		response["next"] = items[n-1].ID
 	}
 	if path == "/internal/orders" {
-		response["epoch"] = d.epoch
+		response["epoch"] = d.pageEpoch
 	}
 	return result{status: http.StatusOK, body: response}
 }

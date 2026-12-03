@@ -6,7 +6,6 @@
 package services
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -53,8 +52,10 @@ func TestResetReleasesOwnReservations(t *testing.T) {
 		d.reindex()
 		d.pendingRelease["pending-key"] = true
 		d.releasing["inflight-key"] = true
-		d.reset()
 	})
+	if w := controlAnswer(s, http.MethodPost, "/reset"); w.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", w.Code, w.Body)
+	}
 	want := []string{"held-ORD-9001", "held-ORD-9002", "inflight-key", "pending-key"}
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -91,9 +92,11 @@ func TestResetWithInventoryDownKeepsReleasesPending(t *testing.T) {
 		for _, key := range []string{"down-1", "down-2", "down-3"} {
 			d.pendingRelease[key] = true
 		}
-		d.reset()
-		pending = len(d.pendingRelease)
 	})
+	if w := controlAnswer(s, http.MethodPost, "/reset"); w.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", w.Code, w.Body)
+	}
+	d.locked(func() { pending = len(d.pendingRelease) })
 	if pending != 3 || len(released()) == 0 || time.Since(started) > 3*cleanupTimeout {
 		t.Fatalf("reset with Inventory down: %d pending, %d calls, %v", pending, len(released()), time.Since(started))
 	}
@@ -107,7 +110,7 @@ func TestReleaseOfConsumedReservationSettles(t *testing.T) {
 	var settled bool
 	var pending int
 	d.locked(func() {
-		settled = d.release(context.Background(), "consumed-key")
+		settled = d.release(t.Context(), "consumed-key", time.Now().Add(cleanupTimeout))
 		pending = len(d.pendingRelease)
 	})
 	if !settled || pending != 0 || len(released()) != 1 {

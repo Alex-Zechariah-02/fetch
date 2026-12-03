@@ -72,7 +72,7 @@ func permitted(caller, method, path string) bool {
 	case "reports":
 		return method == "GET" && path == "/internal/orders"
 	case "support":
-		return method == "GET" && strings.HasPrefix(path, "/internal/orders/")
+		return method == "GET" && single(path, "/internal/orders/")
 	}
 	return false
 }

@@ -5,12 +5,14 @@
 package services
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"slices"
+	"time"
 )
 
 type State struct {
@@ -86,14 +88,32 @@ func (s *Service) Control(secret []byte) http.Handler {
 		case r.Method == "POST" && r.URL.Path == "/reset":
 			// The receipts go with the data, so the service's log keeps the
 			// record of the reset.
-			s.mu.Lock()
-			s.data.reset()
-			answers := s.clear()
-			s.mu.Unlock()
+			answers := s.reset(r.Context())
 			s.log.Warn("reset to the seed; data and receipts cleared", "answers", answers, "from", r.RemoteAddr)
 			s.answerState(w)
 		default:
 			writeJSON(w, notFound())
 		}
 	})
+}
+
+func (s *Service) reset(ctx context.Context) int {
+	d, owner := s.data.(*orders)
+	deadline := time.Now().Add(cleanupTimeout)
+	if owner {
+		d.retirement.Lock()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var owned []string
+	if owner {
+		owned = d.owned()
+	}
+	answers := s.clear()
+	s.data.reset()
+	if owner {
+		d.retirement.Unlock()
+		d.settle(ctx, owned, deadline)
+	}
+	return answers
 }

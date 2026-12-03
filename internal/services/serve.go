@@ -15,10 +15,11 @@ import (
 )
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	arrival := s.resets.Load()
 	w.Header().Set("X-Service", s.name)
 	trust := s.classify(r)
 	admitted := s.admitBody(w, r, trust)
-	res, resets := s.decide(r, trust, admitted)
+	res, resets := s.decide(r, trust, admitted, arrival)
 	// Encoded after the lock is released: every answer body holds copies of
 	// the service's values (structs, and slices no later change writes
 	// within their length), never the live maps or lists themselves.
@@ -94,8 +95,7 @@ func (s *Service) admitBody(w http.ResponseWriter, r *http.Request, trust classi
 // decide answers the request and returns the reset count it was answered
 // under: a refusal is counted from its arrival, a handled request from the
 // end of its handler.
-func (s *Service) decide(r *http.Request, trust classification, admitted admission) (result, uint64) {
-	arrival := s.resets.Load()
+func (s *Service) decide(r *http.Request, trust classification, admitted admission, arrival uint64) (result, uint64) {
 	var tooLarge *http.MaxBytesError
 	switch {
 	case trust.refusal == refusalKey:

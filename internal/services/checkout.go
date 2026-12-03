@@ -4,12 +4,10 @@
 package services
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -55,148 +53,70 @@ func (d *orders) create(r *http.Request, body []byte) result {
 			return failure(499, "request_cancelled", "The caller cancelled the request before the order was placed.", "")
 		}
 	}
-	if key != "" {
-		for _, old := range d.recent.expire(time.Now()) {
-			delete(d.idempotency, old)
-		}
-		if d.recent.full() {
-			return failure(http.StatusServiceUnavailable, "checkout_busy", "Too many recent checkouts are held. Try again later.", "")
-		}
+	if key == "" {
+		return d.place(r, body, checkout{})
 	}
-	epoch, placed := d.epoch, make(chan struct{})
-	if key != "" {
-		d.placing[scope] = placed
+	if !d.room(len(scope)+1, time.Now()) {
+		return checkoutBusy()
 	}
-	res := d.place(r, body, key)
-	close(placed)
-	if d.epoch != epoch {
-		return res
-	}
-	delete(d.placing, scope)
-	// A server failure is not kept, so a retry with the key tries again
-	// under a new reservation; the failed attempt's own is released.
-	if key != "" && res.status < http.StatusInternalServerError {
-		// Encoded once: the stored bytes are also this answer's.
-		encoded, err := res.encode()
-		if err != nil {
-			return failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
+	placed := make(chan struct{})
+	d.placing[scope] = placed
+	defer func() {
+		if d.placing[scope] == placed {
+			delete(d.placing, scope)
 		}
-		// Answers are kept at least keyLife (recent) while this process
-		// runs, so a retry within it never places a second order; a restart
-		// or a reset forgets them.
-		d.idempotency[scope] = savedOrderResult{digest, res.status, encoded}
-		for _, old := range d.recent.add(scope, len(encoded)+len(scope), time.Now()) {
-			delete(d.idempotency, old)
-		}
-		res.encoded = encoded
+		close(placed)
+	}()
+	keyed := checkout{scope, digest}
+	epoch := d.epoch
+	res := d.place(r, body, keyed)
+	if d.epoch == epoch && res.status != http.StatusCreated && res.status < http.StatusInternalServerError {
+		return d.remember(keyed, res)
 	}
 	return res
 }
-func (d *orders) release(ctx context.Context, key string) bool {
-	// Compensation survives caller cancellation and uses one stable identity.
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-	defer cancel()
-	if d.releasing[key] {
+
+type checkout struct {
+	scope  string
+	digest [32]byte
+}
+
+func checkoutBusy() result {
+	return failure(http.StatusServiceUnavailable, "checkout_busy", "Too many recent checkouts are held. Try again later.", "")
+}
+
+func (d *orders) room(size int, now time.Time) bool {
+	if d.recent.maxBytes > 0 && size > d.recent.maxBytes {
 		return false
 	}
-	d.releasing[key] = true
-	epoch, released := d.epoch, false
-	d.outside(ctx, func() {
-		// Two attempts bound the Inventory calls one failed checkout makes.
-		for range 2 {
-			status, _, err := d.inventory.call(cleanup, "DELETE", "/internal/reservations/"+key, nil, key)
-			// 409: a delivery consumed the reservation, so nothing is left to release.
-			if err == nil && (status == http.StatusOK || status == http.StatusConflict) {
-				released = true
-				return
-			}
-			if cleanup.Err() != nil {
-				return
-			}
-		}
-	})
-	if d.epoch != epoch {
-		return released
+	for _, old := range d.recent.expire(now, size) {
+		delete(d.idempotency, old)
 	}
-	delete(d.releasing, key)
-	if released {
-		delete(d.pendingRelease, key)
-		return true
-	}
-	d.pend(key)
-	return false
+	return !d.recent.full() && (d.recent.maxBytes == 0 || d.recent.bytes+size <= d.recent.maxBytes)
 }
 
-// pend queues key for the compensation worker, starting it when idle. No
-// maximum: each entry is one reservation Inventory still holds, and dropping
-// one would leave its stock reserved until Inventory forgets it.
-func (d *orders) pend(key string) {
-	d.pendingRelease[key] = true
-	if !d.retrying {
-		d.retrying = true
-		go d.retry()
+func (d *orders) remember(keyed checkout, res result) result {
+	if keyed.scope == "" {
+		return res
 	}
+	encoded, err := res.encode()
+	if err != nil {
+		return failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
+	}
+	size := len(encoded) + len(keyed.scope)
+	now := time.Now()
+	if !d.room(size, now) {
+		return checkoutBusy()
+	}
+	d.idempotency[keyed.scope] = savedOrderResult{keyed.digest, res.status, encoded}
+	for _, old := range d.recent.add(keyed.scope, size, now) {
+		delete(d.idempotency, old)
+	}
+	res.encoded = encoded
+	return res
 }
 
-// retry is the compensation worker: it retries the releases Inventory has
-// not confirmed, at most retryBatch per turn under the service lock, waiting
-// one second after a turn that settled everything it tried and twice as long
-// (up to half a minute) after one that did not. It ends when nothing is
-// pending or the service closes, so no request ever waits on another's
-// compensation.
-func (d *orders) retry() {
-	delay := time.Second
-	for {
-		select {
-		case <-d.stop:
-			return
-		case <-time.After(delay):
-		}
-		settled, pending := true, false
-		d.locked(func() {
-			turn := d.turn()
-			for _, key := range turn {
-				if !d.releasing[key] && !d.release(context.Background(), key) {
-					settled = false
-				}
-			}
-			pending = len(d.pendingRelease) > 0
-			d.retrying = pending
-		})
-		if !pending {
-			return
-		}
-		if settled {
-			delay = time.Second
-		} else {
-			delay = min(2*delay, maxReleaseDelay)
-		}
-	}
-}
-
-// turn picks the pending releases of one compensation turn: up to retryBatch
-// in key order, starting after the last key the previous turn tried and
-// wrapping around, so keys Inventory keeps refusing never hold back the rest.
-func (d *orders) turn() []string {
-	keys := slices.Sorted(maps.Keys(d.pendingRelease))
-	start, found := slices.BinarySearch(keys, d.resume)
-	if found {
-		start++
-	}
-	turn := slices.Concat(keys[start:], keys[:start])[:min(len(keys), retryBatch)]
-	if len(turn) > 0 {
-		d.resume = turn[len(turn)-1]
-	}
-	return turn
-}
-
-const (
-	retryBatch      = 32
-	cleanupTimeout  = 3 * time.Second
-	maxReleaseDelay = 30 * time.Second
-)
-
-func (d *orders) place(r *http.Request, body []byte, key string) result {
+func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 	var request orderRequest
 	if rejected := decodeBody(r, body, orderBody, &request); rejected != nil {
 		return *rejected
@@ -209,7 +129,7 @@ func (d *orders) place(r *http.Request, body []byte, key string) result {
 	// reservation is released and its identity stays refused in Inventory
 	// (so a delayed request cannot reserve again), and a retry with the same
 	// checkout key must still be able to reserve.
-	hash := sha256.Sum256([]byte(subject + ":" + key + ":" + randomID()))
+	hash := sha256.Sum256([]byte(subject + ":" + r.Header.Get("Idempotency-Key") + ":" + randomID()))
 	reservationKey := hex.EncodeToString(hash[:])
 	data, err := json.Marshal(purchase{request.Merchant, request.Items})
 	if err != nil {
@@ -224,7 +144,7 @@ func (d *orders) place(r *http.Request, body []byte, key string) result {
 	// Everything below reads the wallet, the orders and the next order
 	// number as they are now. After a reset the order is not placed.
 	if err != nil || status >= http.StatusInternalServerError || status == http.StatusUnauthorized || d.epoch != epoch {
-		d.release(r.Context(), reservationKey)
+		d.release(r.Context(), reservationKey, time.Now().Add(cleanupTimeout))
 		return inventoryUnavailable()
 	}
 	if status != http.StatusOK {
@@ -238,17 +158,38 @@ func (d *orders) place(r *http.Request, body []byte, key string) result {
 	decoded := json.Unmarshal(reply, &reserved)
 	subtotal, matched := priced(request.Items, reserved.Items)
 	if decoded != nil || reserved.Merchant.ID != request.Merchant || !matched {
-		d.release(r.Context(), reservationKey)
+		d.release(r.Context(), reservationKey, time.Now().Add(cleanupTimeout))
 		return inventoryUnavailable()
 	}
+	reserved.Subtotal = subtotal
+	res := d.record(r, request, reserved, reservationKey, keyed)
+	if res.status != http.StatusCreated {
+		d.release(r.Context(), reservationKey, time.Now().Add(cleanupTimeout))
+	}
+	return res
+}
+
+func (d *orders) record(r *http.Request, request orderRequest, reserved reservationResult, key string, keyed checkout) result {
+	if len(d.list)+1 >= d.seeded+2*d.retention() {
+		epoch := d.epoch
+		d.outside(r.Context(), d.retirement.Lock)
+		defer d.retirement.Unlock()
+		if d.epoch != epoch {
+			return inventoryUnavailable()
+		}
+	}
+	subject := r.Header.Get("X-Gateway-Subject")
 	fee, _ := d.fee(subject, reserved.Merchant)
-	total := subtotal + fee
+	total := reserved.Subtotal + fee
 	if request.Payment == "wallet" && d.wallets[subject] < total {
-		d.release(r.Context(), reservationKey)
 		return failure(http.StatusConflict, "insufficient_wallet", "Your Fetch wallet balance is too low for this order.", "payment")
 	}
 	now := time.Now().UTC()
-	created := Order{ID: fmt.Sprintf("ORD-%04d", d.next), Customer: subject, Merchant: request.Merchant, MerchantName: reserved.Merchant.Name, Items: reserved.Items, Subtotal: subtotal, DeliveryFee: fee, Total: total, Payment: request.Payment, Address: request.Address, Note: request.Note, Status: "placed", Timeline: []TimelineEntry{{"placed", now}}, CreatedAt: now}
+	created := Order{ID: fmt.Sprintf("ORD-%04d", d.next), Customer: subject, Merchant: request.Merchant, MerchantName: reserved.Merchant.Name, Items: reserved.Items, Subtotal: reserved.Subtotal, DeliveryFee: fee, Total: total, Payment: request.Payment, Address: request.Address, Note: request.Note, Status: "placed", Timeline: []TimelineEntry{{"placed", now}}, CreatedAt: now}
+	res := d.remember(keyed, result{status: http.StatusCreated, body: map[string]any{"order": created}, effect: "created " + created.ID})
+	if res.status != http.StatusCreated {
+		return res
+	}
 	if request.Payment == "wallet" {
 		d.wallets[subject] -= total
 	}
@@ -258,9 +199,9 @@ func (d *orders) place(r *http.Request, body []byte, key string) result {
 		d.martOrders[subject]++
 	}
 	d.next++
-	d.reservations[created.ID] = reservationKey
+	d.reservations[created.ID] = key
 	d.trim()
-	return result{status: http.StatusCreated, body: map[string]any{"order": created}, effect: "created " + created.ID}
+	return res
 }
 
 // Shared order and address bounds matching the policy's checkout schema.

@@ -211,7 +211,7 @@ func TestMeasureBoundsData(t *testing.T) {
 	if !young.full() {
 		t.Fatal("eight young keys under a limit of two do not fill the memory")
 	}
-	if old := young.expire(start.Add(time.Hour)); strings.Join(old, "") != "01" || young.full() {
+	if old := young.expire(start.Add(time.Hour), 0); strings.Join(old, "") != "01" || young.full() {
 		t.Fatalf("an hour later forgot %v", old)
 	}
 

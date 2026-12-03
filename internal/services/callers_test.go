@@ -39,6 +39,7 @@ func TestInternalCallers(t *testing.T) {
 	}{
 		{"reports reads the order list", orders, "GET", "/internal/orders", testKeyset["reports"], http.StatusOK},
 		{"support reads one order", orders, "GET", "/internal/orders/ORD-1001", testKeyset["support"], http.StatusOK},
+		{"support may not read a deeper order path", orders, "GET", "/internal/orders/ORD-1001/extra", testKeyset["support"], http.StatusForbidden},
 		{"support may not read the list", orders, "GET", "/internal/orders", testKeyset["support"], http.StatusForbidden},
 		{"reports may not read one order", orders, "GET", "/internal/orders/ORD-1001", testKeyset["reports"], http.StatusForbidden},
 		{"orders' own key is no caller of orders", orders, "GET", "/internal/orders", testKeyset["orders"], http.StatusUnauthorized},

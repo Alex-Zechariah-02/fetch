@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -67,6 +68,7 @@ type orders struct {
 	idempotency    map[string]savedOrderResult
 	reservations   map[string]string
 	pendingRelease map[string]bool
+	refunds        map[string]refund // wallet credits that depend on an uncertain delivery's outcome
 	// resume is the last pending release a compensation turn tried; the next
 	// turn starts after it.
 	resume string
@@ -74,12 +76,19 @@ type orders struct {
 	// the compensation worker's turns under it.
 	outside func(context.Context, func())
 	locked  func(func())
-	// retrying is set while the compensation worker runs; stop ends it.
+	// retrying is set while the compensation worker runs; stop ends it, and
+	// workers owns it so close waits for its end.
 	retrying bool
 	stop     chan struct{}
+	workers  sync.WaitGroup
 	// epoch counts resets: a request that waited outside the lock while the
 	// data was replaced must not write its result into the new data.
 	epoch int
+	// Reports cursors also expire when retention removes older orders.
+	pageEpoch int
+	// A stock commit holds a read lock until its delivery is recorded. Reset
+	// and retention acquire the write lock before removing orders.
+	retirement sync.RWMutex
 	// releasing and placing hold the reservation keys and checkout scopes
 	// with a call to Inventory under way, so no second request repeats it.
 	releasing map[string]bool
@@ -91,12 +100,9 @@ type orders struct {
 var orderStatuses = []string{"placed", "accepted", "ready", "picked_up", "delivered", "cancelled"}
 var states = []string{"Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perak", "Perlis", "Pulau Pinang", "Sabah", "Sarawak", "Selangor", "Terengganu", "Wilayah Persekutuan Kuala Lumpur", "Wilayah Persekutuan Labuan", "Wilayah Persekutuan Putrajaya"}
 
-// reset restores the seed. The reservations the old data still owns at
-// Inventory (orders holding stock, pending releases, releases under way)
-// are released before the reset answers; one Inventory does not confirm
-// stays pending in the new data for the compensation worker.
+// reset restores the seed. The control listener settles the old reservations
+// after the seed and the receipt counters have changed under the same lock.
 func (d *orders) reset() {
-	owned := d.owned()
 	d.list = seedOrders()
 	d.seeded = len(d.list)
 	d.reindex()
@@ -112,25 +118,12 @@ func (d *orders) reset() {
 	d.idempotency = map[string]savedOrderResult{}
 	d.reservations = map[string]string{}
 	d.pendingRelease = map[string]bool{}
+	d.refunds = map[string]refund{}
 	d.resume = ""
 	d.releasing = map[string]bool{}
 	d.placing = map[string]chan struct{}{}
 	d.epoch++
-	d.settle(owned)
-}
-
-// settle releases keys at Inventory, trying them within one cleanupTimeout in
-// all, so a reset with Inventory down still answers; each key not confirmed
-// stays pending.
-func (d *orders) settle(keys []string) {
-	deadline := time.Now().Add(cleanupTimeout)
-	for _, key := range keys {
-		if time.Now().After(deadline) {
-			d.pend(key)
-			continue
-		}
-		d.release(context.Background(), key)
-	}
+	d.pageEpoch++
 }
 
 // owned lists the reservation keys the data still owns at Inventory, sorted.
@@ -172,6 +165,7 @@ func martOrder(order Order) bool {
 
 func (d *orders) close() {
 	close(d.stop)
+	d.workers.Wait()
 	d.inventory.close()
 }
 func (d *orders) snapshot() any {

@@ -1,7 +1,7 @@
 // The Reports API: summaries, sales by month, top items and a merchant's
 // days, each computed from the current Orders API. A report reads every order
 // a page at a time and keeps only the orders in its window, and refuses pages
-// from two states of Orders (a reset between pages).
+// from two states of Orders (a reset or retention between pages).
 
 package services
 
@@ -73,7 +73,7 @@ func (d *reports) load(ctx context.Context, keep func(Order) bool) ([]Order, err
 			return nil, fmt.Errorf("%w: invalid page", errOrdersFailed)
 		}
 		if epoch >= 0 && *page.Epoch != epoch {
-			return nil, errors.New("orders were reset while the report read them")
+			return nil, errors.New("orders changed while the report read them")
 		}
 		epoch = *page.Epoch
 		read += len(page.Items)

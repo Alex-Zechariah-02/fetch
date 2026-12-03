@@ -78,13 +78,13 @@ func (w *arrivals) add(key string, size int, now time.Time) []string {
 	}
 	w.keys = append(w.keys, arrival{key, now, size})
 	w.bytes += size
-	return w.expire(now)
+	return w.expire(now, 0)
 }
 
 // expire returns the keys now to be forgotten: the oldest limit once twice
-// the limit are held, and then the oldest while the answers exceed maxBytes,
-// each only when older than life.
-func (w *arrivals) expire(now time.Time) []string {
+// the limit are held, and then the oldest while admitting size bytes would
+// exceed maxBytes, each only when older than life.
+func (w *arrivals) expire(now time.Time, size int) []string {
 	if w.limit == 0 {
 		return nil
 	}
@@ -94,7 +94,7 @@ func (w *arrivals) expire(now time.Time) []string {
 			oldest = append(oldest, w.forget())
 		}
 	}
-	for w.maxBytes > 0 && w.held() > 0 && w.bytes > w.maxBytes && now.Sub(w.keys[w.head].at) >= w.life {
+	for w.maxBytes > 0 && w.held() > 0 && w.bytes+size > w.maxBytes && now.Sub(w.keys[w.head].at) >= w.life {
 		oldest = append(oldest, w.forget())
 	}
 	if w.head > 0 && w.head >= len(w.keys)/2 {
@@ -129,24 +129,34 @@ func (w *arrivals) full() bool {
 	return w.limit > 0 && (w.held() >= 4*w.limit || w.maxBytes > 0 && w.bytes >= w.maxBytes)
 }
 
-// trim drops the oldest kept placed orders, with the reservations they
-// name, once twice that many have been placed. A dropped order that still
-// holds stock has expired: its reservation is released, as a platform
-// releases an expired order's hold.
-func (d *orders) trim() {
+func (d *orders) retention() int {
 	kept := keptOrders
 	if d.measure {
 		kept = measureOrders
 	}
+	return kept
+}
+
+// trim drops the oldest batch. An expired order returns its stock and wallet
+// payment, unless Inventory already consumed its reservation for delivery.
+func (d *orders) trim() {
+	kept := d.retention()
 	if len(d.list) < d.seeded+2*kept {
 		return
 	}
 	for _, order := range d.list[d.seeded : d.seeded+kept] {
-		if key := d.reservations[order.ID]; key != "" && holdsStock(order.Status) {
-			d.pend(key)
+		key := d.reservations[order.ID]
+		if holdsStock(order.Status) {
+			if _, uncertain := d.refunds[key]; order.Payment == "wallet" && !uncertain {
+				d.wallets[order.Customer] += order.Total
+			}
+			if key != "" {
+				d.pend(key)
+			}
 		}
 		delete(d.reservations, order.ID)
 	}
 	d.list = slices.Delete(d.list, d.seeded, d.seeded+kept)
 	d.reindex()
+	d.pageEpoch++
 }

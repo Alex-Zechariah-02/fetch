@@ -12,7 +12,8 @@ func seesOrder(r *http.Request, order Order) bool {
 	return hasRole(r, "SUPPORT") || hasRole(r, "OPERATIONS") ||
 		hasRole(r, "CUSTOMER") && order.Customer == subject ||
 		ownsMerchant(r, order.Merchant) ||
-		hasRole(r, "RIDER") && order.Rider != nil && *order.Rider == subject
+		hasRole(r, "RIDER") && (order.Rider != nil && *order.Rider == subject ||
+			order.Status == "ready" && order.Rider == nil)
 }
 func (d *orders) transition(r *http.Request, id, action string) result {
 	order := d.find(id)
@@ -57,22 +58,37 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 	}
 	key := d.reservations[id]
 	if key != "" && action == "deliver" {
-		var status int
-		var err error
 		epoch := d.epoch
-		d.outside(r.Context(), func() {
-			status, _, err = d.inventory.call(r.Context(), "POST", "/internal/reservations/"+key+"/commit", nil, key)
-		})
-		if err != nil || status != http.StatusOK || d.epoch != epoch {
+		d.outside(r.Context(), d.retirement.RLock)
+		defer d.retirement.RUnlock()
+		if d.epoch != epoch {
 			return inventoryUnavailable()
 		}
-		// The list may have moved and the order changed while Inventory
-		// answered: it is found and checked again. A second commit of one
-		// reservation changes nothing at Inventory.
 		order = d.find(id)
 		if order == nil || order.Status != want {
 			return failure(http.StatusConflict, "invalid_transition", "That action is not available for the current order status.", "")
 		}
+		position := d.index[id]
+		var status int
+		var err error
+		d.outside(r.Context(), func() {
+			status, _, err = d.inventory.call(r.Context(), "POST", "/internal/reservations/"+key+"/commit", nil, key)
+		})
+		// Checkouts can move the backing array, but retirement holds the index stable.
+		order = &d.list[position]
+		if err != nil || status >= http.StatusInternalServerError {
+			if order.Status == want && order.Payment == "wallet" {
+				d.refunds[key] = refund{order.Customer, order.Total}
+			}
+			return inventoryUnavailable()
+		}
+		if status != http.StatusOK {
+			return inventoryUnavailable()
+		}
+		if order.Status != want {
+			return failure(http.StatusConflict, "invalid_transition", "That action is not available for the current order status.", "")
+		}
+		delete(d.refunds, key)
 	}
 	if action == "pickup" && len(d.carried(subject)) >= maxCarried {
 		return failure(http.StatusConflict, "delivery_limit", "Deliver one of your orders before taking another job.", "")
@@ -94,7 +110,7 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 	// release and whether or not Inventory confirms it: an unconfirmed
 	// release stays pending and is retried. Nothing reads order after it.
 	if key != "" && action == "cancel" {
-		d.release(r.Context(), key)
+		d.release(r.Context(), key, time.Now().Add(cleanupTimeout))
 	}
 	return res
 }
