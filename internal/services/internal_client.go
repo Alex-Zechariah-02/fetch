@@ -23,9 +23,10 @@ const (
 )
 
 type serviceClient struct {
-	base string
-	key  string
-	http *http.Client
+	base  string
+	key   string
+	owner string
+	http  *http.Client
 }
 
 func newServiceClient(base string, key []byte) (*serviceClient, error) {
@@ -53,6 +54,9 @@ func (c *serviceClient) call(ctx context.Context, method, path string, body []by
 		return 0, nil, err
 	}
 	request.Header.Set("X-Service-Key", c.key)
+	if c.owner != "" {
+		request.Header.Set("X-Reservation-Owner", c.owner)
+	}
 	if len(body) > 0 {
 		request.Header.Set("Content-Type", "application/json")
 	}

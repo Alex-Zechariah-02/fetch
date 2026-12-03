@@ -26,11 +26,14 @@ func receiptsOf(s *Service, path string) map[int]int {
 	return by
 }
 
+const testOwner = "0123456789abcdef0123456789abcdef"
+
 func reserveRequest(s *Service, method, path, body, key string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Header.Set("X-Service-Key", string(testKeyset["orders"]))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Idempotency-Key", key)
+	r.Header.Set(ownerHeader, testOwner)
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
 	return w

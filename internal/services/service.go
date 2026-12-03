@@ -139,7 +139,15 @@ func New(cfg Config) (*Service, error) {
 		if err != nil {
 			return nil, err
 		}
-		s.data = &orders{inventory: client, measure: cfg.Measure, outside: s.outside, locked: s.locked, stop: make(chan struct{})}
+		client.owner = s.instance
+		s.data = &orders{
+			inventory: client,
+			owner:     s.instance,
+			measure:   cfg.Measure,
+			outside:   s.outside,
+			locked:    s.locked,
+			stop:      make(chan struct{}),
+		}
 	case "support":
 		client, err := newServiceClient(cfg.OrdersURL, cfg.Keys[cfg.Name])
 		if err != nil {
@@ -181,6 +189,10 @@ func New(cfg Config) (*Service, error) {
 			return nil, fmt.Errorf("built-in protection: %w", err)
 		}
 		s.guard = g
+	}
+	// Start once configuration cannot fail: a failed New has no close.
+	if data, ok := s.data.(*orders); ok {
+		data.workers.Go(data.reconcile)
 	}
 	return s, nil
 }

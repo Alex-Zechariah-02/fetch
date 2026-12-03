@@ -1,9 +1,11 @@
-// Stock reservations for checkout: reserve, release and commit.
+// Stock reservations for checkout: reserve, release, commit and reconcile.
 
 package services
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -54,11 +56,30 @@ const (
 	reservationReleased
 )
 
+const (
+	ownerHeader   = "X-Reservation-Owner"
+	releaseWindow = time.Minute
+	maxHeld       = 20000
+)
+
 type reservation struct {
 	digest   [32]byte
 	counts   map[string]int
 	response reservationResult
 	state    reservationState
+	owner    string
+}
+
+func validOwner(owner string) bool {
+	if len(owner) != 32 {
+		return false
+	}
+	for _, c := range owner {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func (d *inventory) reserve(r *http.Request, body []byte) result {
@@ -66,12 +87,23 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 	if !idempotencyKey(key) {
 		return failure(http.StatusBadRequest, "invalid_request", "A valid idempotency key is required.", "Idempotency-Key")
 	}
+	values := r.Header.Values(ownerHeader)
+	if len(values) != 1 || !validOwner(values[0]) {
+		return failure(http.StatusBadRequest, "invalid_request", "A valid reservation owner is required.", ownerHeader)
+	}
+	owner := values[0]
+	if d.owner != "" && owner != d.owner {
+		return failure(http.StatusConflict, "owner_replaced", "Another Orders process owns the reservations.", "")
+	}
 	digest := sha256.Sum256(body)
 	if previous, found := d.reservations[key]; found {
 		if previous.digest != digest || previous.state == reservationReleased {
 			return failure(http.StatusConflict, "idempotency_conflict", "That reservation identity is already used.", "")
 		}
 		return result{status: http.StatusOK, body: previous.response}
+	}
+	if d.held >= d.limit {
+		return failure(http.StatusServiceUnavailable, "inventory_busy", "Inventory holds too many reservations. Try again later.", "")
 	}
 	var request purchase
 	if rejected := decodeBody(r, body, orderBody, &request); rejected != nil {
@@ -115,10 +147,8 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 			stock.Reserved += quantity
 		}
 	}
-	d.reservations[key] = reservation{digest: digest, counts: counts, response: response}
-	for _, old := range d.recent.add(key, reservationSize(len(request.Items)), time.Now()) {
-		d.forget(old)
-	}
+	d.reservations[key] = reservation{digest: digest, counts: counts, response: response, owner: owner}
+	d.held++
 	return result{status: http.StatusOK, body: response, effect: "reserved stock"}
 }
 
@@ -137,6 +167,13 @@ func (d *inventory) forget(key string) {
 	delete(d.reservations, key)
 }
 
+func (d *inventory) leaveHeld(key string, entry reservation) {
+	d.held--
+	for _, old := range d.recent.add(key, reservationSize(len(entry.response.Items)), time.Now()) {
+		d.forget(old)
+	}
+}
+
 func (d *inventory) release(key string) result {
 	if !idempotencyKey(key) {
 		return failure(http.StatusBadRequest, "invalid_request", "A valid reservation identity is required.", "")
@@ -145,7 +182,8 @@ func (d *inventory) release(key string) result {
 	if found && entry.state == reservationCommitted {
 		return failure(http.StatusConflict, "invalid_transition", "This reservation was already consumed.", "")
 	}
-	if found && entry.state == reservationHeld {
+	wasHeld := found && entry.state == reservationHeld
+	if wasHeld {
 		for id, quantity := range entry.counts {
 			if stock := d.item(id); stock.Stock != nil {
 				stock.Reserved -= quantity
@@ -156,14 +194,49 @@ func (d *inventory) release(key string) result {
 	// that delayed request cannot reserve orphaned stock afterwards.
 	entry.state = reservationReleased
 	d.reservations[key] = entry
-	// A tombstone for a reservation never made joins the same bounded memory
-	// as a reservation, so it is forgotten in turn and Inventory stays bounded.
-	if !found {
+	if wasHeld {
+		d.leaveHeld(key, entry)
+	} else if !found {
+		// A tombstone joins the same bounded memory as a completed reservation.
 		for _, old := range d.recent.add(key, reservationSize(0), time.Now()) {
 			d.forget(old)
 		}
 	}
 	return result{status: http.StatusOK, body: map[string]any{"released": true}}
+}
+
+func (d *inventory) reconcile(body []byte) result {
+	var request struct {
+		Owner string `json:"owner"`
+	}
+	if !strictObject(body) {
+		return failure(http.StatusBadRequest, "invalid_request", "The JSON request is invalid.", "")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&request) != nil {
+		return failure(http.StatusBadRequest, "invalid_request", "The JSON request is invalid.", "")
+	}
+	if !validOwner(request.Owner) {
+		return failure(http.StatusBadRequest, "invalid_request", "A valid reservation owner is required.", "owner")
+	}
+	released := 0
+	for key, entry := range d.reservations {
+		if entry.state != reservationHeld || entry.owner == request.Owner {
+			continue
+		}
+		for id, quantity := range entry.counts {
+			if stock := d.item(id); stock.Stock != nil {
+				stock.Reserved -= quantity
+			}
+		}
+		entry.state = reservationReleased
+		d.reservations[key] = entry
+		d.leaveHeld(key, entry)
+		released++
+	}
+	d.owner = request.Owner
+	return result{status: http.StatusOK, body: map[string]any{"released": released}}
 }
 
 func (d *inventory) commit(key string) result {
@@ -180,6 +253,7 @@ func (d *inventory) commit(key string) result {
 		}
 		entry.state = reservationCommitted
 		d.reservations[key] = entry
+		d.leaveHeld(key, entry)
 	}
 	return result{status: http.StatusOK, body: map[string]any{"committed": true}}
 }

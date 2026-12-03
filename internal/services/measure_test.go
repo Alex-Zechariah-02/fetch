@@ -144,7 +144,10 @@ func TestMeasureBoundsData(t *testing.T) {
 	}
 	// Outside measurement mode the bound is larger and stays below the
 	// reports' bound.
-	plain := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
+	// Inventory serves one Orders owner at a time, so this run has its own.
+	own := httptest.NewServer(newService(t, Config{Name: "inventory", Keys: testKeys("inventory")}))
+	t.Cleanup(own.Close)
+	plain := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: own.URL})
 	place(plain, 2*measureOrders)
 	ids = listed(plain)
 	if len(ids) != seed+2*measureOrders {
@@ -168,8 +171,9 @@ func TestMeasureBoundsData(t *testing.T) {
 	if kept := measured(false, 0); kept.limit != keptKeys {
 		t.Fatalf("a service outside measurement mode keeps %d keys", kept.limit)
 	}
-	// Outside measurement mode checkout identities are kept a day;
-	// reservations, and in measurement mode both, go by count.
+	// Outside measurement mode checkout identities are kept a day, in
+	// measurement mode they go by count; reservation identities are kept at
+	// least releaseWindow in both.
 	for _, measure := range []bool{true, false} {
 		checkouts, stock := &orders{measure: measure}, &inventory{measure: measure}
 		checkouts.reset()
@@ -178,7 +182,7 @@ func TestMeasureBoundsData(t *testing.T) {
 		if measure {
 			want = 0
 		}
-		if checkouts.recent.life != want || stock.recent.life != 0 {
+		if checkouts.recent.life != want || stock.recent.life != releaseWindow {
 			t.Fatalf("measure=%v: checkout keys kept %v, reservations %v", measure, checkouts.recent.life, stock.recent.life)
 		}
 	}
@@ -227,7 +231,9 @@ func TestMeasureBoundsData(t *testing.T) {
 		t.Fatalf("forgotten reservation left %d reserved", item.Reserved)
 	}
 	// Releases of reservations never made leave tombstones that are
-	// forgotten by the same count, so Inventory stays bounded.
+	// forgotten by the same count once releaseWindow has passed, which life
+	// zero stands for here, so Inventory stays bounded.
+	stock.recent.life = 0
 	for i := range 3 * measureKeys {
 		stock.release(fmt.Sprintf("never-reserved-%06d", i))
 	}

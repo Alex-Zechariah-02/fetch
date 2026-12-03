@@ -4,6 +4,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
@@ -19,6 +20,33 @@ const (
 type refund struct {
 	customer string
 	amount   int64
+}
+
+// reconcile names this process until Inventory answers, so Inventory can
+// release the reservations its former processes no longer own.
+func (d *orders) reconcile() {
+	body, err := json.Marshal(struct {
+		Owner string `json:"owner"`
+	}{Owner: d.owner})
+	if err != nil {
+		return
+	}
+	delay := time.Second
+	for {
+		if d.stopped() {
+			return
+		}
+		status, _, err := d.inventory.call(context.Background(), http.MethodPost, "/internal/reservations/reconcile", body, "")
+		if err == nil && status == http.StatusOK {
+			return
+		}
+		select {
+		case <-d.stop:
+			return
+		case <-time.After(delay):
+		}
+		delay = min(2*delay, maxReleaseDelay)
+	}
 }
 
 func (d *orders) release(ctx context.Context, key string, deadline time.Time) bool {

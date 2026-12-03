@@ -15,8 +15,11 @@ type inventory struct {
 	// names and descriptions never change.
 	haystacks    []string
 	reservations map[string]reservation
-	measure      bool     // measurement mode: the oldest reservations are forgotten
-	recent       arrivals // reservation identities, oldest first
+	owner        string // reconciliation owner, unchanged by reset
+	held         int
+	limit        int
+	measure      bool
+	recent       arrivals // completed reservation identities, oldest first
 }
 
 func (d *inventory) reset() {
@@ -28,9 +31,12 @@ func (d *inventory) reset() {
 		d.haystacks[i] = strings.ToLower(stock.Item.Name + " " + stock.Item.Description + " " + merchant.Name)
 	}
 	d.reservations = map[string]reservation{}
-	// Orders repeats a reservation only within one placement, so Inventory
-	// forgets by count alone.
+	d.held = 0
+	d.limit = maxHeld
+	// Held reservations stay out of recent, which remembers completed
+	// identities for at least one minute in every mode.
 	d.recent = measured(d.measure, 0)
+	d.recent.life = releaseWindow
 }
 func (d *inventory) snapshot() any {
 	return struct {
@@ -87,6 +93,9 @@ func ownsMerchant(r *http.Request, merchant string) bool {
 
 func (d *inventory) handle(r *http.Request, body []byte) result {
 	path := r.URL.Path
+	if path == "/internal/reservations/reconcile" && r.Method == http.MethodPost {
+		return d.reconcile(body)
+	}
 	if path == "/internal/reservations" && r.Method == "POST" {
 		return d.reserve(r, body)
 	}

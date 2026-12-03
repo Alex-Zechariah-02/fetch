@@ -61,8 +61,8 @@ func called(name string) bool {
 }
 
 // permitted reports whether caller may make this internal call: Orders
-// places, releases and commits reservations and reads one merchant at
-// Inventory, Reports reads the order list and Support one order at Orders.
+// places, releases, commits and reconciles reservations and reads one merchant
+// at Inventory, Reports reads the order list and Support one order at Orders.
 // Each grant names its endpoints, so a new internal endpoint is refused
 // until a caller is granted it.
 func permitted(caller, method, path string) bool {
@@ -78,12 +78,12 @@ func permitted(caller, method, path string) bool {
 }
 
 // reservations reports whether method and path are one of Orders' calls to
-// Inventory's reservations: place one, release one or commit one.
+// Inventory's reservations: place one, release one, commit one or reconcile them.
 func reservations(method, path string) bool {
 	switch method {
 	case "POST":
 		key, commit := strings.CutSuffix(path, "/commit")
-		return path == "/internal/reservations" || commit && single(key, "/internal/reservations/")
+		return path == "/internal/reservations" || path == "/internal/reservations/reconcile" || commit && single(key, "/internal/reservations/")
 	case "DELETE":
 		return single(path, "/internal/reservations/")
 	}

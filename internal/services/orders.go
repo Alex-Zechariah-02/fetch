@@ -57,6 +57,7 @@ type savedOrderResult struct {
 }
 type orders struct {
 	inventory *serviceClient
+	owner     string
 	list      []Order        // in placement order, oldest first
 	index     map[string]int // position in list by order ID
 	// martOrders counts each customer's orders at mart merchants that are not

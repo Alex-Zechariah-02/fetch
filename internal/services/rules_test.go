@@ -52,6 +52,7 @@ func TestEachAPIBodyLimit(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("X-Service-Key", string(testKeyset["orders"]))
 		r.Header.Set("Idempotency-Key", key)
+		r.Header.Set(ownerHeader, testOwner)
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)
 		return w
