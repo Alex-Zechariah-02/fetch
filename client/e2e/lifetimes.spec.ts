@@ -1,7 +1,8 @@
 // What the shop keeps when an answer, a page or the address moves on: a
 // paged read whose cursor cannot be sent, the search boxes after a search,
 // a copied reference that changed, a reply typed or read while one is sent,
-// a request created after Help was left, and a resolved request.
+// a request created after Help was left, a sign-in answered after its page
+// was left, and a resolved request.
 // Answers the test controls are written over real ones in the browser.
 
 import { expect, test, type Page, type Route } from '@playwright/test'
@@ -173,6 +174,40 @@ test.describe.serial('What the shop keeps', () => {
     } finally {
       created.open()
       await customer.unroute('**/support/tickets')
+    }
+  })
+
+  test('a sign-in answered after the person left the page keeps them where they went', async ({ browser }) => {
+    const visitor = await person(browser, null)
+    const answered = gate()
+    const chunk = gate()
+    // The lab's code arrives only after the answer, so the sign-in page is still hidden, not gone, when it lands.
+    await visitor.route('**/assets/lab-*.js', async (route) => {
+      await chunk.opened
+      await route.continue()
+    })
+    await visitor.route('**/accounts/login', async (route) => {
+      const response = await route.fetch()
+      await answered.opened
+      await route.fulfill({ response })
+    })
+    try {
+      await visitor.goto(siteURL + '/signin', { waitUntil: 'networkidle' })
+      await visitor.getByLabel('Email', { exact: true }).fill('customer1@fetch.test')
+      await visitor.getByLabel('Password', { exact: true }).fill('FetchDemo2026!')
+      await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await follow(visitor, '/lab')
+      const done = visitor.waitForResponse('**/accounts/login')
+      answered.open()
+      await done
+      chunk.open()
+      await quiet(visitor)
+      expect(new URL(visitor.url()).pathname).toBe('/lab')
+    } finally {
+      answered.open()
+      chunk.open()
+      await visitor.unroute('**/accounts/login')
+      await visitor.unroute('**/assets/lab-*.js')
     }
   })
 

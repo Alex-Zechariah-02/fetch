@@ -1,7 +1,7 @@
 // The sign-in page: the form that signs this tab in through Fetch Accounts,
 // and the demonstration accounts that fill it.
 
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Eye, EyeSlash } from '@phosphor-icons/react'
 import { describe, type Problem } from '../lib/messages'
 import { navigate, useLocation } from '../lib/router'
@@ -48,14 +48,6 @@ export function SignInPage() {
   const [show, setShow] = useState(false)
   const [attempt, setAttempt] = useState<Attempt>({ state: 'idle' })
   const [tried, setTried] = useState(false)
-  // shown is false once the page has gone: a late answer still signs the tab in, but never moves it.
-  const shown = useRef(true)
-  useEffect(() => {
-    shown.current = true
-    return () => {
-      shown.current = false
-    }
-  }, [])
   const emailError = tried && !emailForm.test(email.trim()) ? 'Enter the email address of your Fetch account.' : null
   const passwordError = tried && !password ? 'Enter your password.' : null
 
@@ -64,8 +56,10 @@ export function SignInPage() {
     setTried(true)
     if (!emailForm.test(email.trim()) || !password) return
     setAttempt({ state: 'sending' })
+    // A late answer still signs the tab in, but never moves a tab that has left this page.
+    const sentFrom = location.pathname
     const answer = await signIn(email.trim().toLowerCase(), password)
-    if (!shown.current) return
+    if (location.pathname !== sentFrom) return
     if (answer.kind === 'ok') {
       navigate(next ?? answer.data.user.home, { replace: true })
       return

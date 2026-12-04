@@ -1,3 +1,6 @@
+// The app: the shell around the page for the current address. The shop's own
+// pages load with the app; the others load on their first visit.
+
 import { lazy, Suspense, type ReactNode } from 'react'
 import { Compass, LockKey } from '@phosphor-icons/react'
 import { match, useLocation } from '../lib/router'
