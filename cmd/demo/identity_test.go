@@ -175,6 +175,11 @@ func TestReusedDeploymentChecksEveryUpstream(t *testing.T) {
 	if err := reuse(indented(moved)); err == nil || !strings.Contains(err.Error(), "192.0.2.99") {
 		t.Fatalf("a later upstream on another host: %v", err)
 	}
+	ported := deployedBaseline(fetch)
+	mapSlice(ported, "upstreams")[0]["url"] = "https://192.0.2.10:9599"
+	if err := reuse(indented(ported)); err == nil || !strings.Contains(err.Error(), "192.0.2.10:9599") {
+		t.Fatalf("an upstream moved to another port alone: %v", err)
+	}
 	if err := reuse([]byte("not a policy")); err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Fatalf("an unreadable stored baseline: %v", err)
 	}

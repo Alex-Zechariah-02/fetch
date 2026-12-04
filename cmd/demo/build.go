@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -187,11 +186,11 @@ func checkReused(state string, baseline map[string]any, ca string) error {
 		return err
 	}
 	want := indented(baseline)
-	before, err := upstreamHosts(stored)
+	before, err := upstreamAddresses(stored)
 	if err != nil {
 		return fmt.Errorf("this deployment's %s cannot be read (%w): start over with -fresh", baselineFile, err)
 	}
-	now, err := upstreamHosts(want)
+	now, err := upstreamAddresses(want)
 	if err != nil {
 		return err
 	}
@@ -213,8 +212,9 @@ func checkReused(state string, baseline map[string]any, ca string) error {
 	return nil
 }
 
-// upstreamHosts is the host of every upstream in a baseline document, in order.
-func upstreamHosts(document []byte) ([]string, error) {
+// upstreamAddresses is the address, port included, of every upstream in a
+// baseline document, in order: a port moved alone also sends traffic elsewhere.
+func upstreamAddresses(document []byte) ([]string, error) {
 	var policy struct {
 		Upstreams []struct {
 			Dial string `json:"dial"`
@@ -224,16 +224,11 @@ func upstreamHosts(document []byte) ([]string, error) {
 	if err := json.Unmarshal(document, &policy); err != nil {
 		return nil, err
 	}
-	hosts := []string{}
+	addresses := []string{}
 	for _, upstream := range policy.Upstreams {
-		address := strings.TrimPrefix(upstream.URL, "https://") + upstream.Dial
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			host = address
-		}
-		hosts = append(hosts, host)
+		addresses = append(addresses, strings.TrimPrefix(upstream.URL, "https://")+upstream.Dial)
 	}
-	return hosts, nil
+	return addresses, nil
 }
 
 // settingsCA is the CA file the Fetch TLS profile of state's settings names.
