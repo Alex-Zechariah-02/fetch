@@ -47,22 +47,13 @@ func ReadBounded(path string, limit int64, check func(os.FileInfo) error) ([]byt
 // ReadInfo is ReadBounded that also returns the opened file's information,
 // so a caller can stamp the bytes with the version they were read from.
 func ReadInfo(path string, limit int64, check func(os.FileInfo) error) ([]byte, os.FileInfo, error) {
-	// Opening a FIFO with no writer blocks, so its kind is checked first;
-	// the check after opening covers a file replaced in between.
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%s: not a regular file", path)
-	}
-	// #nosec G304 -- an operator-configured key or settings file
-	file, err := os.Open(path)
+	// Opened first, then checked: a FIFO cannot block the open (openRead).
+	file, err := openRead(path)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer file.Close()
-	info, err = file.Stat()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, nil, err
 	}
