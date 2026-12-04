@@ -186,6 +186,9 @@ func header(path string) (record, error) {
 			r.Digest = value
 		case "bytes":
 			r.Bytes, err = strconv.ParseInt(value, 10, 64)
+			if err == nil && r.Bytes < 0 {
+				err = errors.New("negative size")
+			}
 			sized = true
 		}
 		if err != nil {

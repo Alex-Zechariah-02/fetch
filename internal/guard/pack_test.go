@@ -36,3 +36,24 @@ func TestStoredRefusesBadHeaderTimes(t *testing.T) {
 		t.Fatal("stored accepted malformed header timestamps")
 	}
 }
+
+// header refuses an archive whose header names a negative original size.
+func TestHeaderRefusesNegativeSize(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "orders-security-2026-01-01T00-00-00.000.log.gz")
+	out, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := gzip.NewWriter(out)
+	zw.Comment = "first=2026-01-01T00:00:00Z last=2026-01-01T00:00:01Z sha256=abc bytes=-1"
+	if _, err := zw.Write([]byte("{}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(zw.Close(), out.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := header(path); err == nil {
+		t.Fatalf("header accepted a negative original size: %d", r.Bytes)
+	}
+}
