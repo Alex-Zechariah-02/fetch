@@ -131,7 +131,7 @@ func hostNames(list string) ([]net.IP, []string, error) {
 	names := strings.Split(list, ",")
 	// 8 names is this tool's own ceiling, keeping the data certificate's subject list short.
 	if list == "" || len(names) > maxNames {
-		return nil, nil, errors.New("-gateway takes 1 to 8 IP addresses or DNS names, comma-separated")
+		return nil, nil, fmt.Errorf("-gateway takes 1 to %d IP addresses or DNS names, comma-separated", maxNames)
 	}
 	for _, name := range names {
 		name = strings.TrimSpace(name)

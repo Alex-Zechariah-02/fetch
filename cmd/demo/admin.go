@@ -21,14 +21,18 @@ import (
 // admin Origin on every request and, once signed in, the session cookie and
 // the session's CSRF token on every change.
 type adminClient struct {
-	address string
-	client  *http.Client
-	cookie  string
-	csrf    string
+	origin string // the admin listener's origin: request URLs and the Origin header
+	client *http.Client
+	cookie string
+	csrf   string
 }
 
-// The gateway's administrator session cookie.
-const adminSessionCookie = "__Host-gateway-admin"
+// The gateway's administrator session cookie, and the route that opens and
+// ends a session.
+const (
+	adminSessionCookie = "__Host-gateway-admin"
+	sessionPath        = "/admin/session"
+)
 
 func newAdminClient() *adminClient {
 	return newAdminClientAt(adminListen)
@@ -36,17 +40,17 @@ func newAdminClient() *adminClient {
 
 func newAdminClientAt(address string) *adminClient {
 	// 30 s: an Admin API call that never answers fails instead of blocking setup forever.
-	return &adminClient{address: address, client: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: refuseRedirect}}
+	return &adminClient{origin: "http://" + address, client: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: refuseRedirect}}
 }
 
 // send makes one request and requires the wanted status. It never resends: a
 // request without an answer may still have been applied.
 func (a *adminClient) send(method, path string, body []byte, headers map[string]string, wanted int) (http.Header, []byte, error) {
-	request, err := http.NewRequest(method, "http://"+a.address+path, bytes.NewReader(body))
+	request, err := http.NewRequest(method, a.origin+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
 	}
-	request.Header.Set("Origin", "http://"+a.address)
+	request.Header.Set("Origin", a.origin)
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
@@ -119,11 +123,11 @@ func (a *adminClient) read(request *http.Request, limit int64) (status int, body
 // health reads the health answer, which is 200 in a deployment mode and
 // 503 when no authority is usable.
 func (a *adminClient) health() (state string, err error) {
-	request, err := http.NewRequest(http.MethodGet, "http://"+a.address+"/admin/health", nil)
+	request, err := http.NewRequest(http.MethodGet, a.origin+"/admin/health", nil)
 	if err != nil {
 		return "", err
 	}
-	request.Header.Set("Origin", "http://"+a.address)
+	request.Header.Set("Origin", a.origin)
 	status, body, err := a.read(request, healthBody)
 	if err != nil {
 		return "", err
@@ -151,7 +155,7 @@ func (a *adminClient) enrol(secret, password string) error {
 }
 
 func (a *adminClient) signIn(password string) error {
-	header, reply, err := a.send(http.MethodPost, "/admin/session", marshal(map[string]string{"name": upAdmin, "password": password}), nil, http.StatusCreated)
+	header, reply, err := a.send(http.MethodPost, sessionPath, marshal(map[string]string{"name": upAdmin, "password": password}), nil, http.StatusCreated)
 	if err != nil {
 		return fmt.Errorf("signing in as %s: %w", upAdmin, err)
 	}
@@ -180,7 +184,7 @@ func (a *adminClient) signIn(password string) error {
 // out, as the command's own result already stands and the session still ends at
 // the idle timeout.
 func (a *adminClient) signOut(out io.Writer) {
-	if _, _, err := a.send(http.MethodDelete, "/admin/session", nil, nil, http.StatusNoContent); err != nil {
+	if _, _, err := a.send(http.MethodDelete, sessionPath, nil, nil, http.StatusNoContent); err != nil {
 		fmt.Fprintf(out, "sign-out failed; the session ends at the gateway's idle timeout: %v\n", err)
 	}
 	a.cookie, a.csrf = "", ""
