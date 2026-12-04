@@ -58,7 +58,8 @@ export function useSupportQueue(status: 'open' | 'answered' | 'resolved' | 'all'
 }
 
 export function useTicket(id: string): Query<{ ticket: Ticket }> {
-  return useQuery<{ ticket: Ticket }>(supportPath.ticket(id), { poll: supportPollMs.ticket })
+  // A resolved ticket is final, so its page stops asking.
+  return useQuery<{ ticket: Ticket }>(supportPath.ticket(id), { poll: supportPollMs.ticket, stopWhen: (data) => data.ticket.status === 'resolved' })
 }
 
 export function createTicket(body: { subject: string; message: string; order?: string; request_ref?: string }): Promise<Answer<{ ticket: Ticket }>> {

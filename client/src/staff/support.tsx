@@ -85,13 +85,13 @@ export function SupportPage() {
   )
 }
 
-function TicketDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
+function TicketDetail({ id, onChanged }: { id: string; onChanged: () => Promise<void> }) {
   const ticket = useTicket(id)
   const order = useOrderDetail(ticket.data?.ticket.order ?? null)
-  const resolve = useAction(() => {
-    ticket.reload()
-    onChanged()
-  })
+  const changed = async () => {
+    await Promise.all([ticket.reload(), onChanged()])
+  }
+  const resolve = useAction(changed)
   const problem = ticket.answer && !ticket.data ? describe(ticket.answer) : null
   if (problem) return <ProblemNotice problem={problem} />
   if (!ticket.data) return <Loading label="Loading the ticket"><Skeleton className="h-80 rounded-3xl" /></Loading>
@@ -104,10 +104,7 @@ function TicketDetail({ id, onChanged }: { id: string; onChanged: () => void }) 
         <Thread
           ticket={t}
           viewer="agent"
-          onChanged={() => {
-            ticket.reload()
-            onChanged()
-          }}
+          onChanged={changed}
           actions={t.status !== 'resolved' && (
             <Button variant="secondary" size="sm" busy={resolve.busy === 'resolve'} busyLabel="Resolving…" onClick={() => void resolve.run('resolve', { method: 'POST', path: supportPath.resolve(t.id) }, { object: 'resolving this ticket', done: 'resolved', check: 'Refresh the ticket' })}>Mark resolved</Button>
           )}

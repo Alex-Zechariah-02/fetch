@@ -38,7 +38,7 @@ export function TicketPage({ id }: { id: string }) {
 // Thread shows a ticket's messages and a reply box; customers and support
 // agents both use it. A message is the viewer's own only when this tab's
 // account wrote it: several agents answer the same tickets.
-export function Thread({ ticket, onChanged, viewer, actions }: { ticket: Ticket; onChanged: () => void; viewer: 'customer' | 'agent'; actions?: React.ReactNode }) {
+export function Thread({ ticket, onChanged, viewer, actions }: { ticket: Ticket; onChanged: () => Promise<void>; viewer: 'customer' | 'agent'; actions?: React.ReactNode }) {
   const { session } = useSession()
   const [reply, setReply] = useState('')
   const [phase, setPhase] = useState<{ kind: 'idle' } | { kind: 'sending' } | { kind: 'problem'; problem: Problem }>({ kind: 'idle' })
@@ -47,20 +47,23 @@ export function Thread({ ticket, onChanged, viewer, actions }: { ticket: Ticket;
   const send = async (event: FormEvent) => {
     event.preventDefault()
     if (!reply.trim() || phase.kind === 'sending') return
+    const sent = reply
     setPhase({ kind: 'sending' })
-    const answer = await replyTicket(ticket.id, reply.trim())
+    const answer = await replyTicket(ticket.id, sent.trim())
     if (answer.kind === 'cancelled') {
       setPhase({ kind: 'idle' })
       return
     }
+    // The reply stays in the box until the conversation read again shows it.
+    await onChanged()
     if (answer.kind === 'ok') {
-      setReply('')
+      // Text typed after sending is the next reply, not this one.
+      setReply((current) => (current === sent ? '' : current))
       setPhase({ kind: 'idle' })
-    } else {
-      const described = describe(answer, outcomeOfWrite(answer) === 'unknown' ? { object: 'your reply', done: 'sent', check: 'Refresh the conversation' } : undefined)
-      setPhase(described ? { kind: 'problem', problem: described } : { kind: 'idle' })
+      return
     }
-    onChanged()
+    const described = describe(answer, outcomeOfWrite(answer) === 'unknown' ? { object: 'your reply', done: 'sent', check: 'Refresh the conversation' } : undefined)
+    setPhase(described ? { kind: 'problem', problem: described } : { kind: 'idle' })
   }
 
   return (

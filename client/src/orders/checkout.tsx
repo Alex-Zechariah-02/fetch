@@ -3,9 +3,9 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { Money, PencilSimple, ShoppingBagOpen, Wallet } from '@phosphor-icons/react'
-import { addressErrors, addressLimits, blankAddress, cleanPostcode, defaultAddress, setAddress, trimAddress, useAddress } from '../lib/address'
+import { addressErrors, addressLimits, blankAddress, cleanPostcode, defaultAddress, savedAddress, setAddress, trimAddress, useAddress } from '../lib/address'
 import { newIdempotencyKey, type Answer } from '../lib/api'
-import { basketSubtotal, emptyBasket, orderTotal, useBasket, type Basket } from '../lib/basket'
+import { basketSubtotal, currentBasket, emptyBasket, orderTotal, useBasket, type Basket } from '../lib/basket'
 import { useWallet } from '../lib/endpoints'
 import { rm } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
@@ -66,13 +66,15 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
   const send = async (current: Attempt) => {
     start(current)
     setRefusal(null)
+    const kept = savedAddress()
     const answer: Answer<{ order: Order }> = await call({ method: 'POST', path: '/orders', body: current.body, idempotencyKey: current.key })
     // A change of person cancels the call and has already ended the attempt.
     if (answer.kind === 'cancelled') return
     if (answer.kind === 'ok') {
       settle(current)
-      setAddress(current.body.address)
-      emptyBasket()
+      // An address saved or a basket changed while the order was on its way is newer: it stays.
+      if (savedAddress() === kept) setAddress(current.body.address)
+      if (sameOrder(current, currentBasket())) emptyBasket()
       navigate(`/my-orders/${encodeURIComponent(answer.data.order.id)}?placed=1`, { replace: true })
       return
     }
@@ -104,8 +106,9 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
     void send(next)
   }
 
+  // Only an outcome still unknown can be dropped: a resend on its way has its own answer coming.
   const startOver = () => {
-    if (pending) settle(pending.attempt)
+    if (pending?.state === 'unknown') settle(pending.attempt)
   }
 
   return (
@@ -207,7 +210,7 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
         {unknown ? (
           <p className="mt-4 text-xs text-ink-3">
             Sending the same order again is safe: Fetch places it at most once.{' '}
-            <button type="button" onClick={startOver} className="font-semibold text-brand underline-offset-2 hover:underline">Change the order instead</button>{' '}
+            <button type="button" onClick={startOver} disabled={busy} className="font-semibold text-brand underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-60">Change the order instead</button>{' '}
             (if the first one went through, this would place a second order).
           </p>
         ) : (

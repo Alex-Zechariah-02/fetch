@@ -12,7 +12,8 @@ export interface Query<T> {
   // after a refresh fails, so the screen does not empty itself.
   data: T | null
   loading: boolean
-  reload: () => void
+  // reload reads again; it settles once that read has landed or ended unanswered.
+  reload: () => Promise<void>
 }
 
 interface Held<T> {
@@ -29,6 +30,16 @@ function isPaged(data: unknown): data is { items: unknown[]; next?: unknown } {
   return typeof data === 'object' && data !== null && 'items' in data && Array.isArray(data.items)
 }
 
+// cursorParam is next encoded for an address, or null for a cursor that
+// cannot be (a lone surrogate makes encodeURIComponent throw URIError).
+function cursorParam(next: string): string | null {
+  try {
+    return encodeURIComponent(next)
+  } catch {
+    return null
+  }
+}
+
 // readAll reads a paged list whole: each answer's next cursor is followed
 // with after=, and the pages' items joined, up to pageLimit pages. The answer
 // keeps the cursor when pages remain, so the list can say it is not whole. A
@@ -42,7 +53,9 @@ async function readAll<T>(path: string, signal: AbortSignal): Promise<Answer<T>>
   const items: unknown[] = [...first.data.items]
   let next = typeof first.data.next === 'string' ? first.data.next : undefined
   for (let pages = 1; next && pages < pageLimit; pages++) {
-    const page = await call<T>({ method: 'GET', path: `${path}${path.includes('?') ? '&' : '?'}after=${encodeURIComponent(next)}`, signal })
+    const after = cursorParam(next)
+    if (after === null) return { kind: 'failed', status: first.status, code: 'bad_answer', message: null, ref: first.ref, service: first.service }
+    const page = await call<T>({ method: 'GET', path: `${path}${path.includes('?') ? '&' : '?'}after=${after}`, signal })
     if (page.kind !== 'ok') return page
     if (!isPaged(page.data)) {
       return { kind: 'failed', status: page.status, code: 'bad_answer', message: null, ref: page.ref, service: page.service }
@@ -66,9 +79,19 @@ export function useQuery<T>(path: string | null, options: { poll?: number; all?:
   const all = options.all ?? false
   const stopWhenRef = useRef(options.stopWhen)
   stopWhenRef.current = options.stopWhen
+  // owed holds the reloads asked for since the effect last started.
+  const owed = useRef<(() => void)[]>([])
 
   useEffect(() => {
-    if (!path) return
+    // The reloads owed now are answered by this effect's first read.
+    const waiting = owed.current.splice(0)
+    const settle = () => {
+      for (const done of waiting.splice(0)) done()
+    }
+    if (!path) {
+      settle()
+      return
+    }
     const controller = new AbortController()
     let busy = false
     let timer: ReturnType<typeof setInterval> | undefined
@@ -79,7 +102,10 @@ export function useQuery<T>(path: string | null, options: { poll?: number; all?:
       const read = all ? readAll<T>(path, controller.signal) : call<T>({ method: 'GET', path, signal: controller.signal })
       void read.then((answer) => {
         busy = false
-        if (answer.kind === 'cancelled') return
+        if (answer.kind === 'cancelled') {
+          settle()
+          return
+        }
         // A service that says the thing does not exist leaves nothing to
         // follow, and the page keeps showing one Ref. The gateway's own 404
         // (no route under the policy in force) can pass, so it is asked again.
@@ -91,6 +117,7 @@ export function useQuery<T>(path: string | null, options: { poll?: number; all?:
           data: answer.kind === 'ok' ? answer.data : h.key === key ? h.data : null,
           loading: false,
         }))
+        settle()
       })
     }
     load()
@@ -102,10 +129,18 @@ export function useQuery<T>(path: string | null, options: { poll?: number; all?:
     return () => {
       controller.abort()
       clearInterval(timer)
+      settle()
     }
   }, [key, path, poll, all, round])
 
-  const reload = useCallback(() => setRound((r) => r + 1), [])
+  const reload = useCallback(
+    () =>
+      new Promise<void>((done) => {
+        owed.current.push(done)
+        setRound((r) => r + 1)
+      }),
+    [],
+  )
   if (held.key !== key) return { answer: null, data: null, loading: !!path, reload }
   return { answer: held.answer, data: held.data, loading: held.loading, reload }
 }

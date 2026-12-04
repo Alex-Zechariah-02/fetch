@@ -59,6 +59,11 @@ onIdentityChange((hadSession) => {
 // A session that lapsed before this page loaded was a person too.
 if (lapsedAtLoad()) setAddress(null)
 
+// savedAddress is the address saved now, for code that runs outside a render.
+export function savedAddress(): Address | null {
+  return address
+}
+
 export function useAddress(): Address | null {
   return useSyncExternalStore(
     (listener) => {

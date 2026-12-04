@@ -98,6 +98,11 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
+// currentBasket is the basket now, for code that runs outside a render.
+export function currentBasket(): Basket | null {
+  return basket
+}
+
 export function useBasket(): Basket | null {
   return useSyncExternalStore(subscribe, () => basket)
 }

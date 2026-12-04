@@ -102,13 +102,10 @@ function MenuEditor({ query }: { query: ReturnType<typeof useQuery<MerchantAnswe
 
 const ringgit = (sen: number) => (sen / 100).toFixed(2)
 
-function MenuRow({ item, section, onChanged }: { item: Item; section: 'food' | 'mart'; onChanged: () => void }) {
+function MenuRow({ item, section, onChanged }: { item: Item; section: 'food' | 'mart'; onChanged: () => Promise<void> }) {
   const stocked = item.stock_state !== 'made_to_order'
   const stock = useQuery<Stock>(stocked ? inventoryPath.stock(item.id) : null)
-  const action = useAction(() => {
-    onChanged()
-    stock.reload()
-  })
+  const action = useAction(() => Promise.all([onChanged(), stock.reload()]))
   const [price, setPrice] = useState(ringgit(item.price_sen))
   // When the menu reloads with another price, an untouched field follows it;
   // an edit in progress is kept and the new price is named beside it.

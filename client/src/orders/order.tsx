@@ -47,7 +47,7 @@ export function OrderPage({ id }: { id: string }) {
   return <OrderView order={page.data.order} justPlaced={params.get('placed') === '1'} onChanged={page.reload} refresh={<RefreshProblem query={page} report className="mt-4" />} />
 }
 
-function OrderView({ order, justPlaced, onChanged, refresh }: { order: Order; justPlaced: boolean; onChanged: () => void; refresh: ReactNode }) {
+function OrderView({ order, justPlaced, onChanged, refresh }: { order: Order; justPlaced: boolean; onChanged: () => Promise<void>; refresh: ReactNode }) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<Problem | null>(null)
@@ -70,10 +70,14 @@ function OrderView({ order, justPlaced, onChanged, refresh }: { order: Order; ju
     setBusy(true)
     setProblem(null)
     const answer = await call<{ order: Order }>({ method: 'POST', path: orderPath.cancel(order.id) })
-    setBusy(false)
-    if (answer.kind === 'cancelled') return
+    if (answer.kind === 'cancelled') {
+      setBusy(false)
+      return
+    }
     if (outcomeOfWrite(answer) !== 'done') setProblem(describe(answer, { object: 'cancelling this order', done: 'cancelled', check: 'Refresh this page' }))
-    onChanged()
+    // The button stays busy until the page shows the order as read again.
+    await onChanged()
+    setBusy(false)
   }
 
   return (

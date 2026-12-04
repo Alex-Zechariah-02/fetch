@@ -199,7 +199,12 @@ function AccountMenu({ user }: { user: User }) {
 function SearchBox() {
   const id = useId()
   const { path, params } = useLocation()
-  const [text, setText] = useState(path === '/' ? params.get('q') ?? '' : '')
+  // Both copies show the search in the address; typing changes only this copy until it is sent.
+  const q = path === '/' ? params.get('q') ?? '' : ''
+  const [typed, setTyped] = useState({ q, text: q })
+  if (typed.q !== q) setTyped({ q, text: q })
+  const text = typed.q === q ? typed.text : q
+  const setText = (next: string) => setTyped({ q, text: next })
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const q = text.trim()

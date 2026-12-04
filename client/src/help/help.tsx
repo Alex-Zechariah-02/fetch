@@ -82,6 +82,8 @@ function NewTicket({ onCreated }: { onCreated: (id: string) => void }) {
     setTried(true)
     if (invalid || phase.kind === 'sending') return
     setPhase({ kind: 'sending' })
+    // A late answer still creates the request, but never moves a tab that has left this page.
+    const sentFrom = location.pathname
     const body = { subject: subject.trim(), message: message.trim(), ...(order ? { order } : {}), ...(ref ? { request_ref: ref.trim() } : {}) }
     const answer = await createTicket(body)
     if (answer.kind === 'cancelled') {
@@ -90,7 +92,7 @@ function NewTicket({ onCreated }: { onCreated: (id: string) => void }) {
     }
     if (answer.kind === 'ok') {
       setPhase({ kind: 'idle' })
-      onCreated(answer.data.ticket.id)
+      if (location.pathname === sentFrom) onCreated(answer.data.ticket.id)
       return
     }
     const described = describe(answer, outcomeOfWrite(answer) === 'unknown' ? { object: 'your request', done: 'sent', check: 'Check your requests on this page' } : undefined)

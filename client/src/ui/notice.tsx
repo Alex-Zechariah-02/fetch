@@ -22,20 +22,34 @@ export function shortRef(value: string): string {
 // When the browser cannot copy (no clipboard access, or the write is
 // refused), the tag shows the full reference instead, ready to select.
 export function RefTag({ value }: { value: string }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  // copy names the reference it is about, so a tag now showing another one reads as before.
+  const [copy, setCopy] = useState<{ state: 'copied' | 'failed'; of: string } | null>(null)
+  const state = copy?.of === value ? copy.state : 'idle'
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const copy = () => {
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+      clearTimeout(timer.current)
+    }
+  }, [])
+  const start = () => {
+    const copied = value
     const done = () => {
-      setState('copied')
+      if (!shown.current) return
+      setCopy({ state: 'copied', of: copied })
       clearTimeout(timer.current)
       // "Copied" shows briefly, then the reference reads as before.
-      timer.current = setTimeout(() => setState((s) => (s === 'copied' ? 'idle' : s)), 1600)
+      timer.current = setTimeout(() => setCopy((c) => (c?.state === 'copied' && c.of === copied ? null : c)), 1600)
+    }
+    const failed = () => {
+      if (shown.current) setCopy({ state: 'failed', of: copied })
     }
     try {
-      navigator.clipboard.writeText(value).then(done, () => setState('failed'))
+      navigator.clipboard.writeText(copied).then(done, failed)
     } catch {
-      setState('failed')
+      failed()
     }
   }
   if (state === 'failed') {
@@ -49,7 +63,7 @@ export function RefTag({ value }: { value: string }) {
   return (
     <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-sunken py-0.5 pr-0.5 pl-2 text-xs text-ink-2 ring-1 ring-line" title={`Full reference ${value}`}>
       Ref <span className="min-w-0 font-semibold tracking-tight break-all text-ink tabular-nums">{shortRef(value)}</span>
-      <button type="button" onClick={copy} className="relative flex size-6 items-center justify-center rounded text-ink-3 hover:bg-surface hover:text-ink" aria-label={state === 'copied' ? 'Full reference copied' : 'Copy full reference'}>
+      <button type="button" onClick={start} className="relative flex size-6 items-center justify-center rounded text-ink-3 hover:bg-surface hover:text-ink" aria-label={state === 'copied' ? 'Full reference copied' : 'Copy full reference'}>
         {state === 'copied' ? <Check size={13} weight="bold" /> : <Copy size={13} />}
       </button>
     </span>
