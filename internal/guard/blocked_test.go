@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,5 +89,30 @@ func TestBlockedListBounds(t *testing.T) {
 	}
 	if code := send(account(maxBlocked)); code != http.StatusOK {
 		t.Fatalf("a refused list replaced the one in force: %d", code)
+	}
+}
+
+// A temporary that a crash left beside the blocked list is gone after the next
+// replacement, so crashes cannot pile files up in the list's folder.
+func TestReplaceFileRemovesACrashedTemporary(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "blocked.json")
+	stale := filepath.Join(filepath.Dir(path), ".blocked.json.new")
+	if err := os.WriteFile(stale, []byte("[\"half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFile(path, []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "blocked.json" {
+		var names []string
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		t.Fatalf("the list's folder holds %v, want only blocked.json", names)
 	}
 }

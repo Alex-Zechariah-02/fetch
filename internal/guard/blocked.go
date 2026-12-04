@@ -116,14 +116,19 @@ func (g *Guard) Blocked(w http.ResponseWriter, r *http.Request) {
 
 // replaceFile replaces path with data: a private temporary file in the same
 // folder, synced and renamed over path, so a crash leaves the old file or the
-// new one, never a part of either. The caller syncs the folder.
+// new one, never a part of either. The temporary's name is fixed, so one a
+// crash left is removed by the next replacement instead of piling up; callers
+// hold g.replacing. The caller syncs the folder.
 func replaceFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	file, err := os.CreateTemp(dir, ".blocked-*.json")
+	temporary := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".new")
+	if err := os.Remove(temporary); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	// #nosec G304 -- beside the configured blocked list
+	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	temporary := file.Name()
 	_, writeErr := file.Write(data)
 	if err := errors.Join(writeErr, file.Chmod(0o600), file.Sync(), file.Close()); err != nil {
 		return errors.Join(err, os.Remove(temporary))
