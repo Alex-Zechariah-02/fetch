@@ -91,11 +91,26 @@ func buildWebsites(source sources, web string) error {
 	return buildWebsite(filepath.Join(source.fetch, "client"), filepath.Join(web, "demo"))
 }
 
+// installed reports whether folder holds a finished npm install no older than its
+// lockfile: npm writes node_modules/.package-lock.json only once an install
+// completes, so an install that stopped part-way counts as absent.
+func installed(folder string) bool {
+	record, err := os.Stat(filepath.Join(folder, "node_modules", ".package-lock.json"))
+	if err != nil {
+		return false
+	}
+	lock, err := os.Stat(filepath.Join(folder, "package-lock.json"))
+	if err != nil {
+		return false
+	}
+	return !record.ModTime().Before(lock.ModTime())
+}
+
 // buildWebsite builds the website in folder and replaces target with a copy
 // of its build.
 func buildWebsite(folder, target string) (err error) {
-	// Install only when node_modules is absent: a full reinstall on every build is slow.
-	if _, err := os.Stat(filepath.Join(folder, "node_modules")); errors.Is(err, os.ErrNotExist) {
+	// Install unless a finished install is there: a full reinstall on every build is slow.
+	if !installed(folder) {
 		fmt.Println("Installing the", folder, "packages...")
 		if err := npm(folder, "ci", "--no-audit", "--no-fund"); err != nil {
 			return err

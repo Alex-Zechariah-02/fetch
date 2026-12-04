@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"sync"
 	"time"
 )
 
@@ -114,14 +115,20 @@ func health(args []string) error {
 	if len(args) != 0 {
 		return errors.New("health takes no arguments\n" + usage)
 	}
-	// Two seconds an answer: the image's probe allows five for all five services.
+	// Two seconds an answer, all services at once: the image's probe allows five
+	// for the whole check, which five answers in turn could exceed.
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: refuseRedirect}
-	for _, service := range fetchServices {
-		if err := answers(client, service); err != nil {
-			return fmt.Errorf("%s does not answer on %s: %w", service.name, service.control, err)
-		}
+	failures := make([]error, len(fetchServices))
+	var wait sync.WaitGroup
+	for i, service := range fetchServices {
+		wait.Go(func() {
+			if err := answers(client, service); err != nil {
+				failures[i] = fmt.Errorf("%s does not answer on %s: %w", service.name, service.control, err)
+			}
+		})
 	}
-	return nil
+	wait.Wait()
+	return errors.Join(failures...)
 }
 
 // answers checks that service's control listener answers an unauthenticated
