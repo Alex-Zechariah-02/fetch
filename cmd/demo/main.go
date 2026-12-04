@@ -41,6 +41,11 @@ type demoService struct {
 	name, listen, control string
 }
 
+// gatewayAddresses are the gateway's three listeners, in a new slice each call.
+func gatewayAddresses() []string {
+	return []string{adminListen, dataListen, metricsListen}
+}
+
 // fetchServices are the services' addresses, after EAT_PORT_OFFSET.
 var fetchServices []demoService
 

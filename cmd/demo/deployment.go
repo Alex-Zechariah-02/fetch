@@ -19,7 +19,12 @@ import (
 
 const (
 	identityFile = "demo.json"
-	lockFile     = "operator.lock"
+	// identityFormat names this layout of demo.json; demos made before it left
+	// caddy.json and fixture.secret instead.
+	identityFormat = "fetch-demo-1"
+	legacyConfig   = "caddy.json"
+	legacySecret   = "fixture.secret"
+	lockFile       = "operator.lock"
 )
 
 // demoIdentity binds state-changing demonstration operations to the exact
@@ -61,7 +66,7 @@ func identifyDemo(dir string) error {
 	if err != nil {
 		return err
 	}
-	identity := demoIdentity{Format: "fetch-demo-1", Directory: dir, Config: config, Secret: secret}
+	identity := demoIdentity{Format: identityFormat, Directory: dir, Config: config, Secret: secret}
 	// The identity names the directory and both digests; it is created readable by its owner only.
 	return replaceFile(filepath.Join(dir, identityFile), indented(identity))
 }
@@ -85,7 +90,7 @@ func checkDemo(dir string) error {
 		return err
 	}
 	switch {
-	case identity.Format != "fetch-demo-1" || identity.Directory != dir:
+	case identity.Format != identityFormat || identity.Directory != dir:
 		return fmt.Errorf("%s was made for %s, not this directory; refusing the operation", identityFile, identity.Directory)
 	case identity.Config != config:
 		return fmt.Errorf("%s changed since setup or the last demo key change; refusing the operation (if you changed it, accept it with: demo rebind -dir %s)", configFile, dir)
@@ -145,7 +150,7 @@ func decodeIdentity(path string, identity any) error {
 // readIdentity reads dir's identity as setup wrote it.
 func readIdentity(dir string) (demoIdentity, error) {
 	var identity demoIdentity
-	if _, err := os.Lstat(filepath.Join(dir, "caddy.json")); err == nil {
+	if _, err := os.Lstat(filepath.Join(dir, legacyConfig)); err == nil {
 		return identity, errors.New("legacy Caddy demonstration configuration is unsupported; create a new native demonstration directory")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return identity, fmt.Errorf("checking for legacy Caddy configuration: %w", err)
@@ -181,7 +186,7 @@ func rebind(args []string) error {
 	if err != nil {
 		return err
 	}
-	if identity.Format != "fetch-demo-1" || identity.Directory != dir {
+	if identity.Format != identityFormat || identity.Directory != dir {
 		return fmt.Errorf("%s was made for %s, not this directory; not rebinding", identityFile, identity.Directory)
 	}
 	if err := identifyDemo(dir); err != nil {
@@ -206,13 +211,13 @@ func lockDemo(dir string) (*os.File, error) {
 }
 
 func checkEarlierDemoForFresh(dir string) error {
-	for _, name := range []string{identityFile, configFile, "fixture.secret"} {
+	for _, name := range []string{identityFile, configFile, legacySecret} {
 		info, err := os.Lstat(filepath.Join(dir, name))
 		if err != nil || !info.Mode().IsRegular() {
 			return errors.New("earlier demo identity requires regular owned files")
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "caddy.json")); err == nil {
+	if _, err := os.Lstat(filepath.Join(dir, legacyConfig)); err == nil {
 		return errors.New("earlier Caddy state is not an identified native demo")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("checking for earlier Caddy state: %w", err)
@@ -230,7 +235,7 @@ func checkEarlierDemoForFresh(dir string) error {
 	if err != nil {
 		return err
 	}
-	secret, err := demoDigest(filepath.Join(dir, "fixture.secret"))
+	secret, err := demoDigest(filepath.Join(dir, legacySecret))
 	if err != nil {
 		return err
 	}

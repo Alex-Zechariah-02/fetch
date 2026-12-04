@@ -55,7 +55,7 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 		Key:         filepath.Join(folder, serverKeyFile),
 		ClientCA:    filepath.Join(folder, caFile),
 	}, measure: measure}
-	if checks == gatewayChecks {
+	if checks.requiresAssertion() {
 		host.keySet = filepath.Join(folder, assertionSetFile)
 	}
 	site := deployedAddress(siteListen, bind)
@@ -103,7 +103,7 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 // gateway's assertion key set only when the APIs require its assertion.
 func fetchCertFiles(checks hostChecks) []string {
 	files := []string{caFile, serverCertFile, serverKeyFile, privateKeyFile}
-	if checks == gatewayChecks {
+	if checks.requiresAssertion() {
 		files = append(files, assertionSetFile)
 	}
 	return files
@@ -148,7 +148,7 @@ func gatewayRole(home, fetchIP, certs, tlsCert, tlsKey string) (gatewayHost, err
 	state, web := filepath.Join(home, "gateway"), filepath.Join(home, "web")
 	return gatewayHost{
 		state:     state,
-		addresses: []string{adminListen, dataListen, metricsListen},
+		addresses: gatewayAddresses(),
 		input:     stdinLines,
 		shopURL:   shopURL,
 		reused:    "Reusing the gateway host set up earlier in " + state + ".",

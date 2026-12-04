@@ -146,11 +146,11 @@ func (c *children) runGateway(ctx context.Context, gateway string, addresses []s
 	if err := checkOffset(c.dir); err != nil {
 		return err
 	}
-	logStart, err := c.start("gateway", gateway, "run", "--config", filepath.Join(c.dir, configFile))
+	logStart, err := c.start(gatewayChild, gateway, "run", "--config", filepath.Join(c.dir, configFile))
 	if err != nil {
 		return err
 	}
-	addresses = append(addresses, adminListen, dataListen, metricsListen)
+	addresses = append(addresses, gatewayAddresses()...)
 	// Gives up instead of waiting forever when the gateway or a service never listens.
 	deadline := time.Now().Add(30 * time.Second)
 	if err := c.awaitListening(ctx, addresses, deadline); err != nil {
@@ -215,7 +215,7 @@ func (c *children) supervise(ctx context.Context, log *gatewayLog, site *stopped
 				fmt.Println("stopping")
 				return nil
 			}
-			if result.name == "gateway" {
+			if result.name == gatewayChild {
 				return fmt.Errorf("the gateway exited (%v); see %s", result.err, filepath.Join(c.dir, "gateway.log"))
 			}
 			fmt.Printf("service %s stopped (%v); its gateway requests can now fail\n", result.name, result.err)
@@ -254,9 +254,12 @@ func checkOffset(dir string) error {
 	return nil
 }
 
+// gatewayChild names the gateway among the demonstration's child processes.
+const gatewayChild = "gateway"
+
 // localAddresses are every address of the one-machine demonstration.
 func localAddresses() []string {
-	addresses := []string{adminListen, dataListen, metricsListen, siteListen}
+	addresses := append(gatewayAddresses(), siteListen)
 	for _, service := range fetchServices {
 		addresses = append(addresses, service.listen, service.control)
 	}

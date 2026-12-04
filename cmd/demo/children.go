@@ -87,6 +87,9 @@ func (c *children) start(name, binary string, args ...string) (int64, error) {
 
 // stop interrupts every child, waits up to 12 seconds for all of them and then
 // kills the rest. It returns every child's failure.
+// shutdownWait bounds how long stopping waits for the children before it kills them.
+const shutdownWait = 12 * time.Second
+
 func (c *children) stop() error {
 	var stopErr error
 	for _, process := range c.processes {
@@ -104,7 +107,7 @@ func (c *children) stop() error {
 		close(reaped)
 	}()
 	// 12 s: generous for a clean shutdown, short enough that a stuck child delays exit by seconds.
-	timer := time.NewTimer(12 * time.Second)
+	timer := time.NewTimer(shutdownWait)
 	defer timer.Stop()
 	select {
 	case <-reaped:
@@ -114,7 +117,7 @@ func (c *children) stop() error {
 				stopErr = errors.Join(stopErr, err)
 			}
 		}
-		stopErr = errors.Join(stopErr, errors.New("child shutdown exceeded 12s; remaining processes killed"))
+		stopErr = errors.Join(stopErr, fmt.Errorf("child shutdown exceeded %v; remaining processes killed", shutdownWait))
 		<-reaped
 	}
 	// Every reaper sends once into a buffer with a slot per child, so the

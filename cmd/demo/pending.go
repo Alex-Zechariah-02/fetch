@@ -31,7 +31,7 @@ func checkBinding(dir string, identity demoIdentity) error {
 		return err
 	}
 	switch {
-	case identity.Format != "fetch-demo-1" || identity.Directory != dir:
+	case identity.Format != identityFormat || identity.Directory != dir:
 		return fmt.Errorf("%s was made for %s, not this directory; refusing the operation", identityFile, identity.Directory)
 	case identity.Secret != secret:
 		return fmt.Errorf("%s changed since setup; refusing the operation (if you changed it, accept it with: demo rebind -dir %s)", secretFile, dir)

@@ -25,6 +25,12 @@ const (
 	builtinChecks
 )
 
+// requiresAssertion reports whether a host's APIs read the gateway's signed
+// assertion, which only a host behind the gateway does.
+func (c hostChecks) requiresAssertion() bool {
+	return c == gatewayChecks
+}
+
 // checksOf is the checks the -standalone and -local flags of -role fetch select.
 func checksOf(standalone, local bool) (hostChecks, error) {
 	switch {
