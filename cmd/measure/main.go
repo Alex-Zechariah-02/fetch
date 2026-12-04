@@ -39,9 +39,16 @@ const (
 	walletLimit   = 4 << 10
 )
 
+// The measured conditions: no protection, Fetch's built-in checks, and the gateway.
+const (
+	directName  = "direct"
+	builtinName = "builtin"
+	gatewayName = "gateway"
+)
+
 // The refusals of run's arguments, before anything is sent.
 var (
-	errArguments = errors.New("use 1 to 50 samples, a built-in offset of -1 to 50000 and no positional arguments")
+	errArguments = fmt.Errorf("use 1 to %d samples, a built-in offset of -1 to %d and no positional arguments", maxSamples, maxOffset)
 	errAccount   = errors.New("choose cust-001, cust-002 or cust-003")
 )
 
@@ -68,12 +75,6 @@ type measurement struct {
 	ClockFrequencyHz float64   `json:"clock_frequency_hz"`
 }
 
-// condition is one way of reaching Orders. Without a token the caller's
-// identity is set by hand in the headers a gateway would set.
-type condition struct {
-	name, origin, token string
-}
-
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "measure:", err)
@@ -84,7 +85,7 @@ func main() {
 func run(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("measure", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	samples := flags.Int("samples", 30, "measured rounds (1 to 50)")
+	samples := flags.Int("samples", 30, fmt.Sprintf("measured rounds (1 to %d)", maxSamples))
 	account := flags.String("account", "cust-001", "seeded customer, once per quota window")
 	builtin := flags.Int("builtin-offset", -1, "port offset of a running demo up -local stack to measure too (-1: none)")
 	if err := flags.Parse(args); err != nil {
@@ -132,7 +133,7 @@ func run(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	conditions := []condition{{"direct", "http://" + orders, ""}}
+	conditions := []condition{{directName, "http://" + orders, ""}}
 	if *builtin >= 0 {
 		// The built-in stack is called directly, as its APIs are, with a
 		// token from its own Accounts: its keys differ from the gateway's.
@@ -148,9 +149,9 @@ func run(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		conditions = append(conditions, condition{"builtin", "http://" + builtinOrders, local})
+		conditions = append(conditions, condition{builtinName, "http://" + builtinOrders, local})
 	}
-	conditions = append(conditions, condition{"gateway", "http://" + data, token})
+	conditions = append(conditions, condition{gatewayName, "http://" + data, token})
 	result, err := measure(client, conditions, *account, *samples)
 	if err != nil {
 		return err
@@ -161,8 +162,11 @@ func run(args []string, output io.Writer) error {
 // login signs in at origin's Accounts and returns the token; credentials
 // never reach the output.
 func login(client *http.Client, origin, email string) (string, error) {
-	credentials, _ := json.Marshal(map[string]string{"email": email, "password": "FetchDemo2026!"})
-	request, err := http.NewRequest("POST", origin+"/accounts/login", bytes.NewReader(credentials))
+	credentials, err := json.Marshal(map[string]string{"email": email, "password": "FetchDemo2026!"})
+	if err != nil {
+		return "", err
+	}
+	request, err := http.NewRequest(http.MethodPost, origin+"/accounts/login", bytes.NewReader(credentials))
 	if err != nil {
 		return "", err
 	}
@@ -174,7 +178,7 @@ func login(client *http.Client, origin, email string) (string, error) {
 	// A sign-in answer is a token and a profile; 64 KiB (one byte more read
 	// to see an overrun) bounds a wrong service's reply.
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, loginLimit+1))
-	response.Body.Close()
+	readErr = errors.Join(readErr, response.Body.Close())
 	var reply struct {
 		Token string `json:"token"`
 	}
@@ -188,7 +192,7 @@ func login(client *http.Client, origin, email string) (string, error) {
 // with the next condition in turn so no condition always goes first.
 func measure(client *http.Client, conditions []condition, subject string, samples int) (measurement, error) {
 	if samples < 1 || samples > maxSamples || len(conditions) < minConditions {
-		return measurement{}, errors.New("sample count is outside 1 to 50 or fewer than two conditions")
+		return measurement{}, fmt.Errorf("sample count is outside 1 to %d or fewer than %d conditions", maxSamples, minConditions)
 	}
 	clock, err := newSampleClock()
 	if err != nil {
@@ -217,66 +221,17 @@ func measure(client *http.Client, conditions []condition, subject string, sample
 	for i, c := range conditions {
 		result.Order += c.name + " "
 		switch c.name {
-		case "direct":
+		case directName:
 			result.Direct, result.DirectSamplesMS = summarize(times[i]), times[i]
-		case "builtin":
+		case builtinName:
 			summary := summarize(times[i])
 			result.Builtin, result.BuiltinSamplesMS = &summary, times[i]
-		case "gateway":
+		case gatewayName:
 			result.Gateway, result.GatewaySamplesMS = summarize(times[i]), times[i]
 		}
 	}
 	result.Order = "rotating from: " + result.Order[:len(result.Order)-1]
 	return result, nil
-}
-
-// wallet times one read: from just before the request to the end of the
-// body. A protected condition must answer with a request ID.
-func wallet(client *http.Client, c condition, subject string, clock sampleClock) (float64, int64, error) {
-	request, err := http.NewRequest("GET", c.origin+"/orders/wallet", nil)
-	if err != nil {
-		return 0, 0, err
-	}
-	if c.token != "" {
-		request.Header.Set("Authorization", "Bearer "+c.token)
-	} else {
-		request.Header.Set("X-Gateway-Subject", subject)
-		request.Header.Set("X-Gateway-Roles", "CUSTOMER")
-	}
-	started, err := clock.read()
-	if err != nil {
-		return 0, 0, err
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return 0, 0, fmt.Errorf("wallet request (%s) did not answer: %w", c.name, err)
-	}
-	// A wallet answer is one balance; above 4 KiB it is not the wallet.
-	body, readErr := io.ReadAll(io.LimitReader(response.Body, walletLimit+1))
-	closeErr := response.Body.Close()
-	ended, clockErr := clock.read()
-	if clockErr != nil {
-		return 0, 0, clockErr
-	}
-	if ended <= started {
-		return 0, 0, errors.New("measurement clock did not advance; no measurement emitted")
-	}
-	elapsed := float64(ended-started) * 1000 / clock.frequency
-	if readErr != nil || closeErr != nil || len(body) > walletLimit || response.StatusCode != http.StatusOK || response.Header.Get("X-Service") != "orders" || c.token != "" && response.Header.Get("X-Request-Id") == "" {
-		return 0, 0, fmt.Errorf("wallet request (%s) failed or had an invalid service response (status %d); no measurement emitted", c.name, response.StatusCode)
-	}
-	var reply struct {
-		Balance *int64 `json:"balance_sen"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&reply) != nil || reply.Balance == nil {
-		return 0, 0, errors.New("wallet answer has an invalid shape; no measurement emitted")
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return 0, 0, errors.New("wallet answer has trailing data; no measurement emitted")
-	}
-	return elapsed, *reply.Balance, nil
 }
 
 func summarize(values []float64) latency {
