@@ -85,7 +85,7 @@ func runAttack(args []string, defaultOrigin string) error {
 	dir := set.String("dir", "", "demonstration directory, on the demonstration's machine")
 	target := set.String("target", "", "a gateway on another host: its shop origin, such as https://203.0.113.10:9480")
 	ca := set.String("ca", "", "with -target: CA certificate (PEM) the gateway's certificate is checked against (default: the system's)")
-	count := set.Int("count", 100, "number of requests (1 to 10000)")
+	count := set.Int("count", 100, fmt.Sprintf("number of requests (1 to %d)", maxFlood))
 	if err := set.Parse(args); err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func runAttack(args []string, defaultOrigin string) error {
 		return errors.New("choose flood-search, flood-login or flood-orders")
 	}
 	if *count < 1 || *count > maxFlood {
-		return errors.New("use a count from 1 to 10000")
+		return fmt.Errorf("use a count from 1 to %d", maxFlood)
 	}
 	var client *http.Client
 	var origin, source string
@@ -262,7 +262,7 @@ func policy(args []string) error {
 		return err
 	}
 	defer admin.signOut(os.Stderr)
-	header, body, err := admin.send("GET", "/admin/policy", nil, nil, http.StatusOK)
+	header, body, err := admin.send("GET", policyPath, nil, nil, http.StatusOK)
 	if err != nil {
 		return err
 	}

@@ -27,11 +27,12 @@ type adminClient struct {
 	csrf   string
 }
 
-// The gateway's administrator session cookie, and the route that opens and
-// ends a session.
+// The gateway's administrator session cookie, the route that opens and ends a
+// session, and the route that reads the policy in force.
 const (
 	adminSessionCookie = "__Host-gateway-admin"
 	sessionPath        = "/admin/session"
+	policyPath         = "/admin/policy"
 )
 
 func newAdminClient() *adminClient {

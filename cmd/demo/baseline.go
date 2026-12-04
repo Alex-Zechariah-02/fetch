@@ -144,7 +144,7 @@ func (a *adminClient) finishBaseline(state string) error {
 }
 
 func (a *adminClient) checkPolicy(file string, confirmed int64) (string, error) {
-	header, reply, err := a.send(http.MethodGet, "/admin/policy", nil, nil, http.StatusOK)
+	header, reply, err := a.send(http.MethodGet, policyPath, nil, nil, http.StatusOK)
 	if err != nil {
 		return "", err
 	}
