@@ -8,6 +8,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -219,5 +221,39 @@ func TestRunAttackRejectsMalformedOrigin(t *testing.T) {
 	err := runAttack([]string{"-dir", operatorTestState(t), "-scenario", "flood-search", "-count", "1"}, "http://bad host")
 	if err == nil {
 		t.Fatal("runAttack accepted a malformed origin")
+	}
+}
+
+// A sign-in answer without a CSRF token leaves the client without a session,
+// and sign-out forgets the session even when the gateway does not answer.
+func TestAdminKeepsOnlyAWholeSession(t *testing.T) {
+	t.Parallel()
+	csrf := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			http.SetCookie(w, &http.Cookie{Name: adminSessionCookie, Value: "token", Path: "/", Secure: true})
+			w.WriteHeader(http.StatusCreated)
+			if _, err := fmt.Fprintf(w, `{"csrf_token":%q}`, csrf); err != nil {
+				t.Error(err)
+			}
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	client := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	defer client.client.CloseIdleConnections()
+	err := client.signIn("password")
+	if held := client.cookie != ""; err == nil || held {
+		t.Fatalf("an answer without a CSRF token: err %v, holds a session %t", err, held)
+	}
+	csrf = "csrf"
+	err = client.signIn("password")
+	if held := client.cookie != ""; err != nil || !held {
+		t.Fatalf("a whole session answer: err %v, holds a session %t", err, held)
+	}
+	client.signOut(io.Discard)
+	if kept, guarded := client.cookie != "", client.csrf != ""; kept || guarded {
+		t.Fatalf("after a failed sign-out the client still holds a session %t, a CSRF value %t", kept, guarded)
 	}
 }

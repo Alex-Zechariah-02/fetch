@@ -155,31 +155,35 @@ func (a *adminClient) signIn(password string) error {
 	if err != nil {
 		return fmt.Errorf("signing in as %s: %w", upAdmin, err)
 	}
+	// The client keeps a session only once the whole answer holds one.
+	found := ""
 	for _, value := range header.Values("Set-Cookie") {
 		cookie, err := http.ParseSetCookie(value)
 		if err != nil {
 			return fmt.Errorf("the session answer held a malformed cookie: %w", err)
 		}
 		if cookie.Name == adminSessionCookie {
-			a.cookie = cookie.Name + "=" + cookie.Value
+			found = cookie.Name + "=" + cookie.Value
 		}
 	}
 	var session struct {
 		CSRF string `json:"csrf_token"`
 	}
-	if err := json.Unmarshal(reply, &session); err != nil || a.cookie == "" || session.CSRF == "" {
+	if err := json.Unmarshal(reply, &session); err != nil || found == "" || session.CSRF == "" {
 		return errors.New("the sign-in answer held no session")
 	}
-	a.csrf = session.CSRF
+	a.cookie, a.csrf = found, session.CSRF
 	return nil
 }
 
-// signOut ends the session; a failure is reported to out, as the command's own
-// result already stands and the session still ends at the idle timeout.
+// signOut ends the session and forgets it either way; a failure is reported to
+// out, as the command's own result already stands and the session still ends at
+// the idle timeout.
 func (a *adminClient) signOut(out io.Writer) {
 	if _, _, err := a.send(http.MethodDelete, "/admin/session", nil, nil, http.StatusNoContent); err != nil {
 		fmt.Fprintf(out, "sign-out failed; the session ends at the gateway's idle timeout: %v\n", err)
 	}
+	a.cookie, a.csrf = "", ""
 }
 
 type stagedCandidate struct {
