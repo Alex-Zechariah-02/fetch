@@ -29,7 +29,6 @@ export interface Receipt {
   generation: string
   method: string
   target: string
-  operation: string
   status: number
   effect?: string
   subject?: string
@@ -45,7 +44,6 @@ function receipt(value: unknown): Receipt {
     generation: text(value, 'generation'),
     method: text(value, 'method'),
     target: text(value, 'target'),
-    operation: text(value, 'operation'),
     status: count(value, 'status'),
     effect: optional(value, 'effect', text),
     subject: optional(value, 'subject', text),
