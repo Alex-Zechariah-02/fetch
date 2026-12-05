@@ -132,6 +132,13 @@ func signAll(client *http.Client, origin string, everyone []*signer) (time.Time,
 	for range 8 {
 		group.Go(func() {
 			for n := range work {
+				mutex.Lock()
+				stop := failed != nil
+				mutex.Unlock()
+				// One refused sign-in already fails the file; the rest are not sent.
+				if stop {
+					continue
+				}
 				visitor := netip.AddrFrom4([4]byte{198, 18, byte(n >> 8), byte(n)}).String()
 				token, expires, err := loginWithClient(client, origin, everyone[n].email, visitor)
 				mutex.Lock()
@@ -147,13 +154,6 @@ func signAll(client *http.Client, origin string, everyone []*signer) (time.Time,
 		})
 	}
 	for n := range everyone {
-		mutex.Lock()
-		stop := failed != nil
-		mutex.Unlock()
-		// One refused sign-in already fails the file; the rest are not sent.
-		if stop {
-			break
-		}
 		work <- n
 	}
 	close(work)

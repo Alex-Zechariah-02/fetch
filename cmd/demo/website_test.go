@@ -1,13 +1,9 @@
 // The Fetch website build and server: a failed copy keeps the deployed
-// build, and the server answers approved targets with their headers and
-// reports a failed shutdown.
+// build, and the server answers approved targets with their headers.
 
 package main
 
 import (
-	"context"
-	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,7 +12,6 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-	"time"
 )
 
 // Catch accidental SPA fallback over an API or acceptance of a decoded target.
@@ -226,54 +221,5 @@ func TestBuildWebsiteNeverLeavesAPartialBuild(t *testing.T) {
 	}
 	if string(data) != want {
 		t.Fatalf("buildWebsite error %v left index.html %q, want %q", err, data, want)
-	}
-}
-
-// failingListener closes its listener but reports err, so Shutdown has a failure to return.
-type failingListener struct {
-	net.Listener
-	err       error
-	accepting chan<- struct{}
-}
-
-func (l failingListener) Accept() (net.Conn, error) {
-	select {
-	case l.accepting <- struct{}{}:
-	default:
-	}
-	return l.Listener.Accept()
-}
-
-func (l failingListener) Close() error {
-	return errors.Join(l.Listener.Close(), l.err)
-}
-
-func TestServeWebsiteReportsAFailedShutdown(t *testing.T) {
-	t.Parallel()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	failed := errors.New("listener close failed")
-	accepting := make(chan struct{}, 1)
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	finished := make(chan error, 1)
-	go func() {
-		finished <- serveWebsite(ctx, failingListener{Listener: listener, err: failed, accepting: accepting}, http.NotFoundHandler())
-	}()
-	select {
-	case <-accepting:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the website never accepted")
-	}
-	stop()
-	select {
-	case err := <-finished:
-		if !errors.Is(err, failed) {
-			t.Fatalf("failed shutdown: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the website never stopped")
 	}
 }

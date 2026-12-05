@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,5 +145,55 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	err = tokens([]string{"-accounts", strings.TrimPrefix(other.URL, "https://"), "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "x.json")})
 	if err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Fatalf("another CA's server: %v", err)
+	}
+}
+
+func TestSignAllSendsNoSignInAfterARefusal(t *testing.T) {
+	t.Parallel()
+	var everyone []*signer
+	for n := range 9 {
+		everyone = append(everyone, &signer{ID: fmt.Sprintf("s%d", n), email: fmt.Sprintf("s%d@fetch.test", n)})
+	}
+	// The first eight sign-ins are held until all eight arrived; then s0 is
+	// refused while the other seven stay held, so every worker is busy.
+	var arrived atomic.Int32
+	all := make(chan struct{})
+	release := make(chan struct{})
+	late := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Email string }
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			http.Error(w, "refused", http.StatusBadRequest)
+			return
+		}
+		if body.Email == everyone[8].email {
+			close(late)
+		} else if arrived.Add(1) == 8 {
+			close(all)
+		}
+		<-all
+		if body.Email == everyone[0].email {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		<-release
+		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t", "expires_at": time.Now().Add(maxTokenTTL)}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	result := make(chan error, 1)
+	go func() {
+		_, err := signAll(server.Client(), server.URL, everyone)
+		result <- err
+	}()
+	select {
+	case <-late:
+		t.Error("a sign-in was sent after another was refused")
+	case <-time.After(time.Second):
+	}
+	close(release)
+	if err := <-result; err == nil || !strings.Contains(err.Error(), "s0") {
+		t.Fatalf("a refused sign-in did not fail the file: %v", err)
 	}
 }
