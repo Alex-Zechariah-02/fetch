@@ -25,15 +25,13 @@ const window = 60 * time.Second
 
 // Request body caps, shared by each handler and the operation table (so the
 // policy and the service agree): each fits its schema's fields at their
-// maxima in UTF-8, up to four bytes per code point. maxBody, the largest,
-// bounds every read and is the demo gateway's max_body_bytes.
+// maxima in UTF-8, up to four bytes per code point.
 const (
 	stockBody  = 256
 	itemBody   = 512
 	loginBody  = 3 << 10
 	orderBody  = 4096
 	ticketBody = 16 << 10
-	maxBody    = ticketBody
 )
 
 func stringSchema(minimum, maximum int) map[string]any {
@@ -58,7 +56,7 @@ func Operations() []guard.Operation {
 	})
 	checkout := objectSchema([]string{"merchant", "items", "address", "payment"}, map[string]any{
 		"merchant": stringSchema(idLen, idLen), "items": map[string]any{"type": "array", "items": line, "minItems": 1, "maxItems": maxItems},
-		"address": address, "note": stringSchema(0, maxNote), "payment": map[string]any{"type": "string", "enum": []string{"cash", "wallet"}},
+		"address": address, "note": stringSchema(0, maxNote), "payment": map[string]any{"type": "string", "enum": []string{paymentCash, paymentWallet}},
 	})
 	ticket := objectSchema([]string{"subject", "message"}, map[string]any{"subject": stringSchema(minSubject, maxSubject), "message": stringSchema(1, maxMessage), "order": stringSchema(minOrder, maxOrder), "request_ref": stringSchema(minRef, maxRef)})
 	reply := objectSchema([]string{"message"}, map[string]any{"message": stringSchema(1, maxMessage)})

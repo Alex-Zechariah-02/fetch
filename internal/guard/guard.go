@@ -40,7 +40,10 @@ const (
 
 // LogFile is the security log of api in the settings folder.
 // One file per API keeps records apart; the log rotates at maxLogBytes.
-func LogFile(api string) string { return api + "-security.log" }
+func LogFile(api string) string { return api + logMarker + ".log" }
+
+// logMarker ends the API name in every security log file name, rotated ones included.
+const logMarker = "-security"
 
 // Config is what one API's guard enforces: its own operation table and the
 // roles that exist (others in a token are ignored and recorded).

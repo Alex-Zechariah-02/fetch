@@ -24,6 +24,9 @@ const (
 	maxSecret = 4096
 )
 
+// keyHeader carries the calling service's key on an internal call.
+const keyHeader = "X-Service-Key"
+
 // callees maps each calling service to the one service it calls.
 var callees = map[string]string{"orders": "inventory", "reports": "orders", "support": "orders"}
 
@@ -128,7 +131,7 @@ func checkKeys(name string, keys map[string][]byte) error {
 		}
 		for _, octet := range value {
 			if (octet < ' ' || octet == 0x7f) && octet != '\t' {
-				return fmt.Errorf("the %s key is not a legal X-Service-Key header value", key)
+				return fmt.Errorf("the %s key is not a legal %s header value", key, keyHeader)
 			}
 		}
 		for _, other := range want[i+1:] {
@@ -143,7 +146,7 @@ func checkKeys(name string, keys map[string][]byte) error {
 // caller is the service whose key the request carries, compared in constant
 // time against every accepted caller.
 func (s *Service) caller(r *http.Request) (string, bool) {
-	values := r.Header.Values("X-Service-Key")
+	values := r.Header.Values(keyHeader)
 	if len(values) != 1 {
 		return "", false
 	}

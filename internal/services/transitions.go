@@ -77,7 +77,7 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		// Checkouts can move the backing array, but retirement holds the index stable.
 		order = &d.list[position]
 		if err != nil || status >= http.StatusInternalServerError {
-			if order.Status == want && order.Payment == "wallet" {
+			if order.Status == want && order.Payment == paymentWallet {
 				d.refunds[key] = refund{order.Customer, order.Total}
 			}
 			return inventoryUnavailable()
@@ -97,7 +97,7 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		rider := subject
 		order.Rider = &rider
 	}
-	if action == "cancel" && order.Payment == "wallet" {
+	if action == "cancel" && order.Payment == paymentWallet {
 		d.wallets[subject] += order.Total
 	}
 	if action == "cancel" && martOrder(*order) {

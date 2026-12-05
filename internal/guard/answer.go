@@ -39,13 +39,19 @@ var (
 	codeOverloaded      = newCode("overloaded", "The service is busy. Try again in a moment.")
 )
 
+// JSONHeaders sets the headers of every JSON answer, refusal or service
+// answer: the media type, no caching and no content sniffing.
+func JSONHeaders(header http.Header) {
+	header.Set("Content-Type", "application/json")
+	header.Set("Cache-Control", "no-store")
+	header.Set("X-Content-Type-Options", "nosniff")
+}
+
 // answer writes the refusal of code. A 503 tells the client when to try
 // again (RFC 9110 section 10.2.3), unless the caller set a longer wait.
 func answer(w http.ResponseWriter, status int, c code) {
 	header := w.Header()
-	header.Set("Content-Type", "application/json")
-	header.Set("Cache-Control", "no-store")
-	header.Set("X-Content-Type-Options", "nosniff")
+	JSONHeaders(header)
 	if status == http.StatusServiceUnavailable && header.Get("Retry-After") == "" {
 		header.Set("Retry-After", "1")
 	}

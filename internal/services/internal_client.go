@@ -53,7 +53,7 @@ func (c *serviceClient) call(ctx context.Context, method, path string, body []by
 	if err != nil {
 		return 0, nil, err
 	}
-	request.Header.Set("X-Service-Key", c.key)
+	request.Header.Set(keyHeader, c.key)
 	if c.owner != "" {
 		request.Header.Set("X-Reservation-Owner", c.owner)
 	}

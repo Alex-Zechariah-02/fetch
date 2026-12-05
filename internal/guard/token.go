@@ -39,12 +39,12 @@ const (
 	// 64 roles caps the sorting, logging and header building one token causes.
 	maxRoles = 64
 	maxRole  = 64
-	maxKid   = 64
+	MaxKid   = 64
 	// Far-future exp and nbf values are refused, so a token's validity has a ceiling.
 	maxNumericDate = 253402300799 // 9999-12-31T23:59:59Z
-	// minRSABits is the smallest standard RSA key; maxRSABits caps verify cost.
-	minRSABits = 2048
-	maxRSABits = 8192
+	// MinRSA is the smallest standard RSA key in bits; MaxRSA caps verify cost.
+	MinRSA = 2048
+	MaxRSA = 8192
 )
 
 // Key is a trusted Accounts signing key: its key ID and public key file.
@@ -60,7 +60,7 @@ type identity struct {
 	roles   []string
 }
 
-// parseKey reads an RSA public key of minRSABits to maxRSABits bits from PEM.
+// parseKey reads an RSA public key of MinRSA to MaxRSA bits from PEM.
 func parseKey(data []byte) (*rsa.PublicKey, error) {
 	block, rest := pem.Decode(data)
 	if block == nil || block.Type != "PUBLIC KEY" || strings.TrimSpace(string(rest)) != "" {
@@ -71,8 +71,8 @@ func parseKey(data []byte) (*rsa.PublicKey, error) {
 		return nil, err
 	}
 	key, ok := parsed.(*rsa.PublicKey)
-	if !ok || key.N.BitLen() < minRSABits || key.N.BitLen() > maxRSABits {
-		return nil, fmt.Errorf("an RSA public key of %d to %d bits is required", minRSABits, maxRSABits)
+	if !ok || key.N.BitLen() < MinRSA || key.N.BitLen() > MaxRSA {
+		return nil, fmt.Errorf("an RSA public key of %d to %d bits is required", MinRSA, MaxRSA)
 	}
 	return key, nil
 }
@@ -153,7 +153,7 @@ func checkHeader(segment string) (string, string) {
 	}
 	kid, hasKid := header["kid"].(string)
 	alg, hasAlg := header["alg"].(string)
-	if !hasAlg || alg != string(jose.RS256) || !hasKid || kid == "" || len(kid) > maxKid || !printableASCII(kid) {
+	if !hasAlg || alg != string(jose.RS256) || !hasKid || kid == "" || len(kid) > MaxKid || !printableASCII(kid) {
 		return "", "unsupported_header"
 	}
 	for name, value := range header {

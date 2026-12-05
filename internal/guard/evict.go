@@ -47,7 +47,7 @@ func (r *archiver) trim() error {
 		{"log_budget", func(fs []logFile, seen uint64) eviction {
 			return eviction{at: oldestOver(fs, r.live, logFiles*r.log.limit-active), seen: seen}
 		}},
-		{"disk_pressure", r.underPressure},
+		{reasonPressure, r.underPressure},
 	} {
 		for len(files) > 0 && r.ctx.Err() == nil {
 			picked := rule.pick(files, r.spaceSeen)
@@ -115,15 +115,18 @@ func (r *archiver) underPressure(files []logFile, seen uint64) eviction {
 	return eviction{at: -1, seen: seen}
 }
 
+// reasonPressure is the eviction reason that counts toward disk pressure.
+const reasonPressure = "disk_pressure"
+
 // evict records f, then deletes it.
 func (r *archiver) evict(f logFile, reason string, seen uint64) error {
 	e, err := stored(f)
 	if err != nil {
 		return err
 	}
-	where := "live"
+	where := targetLive
 	if f.dir == r.dir {
-		where = "archive"
+		where = targetArchive
 	}
 	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = kindEvicted, r.log.api(), f.plain(), f.bytes, reason, where
 	// Not cancelled by halt: a record the writer already took is written,
@@ -139,7 +142,7 @@ func (r *archiver) evict(f logFile, reason string, seen uint64) error {
 		r.stored.Add(-f.bytes)
 	}
 	r.evictions.Add(1)
-	if reason == "disk_pressure" {
+	if reason == reasonPressure {
 		r.pressure.Add(1)
 	}
 	return syncDir(f.dir)

@@ -24,12 +24,6 @@ import (
 	"github.com/go-jose/go-jose/v4"
 )
 
-// RSA signing key size bounds in bits.
-const (
-	minRSA = 2048
-	maxRSA = 8192
-)
-
 // stamp tells a file's versions apart: its size and modification time.
 type stamp struct {
 	size     int64
@@ -130,14 +124,14 @@ func loadSigningKey(file string) (signingSettings, stamp, *rsa.PrivateKey, error
 	default:
 		return settings, stamp{}, nil, errors.New("an RSA private key is required")
 	}
-	if key == nil || key.N.BitLen() < minRSA || key.N.BitLen() > maxRSA || key.Validate() != nil {
-		return settings, stamp{}, nil, fmt.Errorf("an RSA private key of %d to %d bits is required", minRSA, maxRSA)
+	if key == nil || key.N.BitLen() < guard.MinRSA || key.N.BitLen() > guard.MaxRSA || key.Validate() != nil {
+		return settings, stamp{}, nil, fmt.Errorf("an RSA private key of %d to %d bits is required", guard.MinRSA, guard.MaxRSA)
 	}
 	return settings, keyStamp, key, nil
 }
 func validKid(kid string) bool {
-	// The key ID must be 1 to 64 letters, digits, _ - . so it is safe in a JWT header.
-	if len(kid) < 1 || len(kid) > 64 {
+	// 1 to guard.MaxKid letters, digits, _ - . : safe in a JWT header and accepted by built-in protection.
+	if len(kid) < 1 || len(kid) > guard.MaxKid {
 		return false
 	}
 	for _, c := range kid {

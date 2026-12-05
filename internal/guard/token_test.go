@@ -102,7 +102,7 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	kidMax := strings.Repeat("k", maxKid)
+	kidMax := strings.Repeat("k", MaxKid)
 	keys := map[string]*rsa.PublicKey{"k1": &key.PublicKey, kidMax: &key.PublicKey}
 	now := time.Now()
 
@@ -129,7 +129,7 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 		{"wrong alg", `{"alg":"ES256","kid":"k1"}`, "unsupported_header"},
 		{"empty kid", `{"alg":"RS256","kid":""}`, "unsupported_header"},
 		{"64-byte kid accepted", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, kidMax), ""},
-		{"65-byte kid refused", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, strings.Repeat("k", maxKid+1)), "unsupported_header"},
+		{"65-byte kid refused", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, strings.Repeat("k", MaxKid+1)), "unsupported_header"},
 	} {
 		gotKid, reason := checkHeader(b64(tc.hdr))
 		if reason != tc.want {

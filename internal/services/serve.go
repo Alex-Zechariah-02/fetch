@@ -12,11 +12,16 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
+
+// serviceHeader names the answering service on every answer.
+const serviceHeader = "X-Service"
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	arrival := s.resets.Load()
-	w.Header().Set("X-Service", s.name)
+	w.Header().Set(serviceHeader, s.name)
 	trust := s.classify(r)
 	admitted := s.admitBody(w, r, trust)
 	res, resets := s.decide(r, trust, admitted, arrival)
@@ -176,9 +181,7 @@ func writeJSON(w http.ResponseWriter, res result) {
 // write sends an answer that is already encoded as JSON, then a newline as
 // a second write, so a large answer is never copied to append it.
 func write(w http.ResponseWriter, res result, encoded []byte) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	guard.JSONHeaders(w.Header())
 	if res.retryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(res.retryAfter))
 	}

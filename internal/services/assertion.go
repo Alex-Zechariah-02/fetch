@@ -249,7 +249,7 @@ func (a *assertions) check(r *http.Request, now time.Time) bool {
 func (a *assertions) admit(r *http.Request, now time.Time) error {
 	values := r.Header.Values(assertionHeader)
 	if len(values) != 1 || len(values[0]) > maxAssertion {
-		return errors.New("no single assertion of at most 4096 bytes")
+		return fmt.Errorf("no single assertion of at most %d bytes", maxAssertion)
 	}
 	payload, err := a.verify(values[0])
 	if err != nil {

@@ -118,7 +118,7 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 	}
 	// One to maxItems lines, the same bound the policy's checkout schema sets.
 	if len(request.Items) < 1 || len(request.Items) > maxItems {
-		return failure(http.StatusUnprocessableEntity, "invalid_change", "Choose from one to twenty items.", "items")
+		return failure(http.StatusUnprocessableEntity, "invalid_change", fmt.Sprintf("Choose from 1 to %d items.", maxItems), "items")
 	}
 	response := reservationResult{Merchant: merchant, Items: []PricedLine{}}
 	counts := map[string]int{}
@@ -133,7 +133,7 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 		}
 		// A line holds one to maxQuantity, as the policy's line schema allows.
 		if line.Quantity < 1 || line.Quantity > maxQuantity {
-			return failure(http.StatusUnprocessableEntity, "invalid_change", "Choose a quantity from one to fifty.", fmt.Sprintf("items[%d].quantity", i))
+			return failure(http.StatusUnprocessableEntity, "invalid_change", fmt.Sprintf("Choose a quantity from 1 to %d.", maxQuantity), fmt.Sprintf("items[%d].quantity", i))
 		}
 		counts[line.Item] += line.Quantity
 		if stock.Stock != nil && counts[line.Item] > *stock.Stock-stock.Reserved {

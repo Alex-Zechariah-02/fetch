@@ -35,7 +35,7 @@ func seedOrder(id, customer string, merchant Merchant, item Item, status string,
 		rider = &value
 	}
 	subtotal := item.Price * int64(quantity)
-	return Order{ID: id, Customer: customer, Merchant: merchant.ID, MerchantName: merchant.Name, Items: []PricedLine{{item.ID, item.Name, quantity, item.Price}}, Subtotal: subtotal, DeliveryFee: merchant.DeliveryFee, Total: subtotal + merchant.DeliveryFee, Payment: "cash", Address: seedAddress(), Note: "", Status: status, Rider: rider, Timeline: timeline, CreatedAt: created}
+	return Order{ID: id, Customer: customer, Merchant: merchant.ID, MerchantName: merchant.Name, Items: []PricedLine{{item.ID, item.Name, quantity, item.Price}}, Subtotal: subtotal, DeliveryFee: merchant.DeliveryFee, Total: subtotal + merchant.DeliveryFee, Payment: paymentCash, Address: seedAddress(), Note: "", Status: status, Rider: rider, Timeline: timeline, CreatedAt: created}
 }
 func seedOrders() []Order {
 	merchants := seedMerchants()
@@ -56,7 +56,7 @@ func seedOrders() []Order {
 			if merchant.Section == "mart" && customer == 3 {
 				customer = 1
 			}
-			orders = append(orders, seedOrder(fmt.Sprintf("ORD-%04d", number), fmt.Sprintf("cust-%03d", customer), merchant, first[merchant.ID], "delivered", day.Add(time.Duration(i)*time.Hour), 1+(dayIndex+i)%3))
+			orders = append(orders, seedOrder(orderID(number), fmt.Sprintf("cust-%03d", customer), merchant, first[merchant.ID], "delivered", day.Add(time.Duration(i)*time.Hour), 1+(dayIndex+i)%3))
 			number++
 		}
 	}
@@ -67,7 +67,7 @@ func seedOrders() []Order {
 		status   string
 	}{{"cust-001", 0, "placed"}, {"cust-002", 4, "delivered"}, {"cust-001", 1, "accepted"}, {"cust-003", 2, "ready"}} {
 		merchant := merchants[row.merchant]
-		orders = append(orders, seedOrder(fmt.Sprintf("ORD-%d", 1001+i), row.customer, merchant, first[merchant.ID], row.status, recent.Add(time.Duration(1+i)*time.Hour), 1))
+		orders = append(orders, seedOrder(orderID(1001+i), row.customer, merchant, first[merchant.ID], row.status, recent.Add(time.Duration(1+i)*time.Hour), 1))
 	}
 	return orders
 }
@@ -77,7 +77,7 @@ func seedOrders() []Order {
 func nextNumber(list []Order) int {
 	highest := 0
 	for _, order := range list {
-		if number, err := strconv.Atoi(strings.TrimPrefix(order.ID, "ORD-")); err == nil {
+		if number, err := strconv.Atoi(strings.TrimPrefix(order.ID, orderPrefix)); err == nil {
 			highest = max(highest, number)
 		}
 	}

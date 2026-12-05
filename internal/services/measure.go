@@ -147,7 +147,7 @@ func (d *orders) trim() {
 	for _, order := range d.list[d.seeded : d.seeded+kept] {
 		key := d.reservations[order.ID]
 		if holdsStock(order.Status) {
-			if _, uncertain := d.refunds[key]; order.Payment == "wallet" && !uncertain {
+			if _, uncertain := d.refunds[key]; order.Payment == paymentWallet && !uncertain {
 				d.wallets[order.Customer] += order.Total
 			}
 			if key != "" {

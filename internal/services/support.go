@@ -185,7 +185,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			return *rejected
 		}
 		if !length(request.Message, 1, maxMessage) {
-			return failure(http.StatusBadRequest, "invalid_request", "Enter a message of one to two thousand characters.", "message")
+			return failure(http.StatusBadRequest, "invalid_request", fmt.Sprintf("Enter a message of 1 to %d characters.", maxMessage), "message")
 		}
 		from := "customer"
 		ticket.Status = ticketOpen
@@ -226,7 +226,7 @@ func displayName(id string) string {
 // orderReference reports that value has the form of an order ID Orders makes:
 // ORD- and 4 to 19 ASCII digits, minOrder to maxOrder characters in all.
 func orderReference(value string) bool {
-	digits, found := strings.CutPrefix(value, "ORD-")
+	digits, found := strings.CutPrefix(value, orderPrefix)
 	if !found || len(value) < minOrder || len(value) > maxOrder {
 		return false
 	}

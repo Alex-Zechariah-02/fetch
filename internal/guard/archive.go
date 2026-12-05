@@ -139,18 +139,18 @@ func (r *archiver) pass() {
 func (r *archiver) archive(f logFile) error {
 	var e record
 	var err error
-	where := "live"
+	where := targetLive
 	if r.usable.Load() && r.dir != r.live {
 		e, err = r.store(f)
 		switch {
 		case err == nil:
-			where = "archive"
+			where = targetArchive
 		case !errors.Is(err, errArchiveFull):
 			r.note(false)
 			return err
 		}
 	}
-	if where == "live" {
+	if where == targetLive {
 		if f.packed {
 			return nil
 		}

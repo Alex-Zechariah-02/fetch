@@ -7,6 +7,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -96,6 +97,20 @@ type orders struct {
 	placing   map[string]chan struct{}
 	measure   bool     // also the load accounts' wallets
 	recent    arrivals // checkout identities, oldest first
+}
+
+// The payment methods of a checkout.
+const (
+	paymentCash   = "cash"
+	paymentWallet = "wallet"
+)
+
+// orderPrefix starts every order ID.
+const orderPrefix = "ORD-"
+
+// orderID is the ID of order number n.
+func orderID(n int) string {
+	return fmt.Sprintf("%s%04d", orderPrefix, n)
 }
 
 var orderStatuses = []string{"placed", "accepted", "ready", "picked_up", "delivered", "cancelled"}

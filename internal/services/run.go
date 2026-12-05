@@ -6,6 +6,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -28,7 +29,7 @@ func isInternal(path string) bool {
 func (s *Service) internal() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isInternal(r.URL.Path) {
-			w.Header().Set("X-Service", s.name)
+			w.Header().Set(serviceHeader, s.name)
 			writeJSON(w, notFound())
 			return
 		}
@@ -40,7 +41,7 @@ func (s *Service) internal() http.Handler {
 func (s *Service) external(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isInternal(r.URL.Path) {
-			w.Header().Set("X-Service", s.name)
+			w.Header().Set(serviceHeader, s.name)
 			writeJSON(w, notFound())
 			return
 		}
@@ -121,12 +122,20 @@ func (s *Service) close() {
 	})
 }
 
+// checkSecret refuses a control secret outside minSecret to maxSecret bytes.
+func checkSecret(secret []byte) error {
+	if len(secret) < minSecret || len(secret) > maxSecret {
+		return fmt.Errorf("control secret must contain %d to %d bytes", minSecret, maxSecret)
+	}
+	return nil
+}
+
 // Run serves s on the listeners of b until ctx ends, then shuts them down
 // together; it closes b in every case.
 func Run(ctx context.Context, s *Service, b *Bound, secret []byte) error {
 	defer s.close()
-	if len(secret) < minSecret || len(secret) > maxSecret {
-		return errors.Join(errors.New("control secret must contain 32 to 4096 bytes"), b.Close())
+	if err := checkSecret(secret); err != nil {
+		return errors.Join(err, b.Close())
 	}
 	api := s.api()
 	listeners := []net.Listener{b.api, b.control}
@@ -142,7 +151,7 @@ func Run(ctx context.Context, s *Service, b *Bound, secret []byte) error {
 	// before the API does; without IdleTimeout, net/http would close idle
 	// connections after the 10 s ReadTimeout.
 	const idleTimeout = 2 * time.Minute
-	// 10 s reads a maxBody body on a slow link and outlasts the slowest
+	// 10 s reads a ticketBody body on a slow link and outlasts the slowest
 	// answer, a report that waits at most 4 s for Orders; every list is paged,
 	// so no answer is large. 64 KiB of headers holds a token and the
 	// gateway's assertion many times over, where Go's default is 1 MiB.

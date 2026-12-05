@@ -82,7 +82,7 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 	flags.Int64Var(&storage.ArchiveBytes, "local-security-archive-bytes", guard.DefaultArchiveBytes, "size bound of this API's archived security log files; the oldest is deleted after a record of it")
 	whenFull := flags.String("local-security-when-full", "evict_oldest", "evict_oldest deletes the oldest security log files, each after a record of it; refuse deletes nothing and refuses requests once the log folder is full")
 	gatewayKey := flags.String("gateway-key", "", "the gateway's public keys (JSON Web Key Set, from gateway jwks): answer only requests carrying the gateway's signed identity assertion")
-	measure := flags.Bool("measure", false, "measurement mode: receipts kept as counts with no cap, and the accounts load-0001 to load-10000 seeded")
+	measure := flags.Bool("measure", false, fmt.Sprintf("measurement mode: receipts kept as counts with no cap, and the accounts load-0001 to load-%04d seeded", LoadAccounts))
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -93,7 +93,7 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 		return fmt.Errorf("-local-security-when-full must be evict_oldest or refuse")
 	}
 	if storage.ArchiveBytes < minArchive {
-		return fmt.Errorf("-local-security-archive-bytes must be at least 64 MiB")
+		return fmt.Errorf("-local-security-archive-bytes must be at least %d MiB", minArchive>>20)
 	}
 	if storage.Archive != "" && !filepath.IsAbs(storage.Archive) {
 		return fmt.Errorf("-local-security-archive must be an absolute path")
@@ -137,6 +137,10 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 		return fmt.Errorf("reading the control secret: %w", err)
 	}
 	secret = []byte(strings.TrimSpace(string(secret)))
+	// Checked before the service starts, so a refused secret prints no starting line.
+	if err := checkSecret(secret); err != nil {
+		return err
+	}
 	keys, err := commandKeys(*keysFolder, name)
 	if err != nil {
 		return err

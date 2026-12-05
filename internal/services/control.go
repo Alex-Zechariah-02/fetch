@@ -70,7 +70,7 @@ func (s *Service) Control(secret []byte) http.Handler {
 	secret = slices.Clone(secret)
 	valid := len(secret) >= minSecret && len(secret) <= maxSecret
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Service", s.name)
+		w.Header().Set(serviceHeader, s.name)
 		values := r.Header.Values("Authorization")
 		if !valid || len(values) != 1 || subtle.ConstantTimeCompare([]byte(values[0]), append([]byte("Bearer "), secret...)) != 1 {
 			writeJSON(w, failure(http.StatusUnauthorized, "unauthenticated", "Control authentication is required.", ""))

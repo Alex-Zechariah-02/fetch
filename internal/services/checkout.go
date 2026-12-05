@@ -181,16 +181,16 @@ func (d *orders) record(r *http.Request, request orderRequest, reserved reservat
 	subject := r.Header.Get("X-Gateway-Subject")
 	fee, _ := d.fee(subject, reserved.Merchant)
 	total := reserved.Subtotal + fee
-	if request.Payment == "wallet" && d.wallets[subject] < total {
+	if request.Payment == paymentWallet && d.wallets[subject] < total {
 		return failure(http.StatusConflict, "insufficient_wallet", "Your Fetch wallet balance is too low for this order.", "payment")
 	}
 	now := time.Now().UTC()
-	created := Order{ID: fmt.Sprintf("ORD-%04d", d.next), Customer: subject, Merchant: request.Merchant, MerchantName: reserved.Merchant.Name, Items: reserved.Items, Subtotal: reserved.Subtotal, DeliveryFee: fee, Total: total, Payment: request.Payment, Address: request.Address, Note: request.Note, Status: "placed", Timeline: []TimelineEntry{{"placed", now}}, CreatedAt: now}
+	created := Order{ID: orderID(d.next), Customer: subject, Merchant: request.Merchant, MerchantName: reserved.Merchant.Name, Items: reserved.Items, Subtotal: reserved.Subtotal, DeliveryFee: fee, Total: total, Payment: request.Payment, Address: request.Address, Note: request.Note, Status: "placed", Timeline: []TimelineEntry{{"placed", now}}, CreatedAt: now}
 	res := d.remember(keyed, result{status: http.StatusCreated, body: map[string]any{"order": created}, effect: "created " + created.ID})
 	if res.status != http.StatusCreated {
 		return res
 	}
-	if request.Payment == "wallet" {
+	if request.Payment == paymentWallet {
 		d.wallets[subject] -= total
 	}
 	d.list = append(d.list, created)
@@ -228,7 +228,7 @@ func validOrderRequest(request orderRequest) bool {
 		!length(request.Address.Postcode, postcodeLen, postcodeLen) ||
 		!length(request.Address.City, 1, maxCity) ||
 		!slices.Contains(states, request.Address.State) ||
-		(request.Payment != "cash" && request.Payment != "wallet") {
+		(request.Payment != paymentCash && request.Payment != paymentWallet) {
 		return false
 	}
 	for _, line := range request.Items {

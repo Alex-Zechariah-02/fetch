@@ -55,6 +55,29 @@ func TestServiceCommandValidation(t *testing.T) {
 	}
 }
 
+// A control secret of the wrong length is refused before the service binds,
+// so no starting line names addresses that never serve.
+func TestServiceCommandRefusesAShortSecretBeforeStarting(t *testing.T) {
+	dir := t.TempDir()
+	secretFile := filepath.Join(dir, "control.secret")
+	if err := os.WriteFile(secretFile, testSecret[:minSecret-1], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "orders.key"), testKeyset["orders"], 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EAT_PORT_OFFSET", "")
+	var output strings.Builder
+	args := []string{"-service", "inventory", "-listen", "127.0.0.2:0", "-control", "127.0.0.2:0", "-control-secret", secretFile, "-keys", dir}
+	err := Command(context.Background(), "", args, &output)
+	if err == nil || err.Error() != "control secret must contain 32 to 4096 bytes" {
+		t.Fatalf("a 31-byte control secret: %v", err)
+	}
+	if output.Len() != 0 {
+		t.Fatalf("a refused secret printed %q", output.String())
+	}
+}
+
 // startAddresses reads the API and control addresses from a service's
 // starting line.
 func startAddresses(t *testing.T, line string) (api, control string) {

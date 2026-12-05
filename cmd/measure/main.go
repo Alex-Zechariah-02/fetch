@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/ports"
@@ -49,8 +50,21 @@ const (
 // The refusals of run's arguments, before anything is sent.
 var (
 	errArguments = fmt.Errorf("use 1 to %d samples, a built-in offset of -1 to %d and no positional arguments", maxSamples, maxOffset)
-	errAccount   = errors.New("choose cust-001, cust-002 or cust-003")
+	errAccount   = fmt.Errorf("choose one of %s", strings.Join(customers, ", "))
 )
+
+// customers are the seeded CUSTOMER accounts, the only ones run signs in as.
+var customers = customerIDs()
+
+func customerIDs() []string {
+	var ids []string
+	for _, user := range services.Users() {
+		if slices.Contains(user.Roles, "CUSTOMER") {
+			ids = append(ids, user.ID)
+		}
+	}
+	return ids
+}
 
 type latency struct {
 	MeanMS float64 `json:"mean_ms"`

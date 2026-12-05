@@ -48,6 +48,12 @@ type record struct {
 	Offset   int64     `json:"offset,omitempty"`
 }
 
+// Targets of a file in log.archived and log.evicted: where it was or went.
+const (
+	targetLive    = "live"
+	targetArchive = "archive"
+)
+
 // kind is a record's event, stage the check that decided a request and
 // decision what it decided; each holds only the values below.
 type (

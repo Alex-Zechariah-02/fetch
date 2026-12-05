@@ -33,9 +33,9 @@ func (l *securityLog) folderFull() (bool, error) {
 	return held+2*l.limit > logFiles*l.limit, nil
 }
 
-// api is the API the log belongs to: its file name before "-security".
+// api is the API the log belongs to: its file name before logMarker.
 func (l *securityLog) api() string {
-	name, _, _ := strings.Cut(filepath.Base(l.path), "-security")
+	name, _, _ := strings.Cut(filepath.Base(l.path), logMarker)
 	return name
 }
 

@@ -99,13 +99,8 @@ type reportCount struct {
 	Revenue int64 `json:"revenue_sen"`
 }
 
-var reportPaths = []string{"/reports/merchant", "/reports/summary", "/reports/sales", "/reports/top-items"}
-
 func (d *reports) handle(r *http.Request, body []byte) result {
 	if r.Method != "GET" {
-		return notFound()
-	}
-	if !slices.Contains(reportPaths, r.URL.Path) {
 		return notFound()
 	}
 	if r.Header.Get("X-Gateway-Subject") == "" {
@@ -222,7 +217,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 			items = append(items, *months[key])
 		}
 		return result{status: http.StatusOK, body: map[string]any{"months": items}}
-	default:
+	case "/reports/top-items":
 		type topItem struct {
 			Item     string `json:"item"`
 			Name     string `json:"name"`
@@ -252,4 +247,5 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 		})
 		return result{status: http.StatusOK, body: map[string]any{"items": items[:min(limit, len(items))]}}
 	}
+	return notFound()
 }
