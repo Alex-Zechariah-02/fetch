@@ -9,6 +9,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// diskOf names the volume holding dir first and then reads the space of
+// that volume by its name, so a folder swapped between the two reads cannot
+// pair one volume's space with another's name.
 func diskOf(dir string) (disk, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -18,12 +21,16 @@ func diskOf(dir string) (disk, error) {
 	if err != nil {
 		return disk{}, err
 	}
-	var free, total, unused uint64
-	if err := windows.GetDiskFreeSpaceEx(name, &free, &total, &unused); err != nil {
-		return disk{}, err
-	}
 	id, err := volumeOf(name)
 	if err != nil {
+		return disk{}, err
+	}
+	volume, err := windows.UTF16PtrFromString(id)
+	if err != nil {
+		return disk{}, err
+	}
+	var free, total, unused uint64
+	if err := windows.GetDiskFreeSpaceEx(volume, &free, &total, &unused); err != nil {
 		return disk{}, err
 	}
 	return disk{free: bytesOf(free), total: bytesOf(total), id: id}, nil

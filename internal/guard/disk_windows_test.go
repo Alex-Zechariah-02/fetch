@@ -16,4 +16,8 @@ func TestDiskOfNamesVolume(t *testing.T) {
 	if !strings.HasPrefix(d.id, `\\?\volume{`) {
 		t.Fatalf("disk identity %q is not a volume name", d.id)
 	}
+	// The space is read through that name, so the name must be one the space call accepts.
+	if d.total <= 0 || d.free < 0 || d.free > d.total {
+		t.Fatalf("space read through %q: free %d of %d", d.id, d.free, d.total)
+	}
 }
