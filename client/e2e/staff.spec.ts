@@ -2,6 +2,7 @@
 // refused Ref as staff and customers see it.
 
 import { expect, test } from '@playwright/test'
+import { count } from '../../e2e/json'
 import { siteURL } from './env'
 import { record, shot, signIn } from './pages'
 import { api, demo, person, quiet, ref, scriptDialogs, since, useRoles } from './roles'
@@ -112,9 +113,9 @@ test.describe.serial('Staff and accounts on the real services', () => {
       await expect(profile).toContainText('customer3@fetch.test')
       await expect(profile).toContainText('cust-003')
       const walletResp = await fetch(siteURL + '/orders/wallet', { headers: { Authorization: `Bearer ${demo.token('cust-003')}` } })
-      const walletData = (await walletResp.json()) as { balance_sen: number }
+      const walletData: unknown = await walletResp.json()
       expect(walletResp.status).toBe(200)
-      await expect(customer3.getByRole('region', { name: 'Fetch wallet' })).toContainText(`RM ${(walletData.balance_sen / 100).toFixed(2)}`)
+      await expect(customer3.getByRole('region', { name: 'Fetch wallet' })).toContainText(`RM ${(count(walletData, 'balance_sen') / 100).toFixed(2)}`)
       const address = customer3.getByRole('region', { name: 'Delivery address' })
       await address.getByRole('button', { name: /^(Add an address|Change)$/ }).click()
       await address.getByLabel('Street address').fill('12 Jalan Telawi 3')

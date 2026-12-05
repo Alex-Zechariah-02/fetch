@@ -3,6 +3,7 @@ import { request as httpRequest } from 'node:http'
 import { join, resolve } from 'node:path'
 import { adminURL, apiwardRoot, buildApplication, prepared, temporaryDir } from '../../e2e/backend'
 import { Demo } from '../../e2e/demo'
+import { list, object, text } from '../../e2e/json'
 export { Demo, type Receipt } from '../../e2e/demo'
 export { adminURL, controls, gatewayIdentity, prepared, siteURL } from '../../e2e/backend'
 
@@ -123,7 +124,7 @@ export class AdminApi {
     const cookie = [reply.headers['set-cookie'] ?? []].flat().find((c) => c.startsWith('__Host-gateway-admin='))
     if (!cookie) throw new Error('sign-in set no session cookie')
     this.cookie = cookie.split(';')[0]
-    this.csrf = (JSON.parse(reply.body) as { csrf_token: string }).csrf_token
+    this.csrf = text(JSON.parse(reply.body), 'csrf_token')
   }
 
   get(path: string) {
@@ -183,8 +184,8 @@ export class AdminApi {
   // assets (the API "web") and denies every API operation, after deny-all as
   // the first policy: the app loads, and every call it makes is refused.
   async shopOnly(demo: Demo) {
-    const policy = JSON.parse(demo.file('deny-all.json')) as { operations: { api: string; access: string }[] }
-    for (const operation of policy.operations) if (operation.api === 'web') operation.access = 'allow'
+    const policy: unknown = JSON.parse(demo.file('deny-all.json'))
+    for (const operation of list(policy, 'operations')) if (text(operation, 'api') === 'web') Reflect.set(object(operation), 'access', 'allow')
     await this.genesis(await this.stage(demo.file('deny-all.json')))
     // A ten-minute trial cannot end before the next line keeps the change.
     await this.activate(await this.stage(JSON.stringify(policy)), 600)

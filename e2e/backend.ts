@@ -7,6 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { list, text, texts } from './json'
 export { adminURL, controls, httpOrigin, offsetPort, siteURL } from './ports'
 
 // The two checkouts, side by side: this repository and APIWard beside it.
@@ -79,7 +80,16 @@ export function prepared(): { bin: string; web: string } {
 }
 
 export function gatewayIdentity(): BackendIdentity {
-  return JSON.parse(readFileSync(join(prepared().bin, 'source.json'), 'utf8')) as BackendIdentity
+  const parsed: unknown = JSON.parse(readFileSync(join(prepared().bin, 'source.json'), 'utf8'))
+  const source = text(parsed, 'source')
+  if (source !== 'head' && source !== 'worktree') throw new Error(`source.json names source ${source}`)
+  return {
+    commits: texts(parsed, 'commits'),
+    source,
+    source_sha256: text(parsed, 'source_sha256'),
+    diff_sha256: text(parsed, 'diff_sha256'),
+    files: list(parsed, 'files').map((entry) => ({ path: text(entry, 'path'), sha256: text(entry, 'sha256') })),
+  }
 }
 
 interface Snapshot {

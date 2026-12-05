@@ -5,6 +5,7 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:chil
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { controls, temporaryDir } from './backend'
+import { count, field, flag, list, optional, text } from './json'
 
 const exe = process.platform === 'win32' ? '.exe' : ''
 
@@ -34,6 +35,23 @@ export interface Receipt {
   subject?: string
   roles?: string
   internal?: boolean
+}
+
+// receipt reads one receipt of a service's /receipts answer, checking each field.
+function receipt(value: unknown): Receipt {
+  return {
+    seq: count(value, 'seq'),
+    request_id: text(value, 'request_id'),
+    generation: text(value, 'generation'),
+    method: text(value, 'method'),
+    target: text(value, 'target'),
+    operation: text(value, 'operation'),
+    status: count(value, 'status'),
+    effect: optional(value, 'effect', text),
+    subject: optional(value, 'subject', text),
+    roles: optional(value, 'roles', text),
+    internal: optional(value, 'internal', flag),
+  }
 }
 
 export class Demo {
@@ -149,21 +167,23 @@ export class Demo {
     return join(this.dir, name)
   }
 
-  private async control<T>(service: string, method: string, path: string): Promise<T> {
+  private async control(service: string, method: string, path: string): Promise<unknown> {
     const response = await fetch(controls[service] + path, {
       method,
       headers: { Authorization: `Bearer ${this.file('service.secret').trim()}` },
     })
     if (!response.ok) throw new Error(`service ${service} ${path}: ${response.status}`)
-    return (await response.json()) as T
+    const body: unknown = await response.json()
+    return body
   }
 
   async receipts(service: string): Promise<Receipt[]> {
-    return (await this.control<{ receipts: Receipt[] }>(service, 'GET', '/receipts')).receipts
+    return list(await this.control(service, 'GET', '/receipts'), 'receipts').map(receipt)
   }
 
   async state(service: string): Promise<{ service: string; sha256: string; data: unknown }> {
-    return this.control(service, 'GET', '/state')
+    const state = await this.control(service, 'GET', '/state')
+    return { service: text(state, 'service'), sha256: text(state, 'sha256'), data: field(state, 'data') }
   }
 
   // counts returns each service's receipts of requests from outside the
