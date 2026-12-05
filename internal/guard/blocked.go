@@ -34,7 +34,7 @@ func blockedSet(subjects []string) (map[string]bool, error) {
 	}
 	list := make(map[string]bool, len(subjects))
 	for _, subject := range subjects {
-		if !subjectID(subject) {
+		if !SubjectID(subject) {
 			return nil, errors.New("a blocked account ID is invalid")
 		}
 		list[subject] = true

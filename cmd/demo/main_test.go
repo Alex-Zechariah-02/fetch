@@ -1,3 +1,7 @@
+// The demo command's policies and inputs: the demonstration policy matches
+// the Fetch baseline, the first policy denies everything, only seeded-style
+// subjects are accepted and up reads the enrolment secret it was given.
+
 package main
 
 import (
@@ -94,8 +98,8 @@ func TestValidSubject(t *testing.T) {
 		"x" + string(rune(0x7f)):                false,
 		strings.Repeat("a", guard.MaxSubject):   true,
 	} {
-		if validSubject(subject) != want {
-			t.Errorf("validSubject(%q) = %v", subject, !want)
+		if guard.SubjectID(subject) != want {
+			t.Errorf("guard.SubjectID(%q) = %v", subject, !want)
 		}
 	}
 }

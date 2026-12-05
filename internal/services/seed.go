@@ -50,9 +50,15 @@ func Users() []User {
 func loadUsers() []User {
 	users := make([]User, 0, LoadAccounts)
 	for i := 1; i <= LoadAccounts; i++ {
-		users = append(users, User{fmt.Sprintf("load-%04d", i), fmt.Sprintf("Load %d", i), fmt.Sprintf("load%04d@fetch.test", i), []string{"CUSTOMER"}, nil, "/"})
+		users = append(users, LoadUser(i))
 	}
 	return users
+}
+
+// LoadUser is measurement account n, 1 to LoadAccounts: load-0001 signs in as
+// load0001@fetch.test.
+func LoadUser(n int) User {
+	return User{fmt.Sprintf("load-%04d", n), fmt.Sprintf("Load %d", n), fmt.Sprintf("load%04d@fetch.test", n), []string{"CUSTOMER"}, nil, "/"}
 }
 
 // seedUsers indexes the demo accounts by ID, built once: they never change.

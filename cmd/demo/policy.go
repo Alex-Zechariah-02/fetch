@@ -31,7 +31,7 @@ func websiteOperations() []guard.Operation {
 	} {
 		operations = append(operations, webOperation(route.id, route.prefix+"*", 600))
 	}
-	return append(operations, webOperation("web.assets", "/assets/*", 6000))
+	return append(operations, webOperation("web.assets", assetsPrefix+"*", 6000))
 }
 
 // webOperation is a public GET operation of the shop's website.

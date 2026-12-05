@@ -66,6 +66,15 @@ func (s *Service) answerReceipts(w http.ResponseWriter) {
 	writeJSON(w, result{status: http.StatusOK, body: map[string]any{"service": s.name, "instance": s.instance, "receipts": receipts, "dropped": dropped}})
 }
 
+// The control paths Control serves: PUT BlockedPath replaces the guard's
+// blocked list, GET StatePath reads the data digest and POST ResetPath
+// restores the seed.
+const (
+	BlockedPath = "/blocked"
+	StatePath   = "/state"
+	ResetPath   = "/reset"
+)
+
 func (s *Service) Control(secret []byte) http.Handler {
 	secret = slices.Clone(secret)
 	valid := len(secret) >= minSecret && len(secret) <= maxSecret
@@ -77,15 +86,15 @@ func (s *Service) Control(secret []byte) http.Handler {
 			return
 		}
 		switch {
-		case r.Method == "PUT" && r.URL.Path == "/blocked" && s.guard != nil:
+		case r.Method == http.MethodPut && r.URL.Path == BlockedPath && s.guard != nil:
 			s.guard.Blocked(w, r)
-		case r.Method == "GET" && r.URL.Path == "/guard" && s.guard != nil:
+		case r.Method == http.MethodGet && r.URL.Path == "/guard" && s.guard != nil:
 			s.guard.Status(w, r)
-		case r.Method == "GET" && r.URL.Path == "/receipts":
+		case r.Method == http.MethodGet && r.URL.Path == "/receipts":
 			s.answerReceipts(w)
-		case r.Method == "GET" && r.URL.Path == "/state":
+		case r.Method == http.MethodGet && r.URL.Path == StatePath:
 			s.answerState(w)
-		case r.Method == "POST" && r.URL.Path == "/reset":
+		case r.Method == http.MethodPost && r.URL.Path == ResetPath:
 			// The receipts go with the data, so the service's log keeps the
 			// record of the reset.
 			answers := s.reset(r.Context())

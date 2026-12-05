@@ -42,6 +42,11 @@ func newChildren(dir string, capacity int) *children {
 	return &children{dir: dir, exited: make(chan processExit, capacity)}
 }
 
+// logFile is the log file name of the child name.
+func logFile(name string) string {
+	return name + ".log"
+}
+
 // logLimit bounds a child's log: a log this large at a start moves to
 // <name>.previous.log, replacing the one there, so a deployment keeps at most
 // two such logs per program plus the current run's output.
@@ -50,9 +55,9 @@ const logLimit = 16 << 20
 // start runs binary with its output appended to <dir>/<name>.log and returns
 // the log's size before the start, where this run's output begins.
 func (c *children) start(name, binary string, args ...string) (int64, error) {
-	path := filepath.Join(c.dir, name+".log")
+	path := filepath.Join(c.dir, logFile(name))
 	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() >= logLimit {
-		if err := os.Rename(path, filepath.Join(c.dir, name+".previous.log")); err != nil {
+		if err := os.Rename(path, filepath.Join(c.dir, logFile(name+".previous"))); err != nil {
 			return 0, err
 		}
 	}
@@ -85,11 +90,11 @@ func (c *children) start(name, binary string, args ...string) (int64, error) {
 	return info.Size(), nil
 }
 
-// stop interrupts every child, waits up to 12 seconds for all of them and then
-// kills the rest. It returns every child's failure.
 // shutdownWait bounds how long stopping waits for the children before it kills them.
 const shutdownWait = 12 * time.Second
 
+// stop interrupts every child, waits up to shutdownWait for all of them and
+// then kills the rest. It returns every child's failure.
 func (c *children) stop() error {
 	var stopErr error
 	for _, process := range c.processes {
@@ -196,17 +201,18 @@ func (c *children) startServices(dir, serviceBinary, accountsBinary string, host
 		if host != nil && host.measure {
 			args = append(args, "-measure")
 		}
-		switch f.name {
-		case "accounts":
+		if f.name == "accounts" {
 			binary = accountsBinary
 			args = append(args, "-signing-settings", filepath.Join(dir, signingFile))
+		} else {
+			args = append(args, "-service", f.name, "-keys", dir)
+		}
+		switch f.name {
 		case "orders":
-			args = append(args, "-service", f.name, "-keys", dir, "-inventory", "http://"+inventory)
+			args = append(args, "-inventory", "http://"+inventory)
 		case "reports", "support":
 			// Reports reads order history and Support checks a ticket's order at Orders.
-			args = append(args, "-service", f.name, "-keys", dir, "-orders", "http://"+orders)
-		default:
-			args = append(args, "-service", f.name, "-keys", dir)
+			args = append(args, "-orders", "http://"+orders)
 		}
 		if _, err := c.start(f.name, binary, args...); err != nil {
 			return nil, err
@@ -220,7 +226,7 @@ func (c *children) startServices(dir, serviceBinary, accountsBinary string, host
 func keyFiles() []string {
 	var names []string
 	for _, name := range services.Callers() {
-		names = append(names, name+".key")
+		names = append(names, services.KeyFile(name))
 	}
 	return names
 }
@@ -254,7 +260,7 @@ func (c *children) awaitListening(ctx context.Context, addresses []string, deadl
 		for !dialable(address) {
 			select {
 			case result := <-c.exited:
-				return fmt.Errorf("%s exited during startup (%v); see %s", result.name, result.err, filepath.Join(c.dir, result.name+".log"))
+				return fmt.Errorf("%s exited during startup (%w); see %s", result.name, result.err, filepath.Join(c.dir, logFile(result.name)))
 			case <-ctx.Done():
 				return errCancelled
 			// 50 ms between dials: a starting child is noticed quickly without busy-looping.

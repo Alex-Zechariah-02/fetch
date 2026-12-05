@@ -231,9 +231,9 @@ func removeRetired(dir, kid, public string) error {
 }
 
 // recentKeyUse is how recently a key must have verified a token for retiring
-// it to warrant a warning.
-// Fifteen minutes is the Accounts token lifetime, so a key used in it may still have live tokens.
-const recentKeyUse = 15 * time.Minute
+// it to warrant a warning: the Accounts token lifetime, since a key used
+// within it may still have live tokens.
+const recentKeyUse = maxTokenTTL
 
 // warnRecentKeyUse warns, without stopping the retirement, when the gateway
 // verified a token with the key recently: tokens it signed stop working once

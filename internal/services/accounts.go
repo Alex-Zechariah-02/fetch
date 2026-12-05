@@ -23,12 +23,14 @@ import (
 )
 
 const (
-	demoPassword  = "FetchDemo2026!"
-	tokenLifetime = 15 * time.Minute
-	minEmail      = 3
-	maxEmail      = 254
-	maxPassword   = 256
+	demoPassword = "FetchDemo2026!"
+	minEmail     = 3
+	maxEmail     = 254
+	maxPassword  = 256
 )
+
+// TokenLifetime is how long an Accounts token is valid after its sign-in.
+const TokenLifetime = 15 * time.Minute
 
 type signingSettings struct {
 	Kid            string `json:"kid"`
@@ -141,7 +143,7 @@ func (d *accounts) sign(user User, now time.Time) (string, time.Time, error) {
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	expires := now.Add(tokenLifetime)
+	expires := now.Add(TokenLifetime)
 	claims, err := json.Marshal(map[string]any{"iss": guard.Issuer, "aud": guard.Audience, "sub": user.ID, "roles": user.Roles, "name": user.Name, "iat": now.Unix(), "nbf": now.Unix(), "exp": expires.Unix()})
 	if err != nil {
 		return "", time.Time{}, err

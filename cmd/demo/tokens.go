@@ -104,9 +104,11 @@ func measurementSigners(customers int) tokenFile {
 		if n == limited {
 			continue
 		}
-		file.Customers = append(file.Customers, signer{ID: fmt.Sprintf("load-%04d", n), email: fmt.Sprintf("load%04d@fetch.test", n)})
+		user := services.LoadUser(n)
+		file.Customers = append(file.Customers, signer{ID: user.ID, email: user.Email})
 	}
-	file.Limited = signer{ID: fmt.Sprintf("load-%04d", limited), email: fmt.Sprintf("load%04d@fetch.test", limited)}
+	user := services.LoadUser(limited)
+	file.Limited = signer{ID: user.ID, email: user.Email}
 	for _, user := range services.Users() {
 		// MER-005 and MER-006 count their stock; the mixes read only theirs.
 		if user.Merchant != nil && (*user.Merchant == "MER-005" || *user.Merchant == "MER-006") {

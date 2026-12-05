@@ -11,9 +11,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
-	"time"
+	"strconv"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/ports"
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
@@ -32,13 +33,17 @@ var (
 	siteListen = "127.0.0.1:9506"
 )
 
-const (
-	maxTokenTTL = 15 * time.Minute
-)
+// maxTokenTTL is the only token lifetime demo token accepts: Accounts' own.
+const maxTokenTTL = services.TokenLifetime
 
 // demoService is one Fetch API and its control listener.
 type demoService struct {
 	name, listen, control string
+}
+
+// dataPort is the data listener's port, as text.
+func dataPort() string {
+	return strconv.Itoa(int(netip.MustParseAddrPort(dataListen).Port()))
 }
 
 // gatewayAddresses are the gateway's three listeners, in a new slice each call.

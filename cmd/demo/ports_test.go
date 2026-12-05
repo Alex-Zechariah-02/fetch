@@ -9,13 +9,17 @@ import (
 )
 
 func TestDemoAddressesRespectOffset(t *testing.T) {
+	named := map[string]demoService{}
+	for _, service := range fetchServices {
+		named[service.name] = service
+	}
 	for _, entry := range []struct{ base, got string }{
 		{"127.0.0.1:9440", adminListen}, {"127.0.0.2:9480", dataListen},
-		{"127.0.0.1:9501", fetchServices[0].listen}, {"127.0.0.1:9601", fetchServices[0].control},
-		{"127.0.0.1:9502", fetchServices[1].listen}, {"127.0.0.1:9602", fetchServices[1].control},
-		{"127.0.0.1:9503", fetchServices[2].listen}, {"127.0.0.1:9603", fetchServices[2].control},
-		{"127.0.0.1:9504", fetchServices[3].listen}, {"127.0.0.1:9604", fetchServices[3].control},
-		{"127.0.0.1:9505", fetchServices[4].listen}, {"127.0.0.1:9605", fetchServices[4].control},
+		{"127.0.0.1:9501", named["inventory"].listen}, {"127.0.0.1:9601", named["inventory"].control},
+		{"127.0.0.1:9502", named["orders"].listen}, {"127.0.0.1:9602", named["orders"].control},
+		{"127.0.0.1:9503", named["reports"].listen}, {"127.0.0.1:9603", named["reports"].control},
+		{"127.0.0.1:9504", named["support"].listen}, {"127.0.0.1:9604", named["support"].control},
+		{"127.0.0.1:9505", named["accounts"].listen}, {"127.0.0.1:9605", named["accounts"].control},
 		{"127.0.0.1:9450", metricsListen},
 	} {
 		offset, err := ports.Read()

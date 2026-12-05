@@ -149,11 +149,11 @@ func apiRouter(site http.Handler, rewrite func(*http.Request)) http.Handler {
 // alone is the shop's support page, while /orders alone is an API call.
 func apiOf(path string) string {
 	name, _, nested := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-	switch name {
-	case "inventory", "orders", "reports", "accounts":
-		return name
-	case "support":
-		if nested {
+	if name == "support" && !nested {
+		return ""
+	}
+	for _, service := range fetchServices {
+		if service.name == name {
 			return name
 		}
 	}

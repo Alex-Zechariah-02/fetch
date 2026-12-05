@@ -91,7 +91,11 @@ func TestCertsAdmitOnlyGateway(t *testing.T) {
 
 	// An API started with the Fetch folder's key set answers a request the
 	// gateway folder's assertion key signed, and no request without one.
-	support, err := services.New(services.Config{Name: "support", Keys: map[string][]byte{"support": newSecret()}, OrdersURL: "http://" + fetchServices[1].listen, GatewayKey: filepath.Join(fetch, assertionSetFile)})
+	orders, err := serviceListen("orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	support, err := services.New(services.Config{Name: "support", Keys: map[string][]byte{"support": newSecret()}, OrdersURL: "http://" + orders, GatewayKey: filepath.Join(fetch, assertionSetFile)})
 	if err != nil {
 		t.Fatal(err)
 	}

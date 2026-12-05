@@ -90,7 +90,7 @@ func TestSlowBodyDoesNotHoldInFlightSlot(t *testing.T) {
 
 	// A body above the global ceiling is refused 413 before taking a slot.
 	g.inFlight.Store(maxInFlight)
-	big := httptest.NewRequest(http.MethodPost, "/orders/note", strings.NewReader(strings.Repeat("a", maxBody+1)))
+	big := httptest.NewRequest(http.MethodPost, "/orders/note", strings.NewReader(strings.Repeat("a", MaxBody+1)))
 	big.Header.Set("Content-Type", "application/json")
 	bigRec := httptest.NewRecorder()
 	handler.ServeHTTP(bigRec, big)

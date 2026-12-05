@@ -71,7 +71,7 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 	flags.StringVar(&ingress.Key, "tls-key", "", "API private key (PEM)")
 	flags.StringVar(&ingress.ClientCA, "client-ca", "", "CA certificate (PEM) of the only client certificates the API admits: the gateway's")
 	secretFile := flags.String("control-secret", "", "control listener secret file (receipts, state and reset)")
-	keysFolder := flags.String("keys", "", "folder of the internal call key files: <service>.key for this service's own calls and for each service that calls it")
+	keysFolder := flags.String("keys", "", "folder of the internal call key files: "+KeyFile("<service>")+" for this service's own calls and for each service that calls it")
 	inventoryURL := flags.String("inventory", "", "Inventory internal HTTP origin")
 	ordersURL := flags.String("orders", "", "Orders internal HTTP origin")
 	signingFile := flags.String("signing-settings", "", "Accounts signing settings file")

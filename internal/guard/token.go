@@ -187,7 +187,7 @@ func checkClaims(payload []byte, now time.Time) (identity, string) {
 	claimed, hasIssuer := claims["iss"].(string)
 	roles, validRoles := roleClaim(claims)
 	switch {
-	case !subjectID(subject) || !hasExpiry || !validStart || !hasIssuer || !validRoles:
+	case !SubjectID(subject) || !hasExpiry || !validStart || !hasIssuer || !validRoles:
 		return identity{}, "invalid_claims"
 	case claimed != Issuer:
 		return identity{}, "wrong_issuer"
@@ -273,9 +273,9 @@ func printableASCII(value string) bool {
 	return true
 }
 
-// subjectID accepts 1 to MaxSubject printable ASCII characters, no spaces,
-// so a subject is safe to log and to pass on in a header.
-func subjectID(id string) bool {
+// SubjectID reports whether id is 1 to MaxSubject printable ASCII characters
+// with no spaces, so a subject is safe to log and to pass on in a header.
+func SubjectID(id string) bool {
 	if id == "" || len(id) > MaxSubject {
 		return false
 	}

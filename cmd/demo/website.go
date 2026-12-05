@@ -123,7 +123,7 @@ func websiteFile(r *http.Request) (name, contentType string, ok bool) {
 	if isWebsitePage(target) {
 		return "index.html", "text/html; charset=utf-8", true
 	}
-	asset, found := strings.CutPrefix(target, "/assets/")
+	asset, found := strings.CutPrefix(target, assetsPrefix)
 	contentType = assetTypes[path.Ext(asset)]
 	if !found || contentType == "" || !isPlainName(asset) {
 		return "", "", false
@@ -172,6 +172,9 @@ func isPlainName(name string) bool {
 	}
 	return true
 }
+
+// assetsPrefix is the URL path under which the shop serves its assets.
+const assetsPrefix = "/assets/"
 
 // shopWrite lets the largest shop asset reach a slow link; it also covers
 // forwarded answers, which take at most the services' own 10 s.

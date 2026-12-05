@@ -159,7 +159,7 @@ func (c *children) runGateway(ctx context.Context, gateway string, addresses []s
 		}
 		return err
 	}
-	log := &gatewayLog{path: filepath.Join(c.dir, "gateway.log"), offset: logStart}
+	log := &gatewayLog{path: filepath.Join(c.dir, logFile(gatewayChild)), offset: logStart}
 	status := ""
 	var rest []logEvent
 	for status == "" {
@@ -176,11 +176,11 @@ func (c *children) runGateway(ctx context.Context, gateway string, addresses []s
 			return fmt.Errorf("%s exited before admission status (%v); see its log in %s", result.name, result.err, c.dir)
 		case <-ctx.Done():
 			return nil
-		// Reads the new part of gateway.log every 50 ms, often enough to notice admission without spinning.
+		// Reads the new part of the gateway's log every 50 ms, often enough to notice admission without spinning.
 		case <-time.After(50 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {
-			return errors.New("gateway did not report native admission status; see gateway.log")
+			return fmt.Errorf("gateway did not report native admission status; see %s", log.path)
 		}
 	}
 	for _, line := range admissionChanges(rest) {
@@ -216,13 +216,13 @@ func (c *children) supervise(ctx context.Context, log *gatewayLog, site *stopped
 				return nil
 			}
 			if result.name == gatewayChild {
-				return fmt.Errorf("the gateway exited (%v); see %s", result.err, filepath.Join(c.dir, "gateway.log"))
+				return fmt.Errorf("the gateway exited (%w); see %s", result.err, log.path)
 			}
 			fmt.Printf("service %s stopped (%v); its gateway requests can now fail\n", result.name, result.err)
 		case <-ticker.C:
 			events, err := log.next()
 			if err != nil {
-				fmt.Printf("gateway.log could not be read (%v); admission changes are not reported\n", err)
+				fmt.Printf("%s could not be read (%v); admission changes are not reported\n", log.path, err)
 				continue
 			}
 			for _, line := range admissionChanges(events) {

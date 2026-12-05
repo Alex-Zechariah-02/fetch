@@ -34,7 +34,7 @@ func token(args []string) error {
 	set := flag.NewFlagSet("token", flag.ContinueOnError)
 	subject := set.String("subject", "", "seeded demo account ID")
 	// Only the default is accepted: Accounts' lifetime is fixed, and the flag lets a script state it.
-	ttl := set.Duration("ttl", maxTokenTTL, "fixed 15-minute Accounts lifetime")
+	ttl := set.Duration("ttl", maxTokenTTL, "fixed Accounts token lifetime")
 	dir, err := parse(set, args)
 	if err != nil {
 		return err
@@ -42,8 +42,8 @@ func token(args []string) error {
 	if err = checkDemo(dir); err != nil {
 		return err
 	}
-	if !validSubject(*subject) || *ttl != maxTokenTTL {
-		return errors.New("use a seeded subject and the fixed 15m lifetime")
+	if !guard.SubjectID(*subject) || *ttl != maxTokenTTL {
+		return fmt.Errorf("use a seeded subject and the fixed %v lifetime", maxTokenTTL)
 	}
 	compact, expires, err := accountToken(*subject)
 	if err != nil {
@@ -57,22 +57,14 @@ func token(args []string) error {
 func accountToken(subject string) (string, time.Time, error) {
 	for _, user := range services.Users() {
 		if user.ID == subject {
-			return accountLogin("http://"+fetchServices[4].listen, user.Email)
+			accounts, err := serviceListen("accounts")
+			if err != nil {
+				return "", time.Time{}, err
+			}
+			return accountLogin("http://"+accounts, user.Email)
 		}
 	}
 	return "", time.Time{}, errors.New("unknown demo account")
-}
-func validSubject(s string) bool {
-	// Seeded account IDs are short printable ASCII; anything else cannot match one, so it is refused.
-	if len(s) < 1 || len(s) > guard.MaxSubject {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < 0x21 || s[i] > 0x7e {
-			return false
-		}
-	}
-	return true
 }
 
 // reset restores each service's seed through its isolated protected control.
@@ -127,7 +119,7 @@ func resetAll(client *http.Client, services []demoService, secret string) error 
 
 // resetService restores one service's seed and returns the seed's digest.
 func resetService(client *http.Client, service demoService, secret string) (string, error) {
-	request, err := http.NewRequest("POST", "http://"+service.control+"/reset", http.NoBody)
+	request, err := http.NewRequest(http.MethodPost, "http://"+service.control+services.ResetPath, http.NoBody)
 	if err != nil {
 		return "", err
 	}
@@ -168,9 +160,6 @@ func auditLines(data []byte, atEOF bool) (int, []byte, error) {
 // demo traffic, each kept as its eleven printed fields (well under 1 KiB).
 const maxLast = 10000
 
-// eventFields are the record fields demo events prints, in order.
-var eventFields = []string{"time", "kind", "stage", "decision", "status", "error", "reason", "subject", "operation", "generation", "request_id"}
-
 // event is the part of an audit record demo events reads; each field keeps
 // its JSON text, so a number prints as the gateway wrote it.
 type event struct {
@@ -191,9 +180,16 @@ type event struct {
 func (e event) line() string {
 	kind, _ := json.Marshal(e.Kind)
 	request, _ := json.Marshal(e.RequestID)
-	values := []json.RawMessage{e.Time, kind, e.Stage, e.Decision, e.Status, e.Error, e.Reason, e.Subject, e.Operation, e.Generation, request}
+	values := []struct {
+		name string
+		raw  json.RawMessage
+	}{
+		{"time", e.Time}, {"kind", kind}, {"stage", e.Stage}, {"decision", e.Decision}, {"status", e.Status}, {"error", e.Error},
+		{"reason", e.Reason}, {"subject", e.Subject}, {"operation", e.Operation}, {"generation", e.Generation}, {"request_id", request},
+	}
 	var fields []string
-	for i, raw := range values {
+	for _, field := range values {
+		raw := field.raw
 		value := string(raw)
 		var text string
 		if json.Unmarshal(raw, &text) == nil {
@@ -202,7 +198,7 @@ func (e event) line() string {
 		if len(raw) == 0 || value == "" {
 			continue
 		}
-		fields = append(fields, eventFields[i]+"="+value)
+		fields = append(fields, field.name+"="+value)
 	}
 	return strings.Join(fields, " ")
 }

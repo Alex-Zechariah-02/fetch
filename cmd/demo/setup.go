@@ -59,7 +59,7 @@ func setup(args []string) (err error) {
 // createDemo does setup's work for one machine. The gateway's install output,
 // which holds the enrolment secret, goes to out.
 func createDemo(dir, webDir, gateway, admin string, out io.Writer) error {
-	for _, page := range []string{"admin", "demo"} {
+	for _, page := range []string{adminFolder, "demo"} {
 		if _, err := os.Stat(filepath.Join(webDir, page, "index.html")); err != nil {
 			return fmt.Errorf("-web %s has no %s/index.html: build the frontend first", webDir, page)
 		}
@@ -225,7 +225,7 @@ type gatewayFiles struct{ database, audit, dashboard string }
 // stateFiles are the files of a gateway whose state is in dir and whose
 // Dashboard build is in web.
 func stateFiles(dir, web string) gatewayFiles {
-	return gatewayFiles{filepath.Join(dir, databaseFile), filepath.Join(dir, auditFile), filepath.Join(web, "admin")}
+	return gatewayFiles{filepath.Join(dir, databaseFile), filepath.Join(dir, auditFile), filepath.Join(web, adminFolder)}
 }
 
 // gatewaySettings names the native controller, data listener and proxy
@@ -233,7 +233,7 @@ func stateFiles(dir, web string) gatewayFiles {
 // upstream TLS profiles, if any. The native gateway validates this file
 // before opening deployment state.
 func gatewaySettings(files gatewayFiles, keys gatewayKeys, data map[string]any, profiles []tlsProfile) map[string]any {
-	data["max_body_bytes"] = 16384
+	data["max_body_bytes"] = guard.MaxBody
 	data["read_header_timeout"] = "5s"
 	data["read_timeout"] = "10s"
 	data["write_timeout"] = "30s"

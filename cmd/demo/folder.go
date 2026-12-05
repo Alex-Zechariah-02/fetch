@@ -14,11 +14,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"time"
 )
 
@@ -175,6 +173,5 @@ func certificateURL(path string) (string, error) {
 	case len(leaf.IPAddresses) > 0:
 		host = leaf.IPAddresses[0].String()
 	}
-	port := strconv.Itoa(int(netip.MustParseAddrPort(dataListen).Port()))
-	return "https://" + net.JoinHostPort(host, port) + "/", nil
+	return "https://" + net.JoinHostPort(host, dataPort()) + "/", nil
 }

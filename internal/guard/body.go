@@ -22,9 +22,9 @@ const (
 	maxValues       = 4096
 	maxNumberLength = 32
 	maxExponent     = 3
-	// maxBody is the global ceiling over every operation's own (the demo
-	// gateway's max_body_bytes).
-	maxBody = 16384
+	// MaxBody is the global ceiling, in bytes, over every operation's own:
+	// the demo gateway's max_body_bytes.
+	MaxBody = 16384
 )
 
 // refusal is a request refused by a body check: status, code and the reason
@@ -44,7 +44,7 @@ func bufferBody(r *http.Request) ([]byte, *refusal) {
 		return nil, nil
 	}
 	tooLarge := &refusal{http.StatusRequestEntityTooLarge, codeTooLarge, "too_large", stageBody}
-	if r.ContentLength > maxBody {
+	if r.ContentLength > MaxBody {
 		return nil, tooLarge
 	}
 	if r.Body == nil {
@@ -53,11 +53,11 @@ func bufferBody(r *http.Request) ([]byte, *refusal) {
 	// A declared length sizes the buffer once; an undeclared one grows to the limit at most.
 	const initialBody = 512
 	buffer := bytes.NewBuffer(make([]byte, 0, max(r.ContentLength, initialBody)))
-	if _, err := buffer.ReadFrom(io.LimitReader(r.Body, maxBody+1)); err != nil {
+	if _, err := buffer.ReadFrom(io.LimitReader(r.Body, MaxBody+1)); err != nil {
 		return nil, &refusal{http.StatusBadRequest, codeBadRequest, "read_failed", stageBody}
 	}
 	body := buffer.Bytes()
-	if int64(len(body)) > maxBody {
+	if int64(len(body)) > MaxBody {
 		return nil, tooLarge
 	}
 	if body == nil {
@@ -78,7 +78,7 @@ func readBody(r *http.Request, body []byte, rule *rule) *refusal {
 		return nil
 	}
 	// An operation's own cap never widens the global body ceiling.
-	limit := int64(min(rule.MaxBytes, maxBody))
+	limit := int64(min(rule.MaxBytes, MaxBody))
 	if int64(len(body)) > limit {
 		return &refusal{http.StatusRequestEntityTooLarge, codeTooLarge, "too_large", stageBody}
 	}

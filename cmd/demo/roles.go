@@ -16,7 +16,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
@@ -59,8 +58,16 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 		host.keySet = filepath.Join(folder, assertionSetFile)
 	}
 	site := deployedAddress(siteListen, bind)
+	inventory, err := serviceListen("inventory")
+	if err != nil {
+		return err
+	}
+	orders, err := serviceListen("orders")
+	if err != nil {
+		return err
+	}
 	// The Inventory and Orders loopback addresses carry the internal calls.
-	addresses := []string{site, fetchServices[0].listen, fetchServices[1].listen}
+	addresses := []string{site, inventory, orders}
 	for _, service := range fetchServices {
 		addresses = append(addresses, deployedAddress(service.listen, bind), service.control)
 	}
@@ -96,8 +103,11 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 	}
 	ctx, stop := stopContext(stdin)
 	defer stop()
-	first, last := deployedAddress(fetchServices[0].listen, bind), deployedAddress(fetchServices[len(fetchServices)-1].listen, bind)
-	banner := hostBanner(checks, first, last, site, bind.String())
+	accounts, err := serviceListen("accounts")
+	if err != nil {
+		return err
+	}
+	banner := hostBanner(checks, deployedAddress(inventory, bind), deployedAddress(accounts, bind), site, bind.String())
 	return serveFetch(ctx, dir, listener, shopSite, serviceBinary, accountsBinary, host, checks == builtinChecks, banner)
 }
 
@@ -161,7 +171,7 @@ func gatewayRole(home, fetchIP, certs, tlsCert, tlsKey string) (gatewayHost, err
 			if err != nil {
 				return builtPrograms{}, err
 			}
-			return builtPrograms{gateway: gateway}, buildWebsite(filepath.Join(source.apiward, "dashboard"), filepath.Join(web, "admin"))
+			return builtPrograms{gateway: gateway}, buildWebsite(filepath.Join(source.apiward, "dashboard"), filepath.Join(web, adminFolder))
 		},
 		create: func(programs builtPrograms, out io.Writer) error {
 			return createGatewayState(state, web, programs.gateway, fetch, folder, tlsCert, tlsKey, out)
@@ -178,8 +188,8 @@ func gatewayRole(home, fetchIP, certs, tlsCert, tlsKey string) (gatewayHost, err
 // over TLS on every interface; its baseline sends every API and the shop to
 // the Fetch host.
 func createGatewayState(dir, web, gateway string, fetch netip.Addr, folder, tlsCert, tlsKey string, out io.Writer) error {
-	if _, err := os.Stat(filepath.Join(web, "admin", "index.html")); err != nil {
-		return fmt.Errorf("%s has no admin/index.html: build the Dashboard first", web)
+	if _, err := os.Stat(filepath.Join(web, adminFolder, "index.html")); err != nil {
+		return fmt.Errorf("%s has no %s/index.html: build the Dashboard first", web, adminFolder)
 	}
 	kid, err := signingKeyID(filepath.Join(folder, publicKeyFile))
 	if err != nil {
@@ -195,7 +205,7 @@ func createGatewayState(dir, web, gateway string, fetch netip.Addr, folder, tlsC
 // data listener serves certificate and key over TLS on every interface and
 // the Accounts key is identified by kid.
 func hostSettings(files gatewayFiles, kid string, in func(string) string, certificate, key string) map[string]any {
-	port := strconv.Itoa(int(netip.MustParseAddrPort(dataListen).Port()))
+	port := dataPort()
 	data := map[string]any{
 		// Other hosts reach the shop over TLS on the data port, so every interface is offered.
 		"listen":                net.JoinHostPort("0.0.0.0", port),

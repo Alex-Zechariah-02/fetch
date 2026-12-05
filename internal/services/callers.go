@@ -99,12 +99,17 @@ func single(path, prefix string) bool {
 	return ok
 }
 
+// KeyFile is the file name of the internal call key of the service name.
+func KeyFile(name string) string {
+	return name + ".key"
+}
+
 // ReadKeys reads, from folder, the key file <service>.key of each key that
 // service name holds, each readable by its owner only.
 func ReadKeys(folder, name string) (map[string][]byte, error) {
 	keys := map[string][]byte{}
 	for _, key := range needs(name) {
-		data, err := readBoundedFile(filepath.Join(folder, key+".key"), trusted.Private)
+		data, err := readBoundedFile(filepath.Join(folder, KeyFile(key)), trusted.Private)
 		if err != nil {
 			return nil, fmt.Errorf("reading the %s key: %w", key, err)
 		}

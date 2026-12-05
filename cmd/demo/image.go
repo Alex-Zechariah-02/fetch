@@ -15,6 +15,8 @@ import (
 	"path"
 	"sync"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
 // Where the APIWard image reads its settings, keys and certificates (the
@@ -134,7 +136,7 @@ func health(args []string) error {
 // answers checks that service's control listener answers an unauthenticated
 // request with the service's own refusal.
 func answers(client *http.Client, service demoService) error {
-	response, err := client.Get("http://" + service.control + "/state")
+	response, err := client.Get("http://" + service.control + services.StatePath)
 	if err != nil {
 		return err
 	}

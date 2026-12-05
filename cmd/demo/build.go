@@ -81,11 +81,14 @@ func buildProgram(name, folder, bin string) (string, error) {
 	return output, nil
 }
 
+// adminFolder is the Dashboard build's folder inside the web folder.
+const adminFolder = "admin"
+
 // buildWebsites builds the Dashboard (APIWard's dashboard folder) and the shop
-// (this repository's client folder) into web: admin/ is served by the
+// (this repository's client folder) into web: adminFolder is served by the
 // gateway, demo/ by the demo process.
 func buildWebsites(source sources, web string) error {
-	if err := buildWebsite(filepath.Join(source.apiward, "dashboard"), filepath.Join(web, "admin")); err != nil {
+	if err := buildWebsite(filepath.Join(source.apiward, "dashboard"), filepath.Join(web, adminFolder)); err != nil {
 		return err
 	}
 	return buildWebsite(filepath.Join(source.fetch, "client"), filepath.Join(web, "demo"))

@@ -95,7 +95,7 @@ func block(args []string) (err error) {
 	if err := set.Parse(args); err != nil {
 		return err
 	}
-	if !*local || set.NArg() != 1 || !validSubject(set.Arg(0)) {
+	if !*local || set.NArg() != 1 || !guard.SubjectID(set.Arg(0)) {
 		return errors.New("use: demo block -local [-home H] [-unblock] ACCOUNT")
 	}
 	homeDir, err := homeFolder(*home)
@@ -141,13 +141,13 @@ func block(args []string) (err error) {
 
 // putBlocked replaces the blocked list of every API, trying each one even
 // after a failure; every API that does not take it is named in the error.
-func putBlocked(services []demoService, list []byte, secret string) error {
+func putBlocked(apis []demoService, list []byte, secret string) error {
 	// Ten seconds an API: a listener that never answers is reported, and the rest still update.
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: refuseRedirect}
 	defer client.CloseIdleConnections()
 	var failed error
-	for _, service := range services {
-		if err := putList(client, "http://"+service.control+"/blocked", list, secret); err != nil {
+	for _, service := range apis {
+		if err := putList(client, "http://"+service.control+services.BlockedPath, list, secret); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("%s: %w; its blocked list may be the old one", service.name, err))
 			continue
 		}
