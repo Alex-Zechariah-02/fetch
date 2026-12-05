@@ -235,22 +235,18 @@ func prepareFolder(dir string, files map[string][]byte) error {
 				return fmt.Errorf("not replacing %s: it is not a folder this command made", dir)
 			}
 		}
-		if err := os.RemoveAll(dir); err != nil {
-			return err
-		}
 	}
-	if err := privateDirectory(dir); err != nil {
-		return fmt.Errorf("creating %s: %w", dir, err)
-	}
-	for name, content := range files {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
+	return replaceFolder(dir, func(staged string) error {
+		for name, content := range files {
+			path := filepath.Join(staged, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				return err
+			}
+			// These hold the service secret and signing settings, so only their owner reads them.
+			if err := os.WriteFile(path, content, 0o600); err != nil {
+				return err
+			}
 		}
-		// These hold the service secret and signing settings, so only their owner reads them.
-		if err := os.WriteFile(path, content, 0o600); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }

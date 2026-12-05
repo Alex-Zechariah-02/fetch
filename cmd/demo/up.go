@@ -218,27 +218,13 @@ func removeState(state string) (err error) {
 			return fmt.Errorf("not deleting %s: %w", state, errors.Join(err, oldErr))
 		}
 	}
-	entries, err := os.ReadDir(state)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.Name() == lockFile {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(state, entry.Name())); err != nil {
-			return err
-		}
-	}
+	// Windows cannot rename a folder while a file in it is open.
 	closeErr := lock.Close()
 	locked = false
 	if closeErr != nil {
 		return closeErr
 	}
-	if err := os.Remove(filepath.Join(state, lockFile)); err != nil {
-		return err
-	}
-	if err := os.Remove(state); err != nil {
+	if err := removeFolder(state); err != nil {
 		return err
 	}
 	fmt.Println("Deleted the earlier demonstration state.")

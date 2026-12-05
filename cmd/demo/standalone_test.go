@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/go-jose/go-jose/v4"
@@ -52,5 +54,53 @@ func TestStandaloneIdentity(t *testing.T) {
 	copyIdentity(signed)
 	if signed.Header.Get("X-Gateway-Subject") != "cust-001" || signed.Header.Get("X-Gateway-Roles") != "CUSTOMER" {
 		t.Fatalf("token claims not copied: subject %q, roles %q", signed.Header.Get("X-Gateway-Subject"), signed.Header.Get("X-Gateway-Roles"))
+	}
+}
+
+func TestPrepareFolderKeepsThePreviousRunWhenAWriteFails(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "run")
+	if err := prepareFolder(dir, map[string][]byte{secretFile: []byte("old secret"), signingFile: []byte("old signing")}); err != nil {
+		t.Fatal(err)
+	}
+	// "a" as a file and "a" as the folder of "a/b" cannot both be written.
+	err := prepareFolder(dir, map[string][]byte{"a": []byte("file"), "a/b": []byte("nested")})
+	if err == nil {
+		t.Fatal("a write that cannot succeed replaced the folder")
+	}
+	secret, err := os.ReadFile(filepath.Join(dir, secretFile))
+	if err != nil || string(secret) != "old secret" {
+		t.Fatalf("the previous run's %s does not hold the old secret (error %v)", secretFile, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(dir) {
+		t.Fatalf("the parent folder holds %d entries, want only %s", len(entries), filepath.Base(dir))
+	}
+}
+
+func TestPrepareFolderRestoresAFolderLeftAside(t *testing.T) {
+	t.Parallel()
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "run")
+	aside := filepath.Join(parent, "."+filepath.Base(dir)+".old")
+	if err := os.Mkdir(aside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string][]byte{secretFile: []byte("old secret"), signingFile: []byte("old signing")} {
+		if err := os.WriteFile(filepath.Join(aside, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// "a" as a file and "a" as the folder of "a/b" cannot both be written.
+	err := prepareFolder(dir, map[string][]byte{"a": []byte("file"), "a/b": []byte("nested")})
+	if err == nil {
+		t.Fatal("a write that cannot succeed replaced the folder")
+	}
+	secret, err := os.ReadFile(filepath.Join(dir, secretFile))
+	if err != nil || string(secret) != "old secret" {
+		t.Fatalf("the restored %s does not hold the old secret (error %v)", secretFile, err)
 	}
 }

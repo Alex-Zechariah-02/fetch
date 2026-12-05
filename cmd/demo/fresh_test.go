@@ -1,3 +1,7 @@
+// -fresh deletes an earlier demonstration state only when its identity holds:
+// identified earlier native state is replaced, a folder a file in it keeps
+// open stays whole, and a failed build keeps the earlier state.
+
 package main
 
 import (
@@ -49,6 +53,52 @@ func TestFreshReplacesOnlyIdentifiedEarlierNativeState(t *testing.T) {
 		if !valid && (err == nil || statErr != nil) {
 			t.Error("fresh removed a mismatched directory")
 		}
+	}
+}
+
+// A file held open can stop the rename on Windows: the failed call must keep
+// the state whole, and the next call finishes it.
+func TestFreshKeepsStateWhenAFileIsInUse(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, configFile), []byte(`{"version":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fixture.secret"), []byte("owned old demo secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	config := digestOf(t, filepath.Join(dir, configFile))
+	secret := digestOf(t, filepath.Join(dir, "fixture.secret"))
+	identity := map[string]string{"format": "gateway-demo-1", "directory": dir, "config_sha256": config, "fixture_secret_sha256": secret}
+	if err := os.WriteFile(filepath.Join(dir, identityFile), indented(identity), 0600); err != nil {
+		t.Fatal(err)
+	}
+	heldPath := filepath.Join(dir, "zz-held.log")
+	if err := os.WriteFile(heldPath, []byte("held"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.Open(heldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = removeState(dir)
+	if err == nil {
+		if _, statErr := os.Stat(dir); !errors.Is(statErr, os.ErrNotExist) {
+			t.Error("the state folder exists after removeState")
+		}
+	} else if _, statErr := os.Stat(filepath.Join(dir, identityFile)); statErr != nil {
+		t.Errorf("the failed removal already deleted %s: %v", identityFile, statErr)
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeState(dir); err != nil {
+		t.Fatalf("removeState after the file was released: %v", err)
+	}
+	if _, statErr := os.Stat(dir); !errors.Is(statErr, os.ErrNotExist) {
+		t.Error("the state folder exists after removeState")
 	}
 }
 

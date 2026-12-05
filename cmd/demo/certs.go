@@ -92,29 +92,28 @@ func certs(args []string) error {
 }
 
 // writeFolders writes the new private folder out with one private folder per
-// host. A failed write removes out, so no half-written set of keys is left to
-// be copied.
-func writeFolders(out string, folders map[string]map[string][]byte) (err error) {
-	if err := privateDirectory(out); err != nil {
+// host. A failed write leaves no out folder, and a stopped run leaves no
+// partial out folder.
+func writeFolders(out string, folders map[string]map[string][]byte) error {
+	if _, err := os.Lstat(out); err == nil {
+		return fmt.Errorf("creating a new folder: %s already exists", out)
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("creating a new folder: %w", err)
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, removeFailed(out))
-		}
-	}()
-	for folder, files := range folders {
-		if err := privateDirectory(filepath.Join(out, folder)); err != nil {
-			return err
-		}
-		for name, content := range files {
-			// 0600: only the user running the demo can read the signing key and the TLS keys.
-			if err := os.WriteFile(filepath.Join(out, folder, name), content, 0o600); err != nil {
+	return replaceFolder(out, func(staged string) error {
+		for folder, files := range folders {
+			if err := privateDirectory(filepath.Join(staged, folder)); err != nil {
 				return err
 			}
+			for name, content := range files {
+				// 0600: only the user running the demo can read the signing key and the TLS keys.
+				if err := os.WriteFile(filepath.Join(staged, folder, name), content, 0o600); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // Certificate subject-name and DNS length bounds.

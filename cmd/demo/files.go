@@ -1,10 +1,11 @@
 // Whole-file writes of the demo tool: new export and key files, and
-// replaced operator files; neither leaves a partial file in place.
+// replaced operator files and folders; none leaves a partial result in place.
 
 package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -66,4 +67,95 @@ func replaceFile(path string, data []byte) (err error) {
 	}
 	renamed = true
 	return nil
+}
+
+// replaceFolder fills a staging folder beside target and swaps it into
+// place. The old target stays until the swap succeeds; a run stopped between
+// the two renames leaves the folder aside for the next run to restore. Two
+// callers on one target at the same time are not safe.
+func replaceFolder(target string, fill func(staged string) error) (err error) {
+	parent := filepath.Dir(target)
+	base := filepath.Base(target)
+	staging := filepath.Join(parent, "."+base+".new")
+	aside := filepath.Join(parent, "."+base+".old")
+
+	if _, err := os.Lstat(aside); err == nil {
+		if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {
+			// An earlier run crashed between the two renames: put its folder back.
+			if err := os.Rename(aside, target); err != nil {
+				return err
+			}
+		} else {
+			// An earlier run crashed after the swap: the leftover goes away.
+			if err := os.RemoveAll(aside); err != nil {
+				return err
+			}
+		}
+	}
+
+	// Clear a staging folder an interrupted run left, then build into it.
+	if err := os.RemoveAll(staging); err != nil {
+		return err
+	}
+	if err := privateDirectory(staging); err != nil {
+		return err
+	}
+	if err := fill(staging); err != nil {
+		return errors.Join(err, os.RemoveAll(staging))
+	}
+
+	moved := false
+	if _, err := os.Lstat(target); err == nil {
+		if err := os.Rename(target, aside); err != nil {
+			return errors.Join(err, os.RemoveAll(staging))
+		}
+		moved = true
+	}
+	if err := os.Rename(staging, target); err != nil {
+		if moved {
+			err = errors.Join(err, os.Rename(aside, target))
+		}
+		return errors.Join(err, os.RemoveAll(staging))
+	}
+	if err := syncFolder(parent); err != nil {
+		return err
+	}
+
+	info, statErr := os.Lstat(aside)
+	switch {
+	case errors.Is(statErr, os.ErrNotExist):
+	case statErr != nil:
+		return statErr
+	case info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0:
+		// A link, such as a junction: removing it removes only the link, never the folder it points to.
+		if err := os.Remove(aside); err != nil {
+			return fmt.Errorf("removing the previous %s: %w", aside, err)
+		}
+	default:
+		if err := os.RemoveAll(aside); err != nil {
+			return fmt.Errorf("removing the previous %s: %w", aside, err)
+		}
+	}
+	return nil
+}
+
+// removeFolder deletes target by renaming it to a sibling name, syncing the
+// parent folder, then removing the sibling: a stopped run leaves target
+// whole or gone, never part deleted.
+func removeFolder(target string) error {
+	parent := filepath.Dir(target)
+	base := filepath.Base(target)
+	sibling := filepath.Join(parent, "."+base+".deleted")
+
+	// Clear a sibling an earlier stopped run left there.
+	if err := os.RemoveAll(sibling); err != nil {
+		return err
+	}
+	if err := os.Rename(target, sibling); err != nil {
+		return err
+	}
+	if err := syncFolder(parent); err != nil {
+		return err
+	}
+	return os.RemoveAll(sibling)
 }

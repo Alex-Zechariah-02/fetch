@@ -166,6 +166,69 @@ func TestBuildWebsiteKeepsTheDeployedBuildWhenCopyFails(t *testing.T) {
 	}
 }
 
+// An open file inside target stops os.RemoveAll on Windows: the build keeps
+// target whole, the old build when it fails and the new one when it succeeds.
+func TestBuildWebsiteNeverLeavesAPartialBuild(t *testing.T) {
+	bin := t.TempDir()
+	name, script := "npm", "#!/bin/sh\nexit 0\n"
+	if runtime.GOOS == "windows" {
+		name, script = "npm.cmd", "@echo off\r\nexit /b 0\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	source := t.TempDir()
+	if err := os.Mkdir(filepath.Join(source, "node_modules"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// installed needs node_modules/.package-lock.json no older than package-lock.json.
+	if err := os.WriteFile(filepath.Join(source, "package-lock.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "node_modules", ".package-lock.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(source, "dist"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "dist", "index.html"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "site")
+	if err := os.MkdirAll(filepath.Join(target, "assets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "index.html"), []byte("deployed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held := filepath.Join(target, "assets", "held.js")
+	if err := os.WriteFile(held, []byte("held"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := file.Close(); err != nil {
+			t.Errorf("closing the held file: %v", err)
+		}
+	}()
+	err = buildWebsite(source, target)
+	data, readErr := os.ReadFile(filepath.Join(target, "index.html"))
+	if readErr != nil {
+		t.Fatalf("a build left no readable index.html: %v", readErr)
+	}
+	want := "new"
+	if err != nil {
+		want = "deployed"
+	}
+	if string(data) != want {
+		t.Fatalf("buildWebsite error %v left index.html %q, want %q", err, data, want)
+	}
+}
+
 // failingListener closes its listener but reports err, so Shutdown has a failure to return.
 type failingListener struct {
 	net.Listener

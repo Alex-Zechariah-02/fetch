@@ -108,7 +108,7 @@ func installed(folder string) bool {
 
 // buildWebsite builds the website in folder and replaces target with a copy
 // of its build.
-func buildWebsite(folder, target string) (err error) {
+func buildWebsite(folder, target string) error {
 	// Install unless a finished install is there: a full reinstall on every build is slow.
 	if !installed(folder) {
 		fmt.Println("Installing the", folder, "packages...")
@@ -124,41 +124,13 @@ func buildWebsite(folder, target string) (err error) {
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
-	staged, err := os.MkdirTemp(parent, "."+filepath.Base(target)+"-")
-	if err != nil {
-		return err
-	}
-	swapped := false
-	defer func() {
-		if !swapped {
-			err = errors.Join(err, os.RemoveAll(staged))
-		}
-	}()
 	// Copy beside target first: a failed copy keeps the deployed website.
-	if err := os.CopyFS(staged, os.DirFS(filepath.Join(folder, "dist"))); err != nil {
-		return fmt.Errorf("copying the %s build: %w", folder, err)
-	}
-	info, err := os.Lstat(target)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
-		return err
-	case info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0:
-		// A link, such as a junction to an old build folder: removing it
-		// removes only the link, never the folder it points to.
-		if err := os.Remove(target); err != nil {
-			return err
+	return replaceFolder(target, func(staged string) error {
+		if err := os.CopyFS(staged, os.DirFS(filepath.Join(folder, "dist"))); err != nil {
+			return fmt.Errorf("copying the %s build: %w", folder, err)
 		}
-	default:
-		if err := os.RemoveAll(target); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(staged, target); err != nil {
-		return err
-	}
-	swapped = true
-	return nil
+		return nil
+	})
 }
 
 func npm(dir string, args ...string) error {
