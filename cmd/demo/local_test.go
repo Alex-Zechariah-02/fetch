@@ -23,7 +23,7 @@ func TestLocalBlockedReplacementPersistsForOnlyItsService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := prepareFolder(dir, files); err != nil {
+	if err := prepareOnce(dir, files); err != nil {
 		t.Fatal(err)
 	}
 	replace := func(api, list string) {

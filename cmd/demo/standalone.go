@@ -189,7 +189,7 @@ func copyIdentity(r *http.Request) {
 // upStandalone is demo up -standalone: it builds the services, Accounts and
 // the shop from this repository, makes a new standalone directory in home
 // and runs everything until interrupted. APIWard is neither needed nor built.
-func upStandalone(home string, stdin bool) error {
+func upStandalone(home string, stdin bool) (err error) {
 	if err := checkFree(localAddresses()); err != nil {
 		return err
 	}
@@ -202,9 +202,11 @@ func upStandalone(home string, stdin bool) error {
 	if err != nil {
 		return err
 	}
-	if err := prepareFolder(dir, files); err != nil {
+	lock, err := prepareFolder(dir, files)
+	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
 	ctx, stop := stopContext(stdin)
 	defer stop()
 	return runStandalone(ctx, dir, os.DirFS(shop), services, accounts)
@@ -225,18 +227,23 @@ func stopContext(stdin bool) (ctx context.Context, stop context.CancelFunc) {
 
 // prepareFolder makes dir a new private folder holding files for one run of
 // the services, replacing the previous run's folder: the service secret and
-// the signing settings.
-func prepareFolder(dir string, files map[string][]byte) error {
+// the signing settings. The returned lock keeps a second run from replacing
+// dir until the caller closes it.
+func prepareFolder(dir string, files map[string][]byte) (*os.File, error) {
+	lock, err := lockEarlierDemoFile(filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+".lock"))
+	if err != nil {
+		return nil, fmt.Errorf("another run is using %s: %w", dir, err)
+	}
 	// Only a folder such a run made, which holds its secret and signing
 	// settings, is replaced; anything else in its place is left alone.
 	if _, err := os.Stat(dir); err == nil {
 		for _, name := range []string{secretFile, signingFile} {
 			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-				return fmt.Errorf("not replacing %s: it is not a folder this command made", dir)
+				return nil, errors.Join(fmt.Errorf("not replacing %s: it is not a folder this command made", dir), lock.Close())
 			}
 		}
 	}
-	return replaceFolder(dir, func(staged string) error {
+	if err := replaceFolder(dir, func(staged string) error {
 		for name, content := range files {
 			path := filepath.Join(staged, name)
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -248,5 +255,8 @@ func prepareFolder(dir string, files map[string][]byte) error {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return nil, errors.Join(err, lock.Close())
+	}
+	return lock, nil
 }

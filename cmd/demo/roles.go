@@ -33,7 +33,7 @@ type tlsProfile struct {
 // shop (or takes them from programs), makes a new folder in home for this run
 // and serves everything on bindIP, with checks, until interrupted. Services
 // restart from seed on every run; with measure, in measurement mode.
-func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, stdin bool) error {
+func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, stdin bool) (err error) {
 	bind, err := netip.ParseAddr(bindIP)
 	if err != nil || bind.IsUnspecified() {
 		return errors.New("-role fetch takes -bind: this host's IP address, which the gateway connects to")
@@ -81,9 +81,11 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 	if err != nil {
 		return err
 	}
-	if err := prepareFolder(dir, files); err != nil {
+	lock, err := prepareFolder(dir, files)
+	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
 	shopSite, err := loadWebsite(os.DirFS(shop))
 	if err != nil {
 		return err

@@ -30,7 +30,7 @@ const localFolder = "local"
 // upLocal is demo up -local: it builds the services, Accounts and the shop,
 // makes a new run folder in home with the keys, an empty blocked list and the
 // security logs, and runs everything until interrupted.
-func upLocal(home string, stdin bool) error {
+func upLocal(home string, stdin bool) (err error) {
 	if err := checkFree(localAddresses()); err != nil {
 		return err
 	}
@@ -43,9 +43,11 @@ func upLocal(home string, stdin bool) error {
 	if err != nil {
 		return err
 	}
-	if err := prepareFolder(dir, files); err != nil {
+	lock, err := prepareFolder(dir, files)
+	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
 	site, err := loadWebsite(os.DirFS(shop))
 	if err != nil {
 		return err

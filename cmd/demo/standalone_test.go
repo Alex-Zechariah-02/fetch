@@ -60,11 +60,11 @@ func TestStandaloneIdentity(t *testing.T) {
 func TestPrepareFolderKeepsThePreviousRunWhenAWriteFails(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "run")
-	if err := prepareFolder(dir, map[string][]byte{secretFile: []byte("old secret"), signingFile: []byte("old signing")}); err != nil {
+	if err := prepareOnce(dir, map[string][]byte{secretFile: []byte("old secret"), signingFile: []byte("old signing")}); err != nil {
 		t.Fatal(err)
 	}
 	// "a" as a file and "a" as the folder of "a/b" cannot both be written.
-	err := prepareFolder(dir, map[string][]byte{"a": []byte("file"), "a/b": []byte("nested")})
+	err := prepareOnce(dir, map[string][]byte{"a": []byte("file"), "a/b": []byte("nested")})
 	if err == nil {
 		t.Fatal("a write that cannot succeed replaced the folder")
 	}
@@ -76,8 +76,11 @@ func TestPrepareFolderKeepsThePreviousRunWhenAWriteFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != filepath.Base(dir) {
-		t.Fatalf("the parent folder holds %d entries, want only %s", len(entries), filepath.Base(dir))
+	lock := "." + filepath.Base(dir) + ".lock"
+	for _, entry := range entries {
+		if entry.Name() != filepath.Base(dir) && entry.Name() != lock {
+			t.Errorf("the parent folder holds %s, want only %s and %s", entry.Name(), filepath.Base(dir), lock)
+		}
 	}
 }
 
@@ -95,7 +98,7 @@ func TestPrepareFolderRestoresAFolderLeftAside(t *testing.T) {
 		}
 	}
 	// "a" as a file and "a" as the folder of "a/b" cannot both be written.
-	err := prepareFolder(dir, map[string][]byte{"a": []byte("file"), "a/b": []byte("nested")})
+	err := prepareOnce(dir, map[string][]byte{"a": []byte("file"), "a/b": []byte("nested")})
 	if err == nil {
 		t.Fatal("a write that cannot succeed replaced the folder")
 	}
@@ -103,4 +106,41 @@ func TestPrepareFolderRestoresAFolderLeftAside(t *testing.T) {
 	if err != nil || string(secret) != "old secret" {
 		t.Fatalf("the restored %s does not hold the old secret (error %v)", secretFile, err)
 	}
+}
+
+func TestPrepareFolderRefusesASecondRunWhileTheFirstRuns(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "run")
+	first, err := prepareFolder(dir, map[string][]byte{secretFile: []byte("first secret"), signingFile: []byte("first signing")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := map[string][]byte{secretFile: []byte("second secret"), signingFile: []byte("second signing")}
+	second, err := prepareFolder(dir, next)
+	if err == nil {
+		t.Fatalf("a second run replaced the folder of a run still in progress (closing its lock: %v)", second.Close())
+	}
+	secret, err := os.ReadFile(filepath.Join(dir, secretFile))
+	if err != nil || string(secret) != "first secret" {
+		t.Fatalf("the running run's %s does not hold its secret (error %v)", secretFile, err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareOnce(dir, next); err != nil {
+		t.Fatalf("a run after the first one ended was refused: %v", err)
+	}
+	secret, err = os.ReadFile(filepath.Join(dir, secretFile))
+	if err != nil || string(secret) != "second secret" {
+		t.Fatalf("the next run's %s does not hold its secret (error %v)", secretFile, err)
+	}
+}
+
+// prepareOnce prepares dir for a run that ends at once, releasing its lock.
+func prepareOnce(dir string, files map[string][]byte) error {
+	lock, err := prepareFolder(dir, files)
+	if err != nil {
+		return err
+	}
+	return lock.Close()
 }
