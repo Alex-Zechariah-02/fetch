@@ -6,6 +6,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -27,7 +28,7 @@ func TestStandaloneRoutes(t *testing.T) {
 }
 
 func TestStandaloneIdentity(t *testing.T) {
-	forged := httptest.NewRequest("GET", "/orders/mine", nil)
+	forged := httptest.NewRequest(http.MethodGet, "/orders/mine", nil)
 	forged.Header.Set("X-Gateway-Subject", "ops-001")
 	forged.Header.Set("X-Gateway-Roles", "OPERATIONS")
 	copyIdentity(forged)
@@ -48,7 +49,7 @@ func TestStandaloneIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed := httptest.NewRequest("GET", "/orders/mine", nil)
+	signed := httptest.NewRequest(http.MethodGet, "/orders/mine", nil)
 	signed.Header.Set("Authorization", "Bearer "+token)
 	signed.Header.Set("X-Gateway-Subject", "ops-001")
 	copyIdentity(signed)

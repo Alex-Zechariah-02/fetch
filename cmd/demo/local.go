@@ -158,7 +158,7 @@ func putBlocked(apis []demoService, list []byte, secret string) error {
 
 // putList sends one blocked list to one control address.
 func putList(client *http.Client, address string, list []byte, secret string) error {
-	request, err := http.NewRequest("PUT", address, bytes.NewReader(list))
+	request, err := http.NewRequest(http.MethodPut, address, bytes.NewReader(list))
 	if err != nil {
 		return err
 	}

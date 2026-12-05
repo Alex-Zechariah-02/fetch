@@ -34,7 +34,7 @@ func TestOrderFloodUsesASeparateCustomerAccount(t *testing.T) {
 			w.Write([]byte(`{"token":"controlled-token","expires_at":"2099-01-01T00:00:00Z"}`))
 			return
 		}
-		if r.URL.Path != "/orders" || r.Method != "POST" || r.Header.Get("Authorization") != "Bearer controlled-token" {
+		if r.URL.Path != "/orders" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer controlled-token" {
 			t.Errorf("unexpected flood request: %s %s", r.Method, r.URL.Path)
 		}
 		orders.Add(1)
@@ -152,7 +152,7 @@ func TestKeyOperatorRefusalsAndUnconfirmedReload(t *testing.T) {
 func TestAdminUnknownWriteIsNotRetried(t *testing.T) {
 	var writes atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "GET" {
+		if r.Method == http.MethodGet {
 			w.WriteHeader(http.StatusOK)
 			return
 		}

@@ -40,7 +40,7 @@ func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLa
 // loginWithClient signs email in at the Accounts at origin; visitor, when
 // not empty, is the client address X-Forwarded-For names.
 func loginWithClient(client *http.Client, origin, email, visitor string) (string, time.Time, error) {
-	request, err := http.NewRequest("POST", origin+"/accounts/login", bytes.NewReader(marshal(map[string]string{"email": email, "password": "FetchDemo2026!"})))
+	request, err := http.NewRequest(http.MethodPost, origin+"/accounts/login", bytes.NewReader(marshal(map[string]string{"email": email, "password": "FetchDemo2026!"})))
 	if err != nil {
 		return "", time.Time{}, err
 	}
