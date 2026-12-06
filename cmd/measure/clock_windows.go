@@ -1,3 +1,6 @@
+// Windows sample clock: reads QueryPerformanceCounter and its frequency from
+// kernel32.dll, so short local requests get a nonzero duration.
+
 package main
 
 import (

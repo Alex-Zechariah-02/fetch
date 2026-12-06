@@ -1,5 +1,7 @@
 //go:build !windows
 
+// Sample clock on other platforms: Go's monotonic time in nanoseconds.
+
 package main
 
 import "time"

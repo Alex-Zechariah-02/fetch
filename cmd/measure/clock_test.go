@@ -1,3 +1,6 @@
+// Checks that the platform sample clock never moves backwards and resolves
+// intervals shorter than 100 microseconds.
+
 package main
 
 import (
