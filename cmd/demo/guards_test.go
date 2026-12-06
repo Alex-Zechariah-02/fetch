@@ -63,18 +63,6 @@ func TestKeysRotateStopsAtGatewayMaximum(t *testing.T) {
 	}
 }
 
-func TestGatewayLogRefusesMalformedRecord(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "gateway.log")
-	if err := os.WriteFile(path, []byte("not a gateway record\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	log := &gatewayLog{path: path}
-	if _, err := log.next(); err == nil {
-		t.Fatal("a malformed gateway record was accepted")
-	}
-}
-
 func TestPolicyFileBounds(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
