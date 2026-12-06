@@ -51,8 +51,9 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 			t.Errorf("invalid checkout body: %d %s", w.Code, w.Body)
 		}
 	}
+	stock := inventoryData(t, stockService)
 	stockService.mu.Lock()
-	stockService.data.(*inventory).merchants[4].Open = false
+	stock.merchants[4].Open = false
 	stockService.mu.Unlock()
 	w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "merchant_closed") {
@@ -141,13 +142,16 @@ func TestAccountsSigningReloadAndCredentialWork(t *testing.T) {
 	slots := d.hashing
 	derived := make(chan struct{})
 	d.hashing = derived
-	login := func(email string) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(map[string]string{"email": email, "password": "wrong-password"})
-		return serviceRequest(s, fixture{method: "POST", path: "/accounts/login", body: string(body)})
+	login := func(body string) *httptest.ResponseRecorder {
+		return serviceRequest(s, fixture{method: "POST", path: "/accounts/login", body: body})
 	}
 	for _, email := range []string{"customer1@fetch.test", "nobody@fetch.test"} {
+		body, err := json.Marshal(map[string]string{"email": email, "password": "wrong-password"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		done := make(chan *httptest.ResponseRecorder, 1)
-		go func() { done <- login(email) }()
+		go func() { done <- login(string(body)) }()
 		select {
 		case <-derived:
 			derived <- struct{}{}

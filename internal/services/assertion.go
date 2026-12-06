@@ -180,9 +180,9 @@ func (a *assertions) verify(token string) ([]byte, error) {
 	if _, hasCrit := fields["crit"]; hasCrit {
 		return nil, errors.New("not a compact assertion")
 	}
-	kid, _ := fields["kid"].(string)
+	kid, ok := fields["kid"].(string)
 	key := a.currentKeys()[kid]
-	if key == nil {
+	if !ok || key == nil {
 		return nil, errors.New("unknown key ID")
 	}
 	if fields["alg"] != algorithmOf(key) {

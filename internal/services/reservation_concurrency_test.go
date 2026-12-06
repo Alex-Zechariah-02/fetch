@@ -41,6 +41,7 @@ func reserveRequest(s *Service, method, path, body, key string) *httptest.Respon
 
 func TestReservationConcurrencyAndLatePrepare(t *testing.T) {
 	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	d := inventoryData(t, s)
 	body := `{"merchant":"MER-005","items":[{"item":"ITM-502","quantity":4},{"item":"ITM-502","quantity":4}]}`
 	statuses := make([]int, 2)
 	reserve := func(i int) func() {
@@ -52,15 +53,15 @@ func TestReservationConcurrencyAndLatePrepare(t *testing.T) {
 	if !(statuses[0] == http.StatusOK && statuses[1] == http.StatusConflict || statuses[0] == http.StatusConflict && statuses[1] == http.StatusOK) {
 		t.Fatalf("oversell or duplicate-line undercount: %v", statuses)
 	}
-	if s.data.(*inventory).item("ITM-502").Reserved != 8 {
+	if d.item("ITM-502").Reserved != 8 {
 		t.Fatal("duplicate lines did not reserve their total quantity")
 	}
 	if got := receiptsOf(s, "/internal/reservations"); got[http.StatusOK] != 1 || got[http.StatusConflict] != 1 {
 		t.Fatalf("reservation receipts %v, want one 200 and one 409", got)
 	}
 	winner := fmt.Sprintf("reservation-race-%d", map[bool]int{true: 0, false: 1}[statuses[0] == http.StatusOK])
-	if w := reserveRequest(s, "DELETE", "/internal/reservations/"+winner, "", winner); w.Code != http.StatusOK || s.data.(*inventory).item("ITM-502").Reserved != 0 {
-		t.Fatalf("release of the winner: %d, %d still reserved", w.Code, s.data.(*inventory).item("ITM-502").Reserved)
+	if w := reserveRequest(s, "DELETE", "/internal/reservations/"+winner, "", winner); w.Code != http.StatusOK || d.item("ITM-502").Reserved != 0 {
+		t.Fatalf("release of the winner: %d, %d still reserved", w.Code, d.item("ITM-502").Reserved)
 	}
 	key := "reservation-late-prepare"
 	if w := reserveRequest(s, "DELETE", "/internal/reservations/"+key, "", key); w.Code != http.StatusOK {
@@ -73,6 +74,11 @@ func TestReservationConcurrencyAndLatePrepare(t *testing.T) {
 
 func TestConcurrentCheckoutReplayAndScope(t *testing.T) {
 	stockService, orderService := newCommerce(t)
+	stock := inventoryData(t, stockService)
+	ordersData, ok := orderService.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", orderService.data)
+	}
 	responses := make([]*httptest.ResponseRecorder, 6)
 	calls := make([]func(), len(responses))
 	for i := range calls {
@@ -86,11 +92,11 @@ func TestConcurrentCheckoutReplayAndScope(t *testing.T) {
 			t.Fatal("concurrent checkout did not replay the frozen first result")
 		}
 	}
-	if stockService.data.(*inventory).item("ITM-501").Reserved != 2 || orderService.data.(*orders).wallets["cust-003"] != 4620 {
+	if stock.item("ITM-501").Reserved != 2 || ordersData.wallets["cust-003"] != 4620 {
 		t.Fatal("replay duplicated stock or wallet effects")
 	}
 	seeded := len(seedOrders())
-	if placed := len(orderService.data.(*orders).list) - seeded; placed != 1 {
+	if placed := len(ordersData.list) - seeded; placed != 1 {
 		t.Fatalf("six replays placed %d orders", placed)
 	}
 	if got := receiptsOf(stockService, "/internal/reservations"); got[http.StatusOK] != 1 || len(got) != 1 {
@@ -104,7 +110,7 @@ func TestConcurrentCheckoutReplayAndScope(t *testing.T) {
 	if w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: body, subject: "cust-001", roles: "CUSTOMER", key: "concurrent-same-checkout"}); w.Code != http.StatusCreated {
 		t.Fatalf("checkout key was shared between accounts: %d", w.Code)
 	}
-	if placed := len(orderService.data.(*orders).list) - seeded; placed != 2 || stockService.data.(*inventory).item("ITM-501").Reserved != 4 {
-		t.Fatalf("the other account's checkout placed %d orders in all, %d reserved", placed, stockService.data.(*inventory).item("ITM-501").Reserved)
+	if placed := len(ordersData.list) - seeded; placed != 2 || stock.item("ITM-501").Reserved != 4 {
+		t.Fatalf("the other account's checkout placed %d orders in all, %d reserved", placed, stock.item("ITM-501").Reserved)
 	}
 }

@@ -181,7 +181,10 @@ func TestSupportTicketUnreadableOrdersAnswer(t *testing.T) {
 	for _, answer := range []string{"not json", "{}", `{"order":{}}`} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(answer))
+			if _, err := w.Write([]byte(answer)); err != nil {
+				t.Error(err)
+				return
+			}
 		}))
 		t.Cleanup(server.Close)
 		s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: server.URL})

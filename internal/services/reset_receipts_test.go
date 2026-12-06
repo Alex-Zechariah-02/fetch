@@ -19,10 +19,14 @@ func TestResetClearsDataAndReceiptsTogether(t *testing.T) {
 		wg.Go(func() {
 			serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: `{"subject":"Question","message":"Hello"}`, subject: "cust-001", roles: "CUSTOMER"})
 		})
+		recorder := httptest.NewRecorder()
 		wg.Go(func() {
-			control.ServeHTTP(httptest.NewRecorder(), controlRequest("POST", "/reset"))
+			control.ServeHTTP(recorder, controlRequest("POST", "/reset"))
 		})
 		wg.Wait()
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("reset: %d", recorder.Code)
+		}
 		receipts, _ := s.kept()
 		created := 0
 		for _, receipt := range receipts {

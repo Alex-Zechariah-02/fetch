@@ -32,7 +32,10 @@ func TestVerifyRefusesForgedTokens(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		payload, _ := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": subject, "exp": now.Add(time.Minute).Unix()})
+		payload, err := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": subject, "exp": now.Add(time.Minute).Unix()})
+		if err != nil {
+			t.Fatal(err)
+		}
 		signed, err := signer.Sign(payload)
 		if err != nil {
 			t.Fatal(err)
@@ -77,7 +80,10 @@ func TestVerifyRefusesForgedTokens(t *testing.T) {
 func TestClaimsLeeway(t *testing.T) {
 	now := time.Now()
 	claims := func(exp, nbf time.Time) []byte {
-		payload, _ := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": "cust-001", "exp": exp.Unix(), "nbf": nbf.Unix()})
+		payload, err := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": "cust-001", "exp": exp.Unix(), "nbf": nbf.Unix()})
+		if err != nil {
+			t.Fatal(err)
+		}
 		return payload
 	}
 	for _, tc := range []struct {
@@ -143,7 +149,10 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 	// Claim payload structure, numericDate bounds/fractions, and subject bounds.
 	expFuture := now.Add(time.Hour).Unix()
 	claim := func(sub string, exp any) []byte {
-		data, _ := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": sub, "exp": exp})
+		data, err := json.Marshal(map[string]any{"iss": Issuer, "aud": Audience, "sub": sub, "exp": exp})
+		if err != nil {
+			t.Fatal(err)
+		}
 		return data
 	}
 	for _, tc := range []struct {

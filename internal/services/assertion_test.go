@@ -58,8 +58,11 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		payload, _ := json.Marshal(map[string]any{"iss": issuer, "aud": audience, "sub": "cust-001", "roles": []string{"CUSTOMER"},
+		payload, err := json.Marshal(map[string]any{"iss": issuer, "aud": audience, "sub": "cust-001", "roles": []string{"CUSTOMER"},
 			"method": method, "path": path, "iat": issued.Unix(), "exp": issued.Add(life).Unix(), "jti": "request-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		signed, err := signer.Sign(payload)
 		if err != nil {
 			t.Fatal(err)
@@ -133,8 +136,14 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	private, _ := x509.MarshalPKCS8PrivateKey(signing)
-	settings, _ := json.Marshal(map[string]string{"kid": "fetch-test-a", "private_key_file": filepath.Join(dir, "issuer-key.pem")})
+	private, err := x509.MarshalPKCS8PrivateKey(signing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := json.Marshal(map[string]string{"kid": "fetch-test-a", "private_key_file": filepath.Join(dir, "issuer-key.pem")})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if os.WriteFile(filepath.Join(dir, "issuer-key.pem"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0o600) != nil ||
 		os.WriteFile(filepath.Join(dir, "accounts.json"), settings, 0o600) != nil {
 		t.Fatal("writing the signing settings")

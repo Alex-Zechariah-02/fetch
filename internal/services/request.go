@@ -80,8 +80,8 @@ func strictObject(data []byte) bool {
 				expectName = len(names) > 0 && names[len(names)-1] != nil
 				continue
 			}
-			name, _ := token.(string)
-			if !memberName(name) || slices.Contains(names[top], name) {
+			name, ok := token.(string)
+			if !ok || !memberName(name) || slices.Contains(names[top], name) {
 				return false
 			}
 			names[top] = append(names[top], name)

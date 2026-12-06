@@ -76,10 +76,18 @@ func TestServiceSecuritySettings(t *testing.T) {
 	t.Run("receipt_authorization_flag", func(t *testing.T) {
 		s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
 		r1 := httptest.NewRequest(http.MethodGet, "/inventory/categories", nil)
-		s.ServeHTTP(httptest.NewRecorder(), r1)
+		w1 := httptest.NewRecorder()
+		s.ServeHTTP(w1, r1)
+		if w1.Code != http.StatusOK {
+			t.Fatalf("without Authorization: %d %s", w1.Code, w1.Body)
+		}
 		r2 := httptest.NewRequest(http.MethodGet, "/inventory/categories", nil)
 		r2.Header.Set("Authorization", "Bearer tok")
-		s.ServeHTTP(httptest.NewRecorder(), r2)
+		w2 := httptest.NewRecorder()
+		s.ServeHTTP(w2, r2)
+		if w2.Code != http.StatusOK {
+			t.Fatalf("with Authorization: %d %s", w2.Code, w2.Body)
+		}
 		if len(s.recent.receipts) != 2 {
 			t.Fatalf("got %d receipts, want 2", len(s.recent.receipts))
 		}
@@ -210,7 +218,12 @@ func TestIngressSingleFileReloads(t *testing.T) {
 			}
 			go func(conn net.Conn) {
 				defer conn.Close()
-				if err := conn.(*tls.Conn).Handshake(); err == nil {
+				tlsConn, ok := conn.(*tls.Conn)
+				if !ok {
+					t.Errorf("connection is %T, want *tls.Conn", conn)
+					return
+				}
+				if err := tlsConn.Handshake(); err == nil {
 					_, _ = conn.Write([]byte("ok"))
 				}
 			}(c)

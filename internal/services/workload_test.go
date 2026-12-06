@@ -269,7 +269,10 @@ func TestReportRefusesMixedOrBadPages(t *testing.T) {
 			if tc.status == http.StatusBadGateway {
 				w.WriteHeader(http.StatusBadRequest)
 			}
-			w.Write([]byte(tc.pages[min(served, len(tc.pages)-1)]))
+			if _, err := w.Write([]byte(tc.pages[min(served, len(tc.pages)-1)])); err != nil {
+				t.Errorf("write report page: %v", err)
+				return
+			}
 			served++
 		}))
 		reports := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})

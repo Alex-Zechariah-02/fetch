@@ -36,7 +36,10 @@ func TestGuardRefusesWritableKeyFile(t *testing.T) {
 		pub = filepath.Join(dir, "accounts.pem")
 		keysPath = filepath.Join(dir, KeysFile)
 		blockedPath = filepath.Join(dir, BlockedFile)
-		keys, _ := json.Marshal([]Key{{Kid: "k1", PublicKeyFile: pub}})
+		keys, err := json.Marshal([]Key{{Kid: "k1", PublicKeyFile: pub}})
+		if err != nil {
+			t.Fatal(err)
+		}
 		for p, b := range map[string][]byte{
 			pub:         pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}),
 			keysPath:    keys,

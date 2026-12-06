@@ -30,7 +30,12 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 		if r.Method == "POST" && r.URL.Path == "/internal/reservations" && !prompt.Load() {
 			// Apply a real reservation, then withhold its acknowledgement until
 			// Orders gives up on the call.
-			inventory.ServeHTTP(httptest.NewRecorder(), r)
+			recorder := httptest.NewRecorder()
+			inventory.ServeHTTP(recorder, r)
+			if recorder.Code != http.StatusOK {
+				t.Errorf("reservation: %d %s", recorder.Code, recorder.Body)
+				return
+			}
 			<-r.Context().Done()
 			return
 		}
@@ -42,7 +47,11 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
 		t.Fatalf("timeout: %d %s", w.Code, w.Body)
 	}
-	if len(orderService.data.(*orders).list) != len(seedOrders()) || orderService.data.(*orders).wallets["cust-003"] != 10000 {
+	data, ok := orderService.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", orderService.data)
+	}
+	if len(data.list) != len(seedOrders()) || data.wallets["cust-003"] != 10000 {
 		t.Fatal("uncertain reservation created or charged an order")
 	}
 	refuseRelease.Store(false)

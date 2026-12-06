@@ -178,7 +178,7 @@ func checkClaims(payload []byte, now time.Time) (identity, string) {
 	if josejson.Unmarshal(payload, &claims) != nil || claims == nil {
 		return identity{}, "invalid_claims"
 	}
-	subject, _ := claims["sub"].(string)
+	subject, hasSubject := claims["sub"].(string)
 	expires, hasExpiry := numericDate(claims["exp"])
 	notBefore, validStart := time.Time{}, true
 	if value, present := claims["nbf"]; present {
@@ -187,7 +187,7 @@ func checkClaims(payload []byte, now time.Time) (identity, string) {
 	claimed, hasIssuer := claims["iss"].(string)
 	roles, validRoles := roleClaim(claims)
 	switch {
-	case !SubjectID(subject) || !hasExpiry || !validStart || !hasIssuer || !validRoles:
+	case !hasSubject || !SubjectID(subject) || !hasExpiry || !validStart || !hasIssuer || !validRoles:
 		return identity{}, "invalid_claims"
 	case claimed != Issuer:
 		return identity{}, "wrong_issuer"

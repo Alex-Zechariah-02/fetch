@@ -21,7 +21,13 @@ func TestLogRotates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	waitUntil(t, "the archive", func() bool { files, _ := listRotated(dir, "orders-security.log"); return len(files) == 0 })
+	waitUntil(t, "the archive", func() bool {
+		files, err := listRotated(dir, "orders-security.log")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(files) == 0
+	})
 	l.close()
 	packed, err := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
 	if err != nil || len(packed) < 2 {
@@ -53,7 +59,13 @@ func TestLogUpgradesEarlierFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the earlier files archived", func() bool { files, _ := listRotated(dir, "orders-security.log"); return len(files) == 0 })
+	waitUntil(t, "the earlier files archived", func() bool {
+		files, err := listRotated(dir, "orders-security.log")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(files) == 0
+	})
 	l.close()
 	archived, err := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
 	if err != nil || len(archived) != 3 || count(records(t, dir), "log.archived") != 3 {
@@ -122,9 +134,14 @@ func TestLogRotationFailure(t *testing.T) {
 	if refused == nil {
 		t.Fatal("commits past twice the bound were admitted")
 	}
-	moved, _ := listRotated(dir, "orders-security.log")
+	moved, err := listRotated(dir, "orders-security.log")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range moved {
-		os.Remove(f.path())
+		if err := os.Remove(f.path()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	waitUntil(t, "writing again", func() bool { return admit(l, "GET") == nil })
 }

@@ -38,10 +38,22 @@ func newProtectedStack(t *testing.T) protectedStack {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	private, _ := x509.MarshalPKCS8PrivateKey(key)
-	public, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	settings, _ := json.Marshal(map[string]string{"kid": "fetch-test-a", "private_key_file": filepath.Join(dir, "issuer-key.pem")})
-	keys, _ := json.Marshal([]guard.Key{{Kid: "fetch-test-a", PublicKeyFile: filepath.Join(dir, "issuer.pem")}})
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := json.Marshal(map[string]string{"kid": "fetch-test-a", "private_key_file": filepath.Join(dir, "issuer-key.pem")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := json.Marshal([]guard.Key{{Kid: "fetch-test-a", PublicKeyFile: filepath.Join(dir, "issuer.pem")}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, content := range map[string][]byte{
 		"issuer-key.pem":  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}),
 		"issuer.pem":      pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}),

@@ -147,7 +147,10 @@ func TestServiceCommandLifecycle(t *testing.T) {
 		}
 		api, control := startAddresses(t, line)
 		addresses[name] = api
-		request, _ := http.NewRequest("GET", "http://"+control+"/state", nil)
+		request, err := http.NewRequest(http.MethodGet, "http://"+control+"/state", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		request.Header.Set("Authorization", "Bearer "+string(testSecret))
 		response, err := client.Do(request)
 		if err != nil {
@@ -158,7 +161,10 @@ func TestServiceCommandLifecycle(t *testing.T) {
 			t.Fatalf("%s readiness: %d", name, response.StatusCode)
 		}
 		paths := map[string]string{"inventory": "/inventory/categories", "orders": "/orders/wallet", "reports": "/reports/summary", "support": "/support/mine", "accounts": "/accounts/me"}
-		request, _ = http.NewRequest("GET", "http://"+api+paths[name], nil)
+		request, err = http.NewRequest(http.MethodGet, "http://"+api+paths[name], nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		request.Header.Set("X-Gateway-Subject", "cust-001")
 		request.Header.Set("X-Gateway-Roles", "CUSTOMER")
 		if name == "reports" {

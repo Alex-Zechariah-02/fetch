@@ -37,11 +37,17 @@ func makeEdAssertionKey(t *testing.T) (ed25519.PrivateKey, string, map[string]an
 
 func signTestAssertion(t *testing.T, priv ed25519.PrivateKey, kid, aud, method, path string, now time.Time) string {
 	t.Helper()
-	hdr, _ := json.Marshal(map[string]string{"alg": "EdDSA", "kid": kid, "typ": "JWT"})
-	pay, _ := json.Marshal(map[string]any{
+	hdr, err := json.Marshal(map[string]string{"alg": "EdDSA", "kid": kid, "typ": "JWT"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pay, err := json.Marshal(map[string]any{
 		"iss": assertionIssuer, "aud": aud, "sub": "alice", "roles": []string{"CUSTOMER"},
 		"method": method, "path": path, "iat": now.Unix(), "exp": now.Add(30 * time.Second).Unix(),
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	input := base64.RawURLEncoding.EncodeToString(hdr) + "." + base64.RawURLEncoding.EncodeToString(pay)
 	sig := ed25519.Sign(priv, []byte(input))
 	return input + "." + base64.RawURLEncoding.EncodeToString(sig)

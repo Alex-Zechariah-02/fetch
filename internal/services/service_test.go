@@ -99,12 +99,15 @@ func TestInventoryStateResetAndLimits(t *testing.T) {
 	if w.Code != http.StatusOK || w.Header().Get("X-Service") != "inventory" || stateSum(t, s) != before || len(s.recent.receipts) != 0 {
 		t.Fatalf("reset: %d %s", w.Code, w.Body)
 	}
-	for _, item := range s.data.(*inventory).items {
+	for _, item := range inventoryData(t, s).items {
 		view := publicItem(item)
 		if view.Description == "" {
 			t.Errorf("missing description for %s", view.ID)
 		}
-		data, _ := json.Marshal(view)
+		data, err := json.Marshal(view)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if bytes.Contains(data, []byte(`"stock":`)) || bytes.Contains(data, []byte(`"reserved":`)) {
 			t.Fatalf("public stock leak: %s", data)
 		}
@@ -114,6 +117,7 @@ func TestInventoryStateResetAndLimits(t *testing.T) {
 func TestInventoryReservationTransactions(t *testing.T) {
 	secret := testKeyset["orders"]
 	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	d := inventoryData(t, s)
 	call := func(method, path, body, key string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
@@ -133,7 +137,7 @@ func TestInventoryReservationTransactions(t *testing.T) {
 	if w = call("POST", "/internal/reservations", body, "reservation-first-01"); w.Code != http.StatusOK || w.Body.String() != first {
 		t.Fatalf("duplicate reservation: %d %s", w.Code, w.Body)
 	}
-	if s.data.(*inventory).item("ITM-501").Reserved != 2 {
+	if d.item("ITM-501").Reserved != 2 {
 		t.Fatal("duplicate reservation applied twice")
 	}
 	if w = call("POST", "/internal/reservations", strings.ReplaceAll(body, `"quantity":2`, `"quantity":3`), "reservation-first-01"); w.Code != http.StatusConflict {
@@ -142,7 +146,7 @@ func TestInventoryReservationTransactions(t *testing.T) {
 	if w = call("POST", "/internal/reservations", `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1},{"item":"ITM-503","quantity":1}]}`, "reservation-out-of-stock"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"field":"items[1].item"`) {
 		t.Fatalf("out of stock: %d %s", w.Code, w.Body)
 	}
-	if s.data.(*inventory).item("ITM-501").Reserved != 2 {
+	if d.item("ITM-501").Reserved != 2 {
 		t.Fatal("failed multi-item reservation half-applied")
 	}
 	for range 2 {
@@ -150,7 +154,7 @@ func TestInventoryReservationTransactions(t *testing.T) {
 			t.Fatalf("release: %d %s", w.Code, w.Body)
 		}
 	}
-	if s.data.(*inventory).item("ITM-501").Reserved != 0 {
+	if d.item("ITM-501").Reserved != 0 {
 		t.Fatal("release did not restore stock")
 	}
 }

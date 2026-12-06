@@ -80,7 +80,11 @@ func TestReportsRecordCallerCancellation(t *testing.T) {
 	request := httptest.NewRequest("GET", "/reports/summary", nil).WithContext(ctx)
 	request.Header.Set("X-Gateway-Subject", "ops-01")
 	request.Header.Set("X-Gateway-Roles", "OPERATIONS")
-	reportService.ServeHTTP(httptest.NewRecorder(), request)
+	recorder := httptest.NewRecorder()
+	reportService.ServeHTTP(recorder, request)
+	if recorder.Code != 499 {
+		t.Fatalf("caller cancellation: %d %s", recorder.Code, recorder.Body)
+	}
 	server.Close()
 	outage := serviceRequest(reportService, fixture{method: "GET", path: "/reports/summary", subject: "ops-01", roles: "OPERATIONS"})
 	if outage.Code != http.StatusServiceUnavailable || !strings.Contains(outage.Body.String(), "orders_unavailable") {

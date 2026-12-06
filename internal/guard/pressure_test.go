@@ -162,8 +162,13 @@ func TestRecordDurationsInMilliseconds(t *testing.T) {
 	})
 	handler := g.Wrap(slow)
 	start := time.Now()
-	for range 3 {
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/ping", nil))
+	want := []int{http.StatusOK, http.StatusOK, http.StatusTooManyRequests}
+	for i := range 3 {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/ping", nil))
+		if recorder.Code != want[i] {
+			t.Fatalf("request %d answered %d, want %d", i, recorder.Code, want[i])
+		}
 	}
 	elapsed := float64(time.Since(start)) / float64(time.Millisecond)
 	g.log.close()

@@ -80,8 +80,11 @@ func TestAssertionKeyFixesAlgorithm(t *testing.T) {
 	// hour is refused, however valid its signature.
 	claimsFor := func(life time.Duration) []byte {
 		now := time.Now()
-		payload, _ := json.Marshal(map[string]any{"iss": "apiward", "aud": "orders", "sub": "cust-001", "roles": []string{"CUSTOMER"},
+		payload, err := json.Marshal(map[string]any{"iss": "apiward", "aud": "orders", "sub": "cust-001", "roles": []string{"CUSTOMER"},
 			"method": "GET", "path": "/orders/wallet", "iat": now.Unix(), "exp": now.Add(life).Unix(), "jti": "r1"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		return payload
 	}
 	for life, admitted := range map[time.Duration]bool{30 * time.Second: true, time.Hour: false} {

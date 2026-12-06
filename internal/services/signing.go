@@ -115,7 +115,9 @@ func loadSigningKey(file string) (signingSettings, stamp, *rsa.PrivateKey, error
 		if err != nil {
 			return settings, stamp{}, nil, err
 		}
-		key, _ = parsed.(*rsa.PrivateKey)
+		if rsaKey, ok := parsed.(*rsa.PrivateKey); ok {
+			key = rsaKey
+		}
 	case "RSA PRIVATE KEY":
 		key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
 		if err != nil {

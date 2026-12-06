@@ -38,7 +38,10 @@ func makeTestCAAndPair(t *testing.T, cn string) (caPEM, serverCertPEM, serverKey
 	if err != nil {
 		t.Fatal(err)
 	}
-	caCert, _ := x509.ParseCertificate(caDER)
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
 	caPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
 
 	issue := func(name string, serial int64, usage x509.ExtKeyUsage) ([]byte, []byte) {
@@ -106,7 +109,12 @@ func TestIngressCertificateReload(t *testing.T) {
 			}
 			go func(conn net.Conn) {
 				defer conn.Close()
-				if err := conn.(*tls.Conn).Handshake(); err == nil {
+				tlsConn, ok := conn.(*tls.Conn)
+				if !ok {
+					t.Errorf("connection is %T, want *tls.Conn", conn)
+					return
+				}
+				if err := tlsConn.Handshake(); err == nil {
 					_, _ = conn.Write([]byte("ok"))
 				}
 			}(c)

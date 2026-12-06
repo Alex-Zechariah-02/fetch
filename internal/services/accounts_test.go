@@ -36,7 +36,10 @@ func accountService(t *testing.T) (*Service, *rsa.PrivateKey, string) {
 	if err = os.WriteFile(private, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	document, _ := json.Marshal(map[string]string{"kid": "fetch-test-a", "private_key_file": private})
+	document, err := json.Marshal(map[string]string{"kid": "fetch-test-a", "private_key_file": private})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err = os.WriteFile(settings, document, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +53,10 @@ func accountService(t *testing.T) (*Service, *rsa.PrivateKey, string) {
 func TestAccountsTokensAndProfiles(t *testing.T) {
 	s, key, _ := accountService(t)
 	for _, user := range Users() {
-		body, _ := json.Marshal(map[string]string{"email": user.Email, "password": "FetchDemo2026!"})
+		body, err := json.Marshal(map[string]string{"email": user.Email, "password": "FetchDemo2026!"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		w := serviceRequest(s, fixture{method: "POST", path: "/accounts/login", body: string(body)})
 		if w.Code != http.StatusOK || w.Header().Get("X-Service") != "accounts" {
 			t.Fatalf("login %s: status %d, service %q", user.ID, w.Code, w.Header().Get("X-Service"))
@@ -94,8 +100,14 @@ func TestAccountsTokensAndProfiles(t *testing.T) {
 			}
 		}
 	}
-	state, _ := json.Marshal(mustState(t, s))
-	receipts, _ := json.Marshal(s.recent.receipts)
+	state, err := json.Marshal(mustState(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipts, err := json.Marshal(s.recent.receipts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, secret := range []string{"FetchDemo2026!", "PRIVATE KEY", `"token":`, `"password":`} {
 		if strings.Contains(string(state), secret) || strings.Contains(string(receipts), secret) {
 			t.Fatalf("Accounts control data leaked secret %d", i)

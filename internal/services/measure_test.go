@@ -30,7 +30,11 @@ func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Mode != "count" || got.Total != maxReceipts+2 || got.ByStatus[http.StatusOK] != maxReceipts+1 || got.ByStatus[http.StatusNotFound] != 1 {
 		t.Fatalf("receipt counts: %s", w.Body)
 	}
-	orders.Control(testSecret).ServeHTTP(httptest.NewRecorder(), controlRequest("POST", "/reset"))
+	reset := httptest.NewRecorder()
+	orders.Control(testSecret).ServeHTTP(reset, controlRequest("POST", "/reset"))
+	if reset.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", reset.Code, reset.Body)
+	}
 	w = httptest.NewRecorder()
 	orders.Control(testSecret).ServeHTTP(w, controlRequest("GET", "/receipts"))
 	got = counts{}
@@ -67,7 +71,11 @@ func TestReceiptsKeepNewest(t *testing.T) {
 			t.Fatalf("receipt %d has seq %d, want %d", i, receipt.Seq, extra+1+i)
 		}
 	}
-	support.Control(testSecret).ServeHTTP(httptest.NewRecorder(), controlRequest("POST", "/reset"))
+	reset := httptest.NewRecorder()
+	support.Control(testSecret).ServeHTTP(reset, controlRequest("POST", "/reset"))
+	if reset.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", reset.Code, reset.Body)
+	}
 	serviceRequest(support, fixture{method: "GET", path: "/nowhere"})
 	if len(support.recent.receipts) != 1 || support.recent.receipts[0].Seq != 1 || support.recent.dropped != 0 {
 		t.Fatalf("after reset: %d receipts, first seq %d, dropped %d", len(support.recent.receipts), support.recent.receipts[0].Seq, support.recent.dropped)
@@ -136,11 +144,15 @@ func TestMeasureBoundsData(t *testing.T) {
 	next := nextNumber(seedOrders())
 	place(run, 2*measureOrders)
 	ids := listed(run)
+	data, ok := run.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", run.data)
+	}
 	first, last := ids[len(ids)-seed-1], ids[0]
-	if len(ids) != seed+measureOrders || len(run.data.(*orders).reservations) != measureOrders ||
+	if len(ids) != seed+measureOrders || len(data.reservations) != measureOrders ||
 		first != fmt.Sprintf("ORD-%04d", next+measureOrders) || last != fmt.Sprintf("ORD-%04d", next+2*measureOrders-1) ||
 		ids[len(ids)-1] != seedOrders()[0].ID {
-		t.Fatalf("measured run holds %d orders (%s to %s), %d reservations", len(ids), first, last, len(run.data.(*orders).reservations))
+		t.Fatalf("measured run holds %d orders (%s to %s), %d reservations", len(ids), first, last, len(data.reservations))
 	}
 	// Outside measurement mode the bound is larger and stays below the
 	// reports' bound.
