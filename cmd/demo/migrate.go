@@ -150,7 +150,10 @@ func checkNoneRefused(name string) error {
 		return errors.New("the import report has no refused list")
 	}
 	if len(*report.Refused) > 0 {
-		refused, _ := json.Marshal(*report.Refused)
+		refused, err := json.Marshal(*report.Refused)
+		if err != nil {
+			return fmt.Errorf("encoding the refused operations: %w", err)
+		}
 		return fmt.Errorf("%d operations refused: %s", len(*report.Refused), refused)
 	}
 	return nil

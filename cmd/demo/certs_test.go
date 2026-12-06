@@ -134,7 +134,10 @@ func TestCertsImageSettings(t *testing.T) {
 	// Mount the folder and a state folder where the image has them.
 	settings := string(data)
 	for image, local := range map[string]string{imageConfig: gateway, imageState: t.TempDir()} {
-		quoted, _ := json.Marshal(local)
+		quoted, err := json.Marshal(local)
+		if err != nil {
+			t.Fatal(err)
+		}
 		settings = strings.ReplaceAll(settings, `"`+image+`/`, strings.TrimSuffix(string(quoted), `"`)+`/`)
 	}
 	if strings.Contains(settings, `"/etc/`) || strings.Contains(settings, `"/var/`) {
@@ -195,8 +198,11 @@ func signedAssertion(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	payload, _ := json.Marshal(map[string]any{"iss": "apiward", "aud": "support", "sub": "cust-001", "roles": []string{"CUSTOMER"},
+	payload, err := json.Marshal(map[string]any{"iss": "apiward", "aud": "support", "sub": "cust-001", "roles": []string{"CUSTOMER"},
 		"method": "GET", "path": "/support/mine", "iat": now.Unix(), "exp": now.Add(30 * time.Second).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	signed, err := signer.Sign(payload)
 	if err != nil {
 		t.Fatal(err)

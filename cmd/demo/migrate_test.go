@@ -58,13 +58,21 @@ func TestMigrationMatchesBaseline(t *testing.T) {
 	}
 	got := map[string]map[string]any{}
 	for _, op := range migrated.Operations {
-		got[op["id"].(string)] = op
+		id, ok := op["id"].(string)
+		if !ok {
+			t.Fatalf("migrated operation id is %T, want string", op["id"])
+		}
+		got[id] = op
 	}
 	if len(got) != len(baseline.Operations) {
 		t.Fatalf("migrated %d operations, the baseline has %d", len(got), len(baseline.Operations))
 	}
 	for _, want := range baseline.Operations {
-		op, found := got[want["id"].(string)]
+		id, ok := want["id"].(string)
+		if !ok {
+			t.Fatalf("baseline operation id is %T, want string", want["id"])
+		}
+		op, found := got[id]
 		if !found {
 			t.Errorf("%s: not migrated", want["id"])
 			continue
@@ -81,8 +89,15 @@ func TestMigrationMatchesBaseline(t *testing.T) {
 			}
 		}
 		if body, ok := want["body"].(map[string]any); ok {
-			gotBody, _ := op["body"].(map[string]any)
-			if gotSchema, _ := json.Marshal(gotBody["schema"]); string(gotSchema) != mustJSON(t, body["schema"]) {
+			gotBody, ok := op["body"].(map[string]any)
+			if !ok {
+				t.Fatalf("%s: body is %T, want an object", want["id"], op["body"])
+			}
+			gotSchema, err := json.Marshal(gotBody["schema"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(gotSchema) != mustJSON(t, body["schema"]) {
 				t.Errorf("%s: body schema %s differs from the baseline", want["id"], gotSchema)
 			}
 		}

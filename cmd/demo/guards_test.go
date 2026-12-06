@@ -1,5 +1,6 @@
 // Demo tool guards: the Fetch host's bind address, the gateway's trusted-key
-// maximum, the policy file's read bound, and reported sign-out and cleanup failures.
+// maximum, the policy file's read bound, malformed gateway log records, and
+// reported sign-out and cleanup failures.
 
 package main
 
@@ -53,8 +54,24 @@ func TestKeysRotateStopsAtGatewayMaximum(t *testing.T) {
 	if err != nil || !bytes.Equal(after, config) {
 		t.Fatal("a refused rotation changed the settings")
 	}
-	if matches, _ := filepath.Glob(filepath.Join(dir, "fetch-*")); len(matches) != 0 {
+	matches, err := filepath.Glob(filepath.Join(dir, "fetch-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
 		t.Fatalf("a refused rotation wrote keys %v", matches)
+	}
+}
+
+func TestGatewayLogRefusesMalformedRecord(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "gateway.log")
+	if err := os.WriteFile(path, []byte("not a gateway record\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := &gatewayLog{path: path}
+	if _, err := log.next(); err == nil {
+		t.Fatal("a malformed gateway record was accepted")
 	}
 }
 

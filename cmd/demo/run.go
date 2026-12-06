@@ -12,9 +12,7 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
@@ -41,15 +39,13 @@ func run(args []string) (runErr error) {
 	if *web == "" || *gateway == "" || *serviceBinary == "" || *accountsBinary == "" {
 		return errors.New("-web, -gateway, -services and -accounts are required")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := stopContext(*stdin)
 	defer stop()
-	if *stdin {
-		go func() {
-			io.Copy(io.Discard, os.Stdin)
-			stop()
-		}()
+	result := runDemo(ctx, dir, *web, *gateway, *serviceBinary, *accountsBinary, *direct, nil)
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+		return errors.Join(result, cause)
 	}
-	return runDemo(ctx, dir, *web, *gateway, *serviceBinary, *accountsBinary, *direct, nil)
+	return result
 }
 
 // runDemo is run's work: it serves the shop in web/demo itself and stops

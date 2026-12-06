@@ -26,13 +26,13 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 		case "POST /admin/session":
 			http.SetCookie(w, &http.Cookie{Name: adminSessionCookie, Value: "session"})
 			w.WriteHeader(http.StatusCreated)
-			w.Write([]byte(`{"csrf_token":"csrf"}`))
+			writeAnswer(t, w, `{"csrf_token":"csrf"}`)
 			return
 		case "DELETE /admin/session":
 			w.WriteHeader(http.StatusNoContent)
 			return
 		case "GET /admin/status":
-			w.Write([]byte(status))
+			writeAnswer(t, w, status)
 			return
 		case "GET /admin/policy":
 			if strings.Contains(status, `"confirmed":2`) {
@@ -49,14 +49,14 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 			return
 		case "GET /admin/provisional":
 			w.Header().Set("ETag", `"p2"`)
-			w.Write([]byte(`{"activation":{"revision":2}}`))
+			writeAnswer(t, w, `{"activation":{"revision":2}}`)
 			return
 		}
 		changes = append(changes, route)
 		switch route {
 		case "POST /admin/candidates":
 			w.WriteHeader(http.StatusCreated)
-			w.Write([]byte(`{"candidate":{"id":7,"checksum":"c"}}`))
+			writeAnswer(t, w, `{"candidate":{"id":7,"checksum":"c"}}`)
 		case "POST /admin/provisional":
 			w.Header().Set("ETag", `"r1"`)
 			writeAnswer(t, w, `{"provisional":2}`)

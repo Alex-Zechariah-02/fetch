@@ -31,7 +31,10 @@ func TestOrderFloodUsesASeparateCustomerAccount(t *testing.T) {
 			}
 			signedIn <- body.Email
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"token":"controlled-token","expires_at":"2099-01-01T00:00:00Z"}`))
+			if _, err := w.Write([]byte(`{"token":"controlled-token","expires_at":"2099-01-01T00:00:00Z"}`)); err != nil {
+				t.Error(err)
+				return
+			}
 			return
 		}
 		if r.URL.Path != "/orders" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer controlled-token" {
@@ -131,7 +134,10 @@ func TestKeyOperatorRefusalsAndUnconfirmedReload(t *testing.T) {
 			t.Fatalf("retired %s", kid)
 		}
 	}
-	after, _ := os.ReadFile(filepath.Join(dir, configFile))
+	after, err := os.ReadFile(filepath.Join(dir, configFile))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(before) != string(after) {
 		t.Fatal("refused retirement changed operator settings")
 	}
@@ -140,12 +146,26 @@ func TestKeyOperatorRefusalsAndUnconfirmedReload(t *testing.T) {
 	if _, err := changeKeys(dir, newAdminClientAt(strings.TrimPrefix(server.URL, "http://")), "rotate", ""); err == nil {
 		t.Fatal("unconfirmed reload reported success")
 	}
-	signing, _ := os.ReadFile(filepath.Join(dir, signingFile))
+	signing, err := os.ReadFile(filepath.Join(dir, signingFile))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(string(signing), `"kid":"active"`) {
 		t.Fatal("Accounts switched before gateway reload was confirmed")
 	}
 	if err := checkDemo(dir); err != nil {
 		t.Fatalf("authorized settings update lost deployment identity: %v", err)
+	}
+	malformed := operatorTestState(t)
+	settings := []byte(`{"gateway":{"jwt":{"keys":[{"kid":"old","public_key_file":1}]}}}`)
+	if err := os.WriteFile(filepath.Join(malformed, configFile), settings, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := identifyDemo(malformed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := changeKeys(malformed, newAdminClient(), "retire", "old"); err == nil || !strings.Contains(err.Error(), "invalid trusted key entry") {
+		t.Fatalf("retiring a key without its public key file: %v", err)
 	}
 }
 
@@ -157,7 +177,12 @@ func TestAdminUnknownWriteIsNotRetried(t *testing.T) {
 			return
 		}
 		if writes.Add(1) == 1 {
-			connection, _, err := w.(http.Hijacker).Hijack()
+			hijacker, ok := w.(http.Hijacker)
+			if !ok {
+				t.Error("response writer does not implement http.Hijacker")
+				return
+			}
+			connection, _, err := hijacker.Hijack()
 			if err != nil {
 				t.Error(err)
 				return

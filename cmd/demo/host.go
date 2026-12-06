@@ -147,13 +147,17 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	running, cancel := context.WithCancel(ctx)
-	defer cancel()
+	running, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	ready := make(chan struct{})
 	// The run's single result is buffered, so its goroutine never blocks if up reads it later.
 	finished := make(chan error, 1)
 	go func() {
-		finished <- h.run(running, programs, func() { close(ready) })
+		err := h.run(running, programs, func() { close(ready) })
+		if cause := context.Cause(running); cause != nil && !errors.Is(cause, context.Canceled) {
+			err = errors.Join(err, cause)
+		}
+		finished <- err
 	}()
 	// The run reports ready after admission; its 30s deadline or an interrupt ends a stuck start.
 	select {
@@ -163,7 +167,7 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 	}
 
 	if err := prepareGateway(h.state, programs.gateway, secret, password); err != nil {
-		cancel()
+		cancel(nil)
 		return errors.Join(err, <-finished)
 	}
 	printSignIns()
@@ -172,7 +176,9 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 		// Every password prompt is answered; the rest of the input only
 		// signals the stop.
 		go func() {
-			io.Copy(io.Discard, stdinLines)
+			if _, err := io.Copy(io.Discard, stdinLines); err != nil {
+				cancel(fmt.Errorf("standard input: %w", err))
+			}
 			stop()
 		}()
 	}

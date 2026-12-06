@@ -98,7 +98,10 @@ func TestPairedMeasurementChecksIdentityAndAnswers(t *testing.T) {
 			w.Header().Set("X-Request-Id", "synthetic-reference")
 		}
 		w.Header().Set("X-Service", "orders")
-		w.Write([]byte(`{"balance_sen":10000}`))
+		if _, err := w.Write([]byte(`{"balance_sen":10000}`)); err != nil {
+			t.Error(err)
+			return
+		}
 	}))
 	defer server.Close()
 	conditions := []condition{{"direct", server.URL + "/direct", ""}, {"builtin", server.URL + "/builtin", "token-builtin"}, {"gateway", server.URL + "/gateway", "token-gateway"}}
@@ -131,7 +134,10 @@ func TestMeasurementRefusesIncompleteOrNonEquivalentAnswers(t *testing.T) {
 				return
 			}
 			w.Header().Set("X-Request-Id", "synthetic-reference")
-			w.Write([]byte(body))
+			if _, err := w.Write([]byte(body)); err != nil {
+				t.Error(err)
+				return
+			}
 		}))
 		_, err := measure(server.Client(), pair(server.URL), "cust-001", 1)
 		server.Close()

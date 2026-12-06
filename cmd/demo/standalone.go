@@ -92,6 +92,9 @@ func serveFetch(ctx context.Context, dir string, listener net.Listener, handler 
 		select {
 		case <-ctx.Done():
 			fmt.Println("stopping")
+			if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+				return cause
+			}
 			return nil
 		case err := <-served:
 			return fmt.Errorf("the shop server stopped (%v)", err)
@@ -213,12 +216,20 @@ func upStandalone(home string, stdin bool) (err error) {
 }
 
 // stopContext ends on an interrupt or SIGTERM and, with stdin, also when
-// standard input closes. The caller calls stop when done.
+// standard input closes; a read error is the context's cause. The caller
+// calls stop when done.
 func stopContext(stdin bool) (ctx context.Context, stop context.CancelFunc) {
-	ctx, stop = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithCancelCause(signals)
+	stop = func() {
+		cancel(nil)
+		stopSignals()
+	}
 	if stdin {
 		go func() {
-			io.Copy(io.Discard, stdinLines)
+			if _, err := io.Copy(io.Discard, stdinLines); err != nil {
+				cancel(fmt.Errorf("standard input: %w", err))
+			}
 			stop()
 		}()
 	}

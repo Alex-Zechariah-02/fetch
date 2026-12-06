@@ -178,8 +178,8 @@ type event struct {
 
 // line is the event as name=value pairs, leaving out absent and empty fields.
 func (e event) line() string {
-	kind, _ := json.Marshal(e.Kind)
-	request, _ := json.Marshal(e.RequestID)
+	kind := marshal(e.Kind)
+	request := marshal(e.RequestID)
 	values := []struct {
 		name string
 		raw  json.RawMessage

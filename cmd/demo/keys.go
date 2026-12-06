@@ -166,14 +166,18 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (string, err
 			return "", errors.New("cannot retire the current Accounts signing key")
 		}
 		kept, found := []any{}, false
+		invalidEntry := errors.New("invalid trusted key entry")
 		for _, value := range trusted {
 			entry, ok := value.(map[string]any)
 			if !ok {
-				return "", errors.New("invalid trusted key entry")
+				return "", invalidEntry
 			}
 			if entry["kid"] == kid {
 				found = true
-				retired, _ = entry["public_key_file"].(string)
+				retired, ok = entry["public_key_file"].(string)
+				if !ok {
+					return "", invalidEntry
+				}
 			} else {
 				kept = append(kept, value)
 			}
