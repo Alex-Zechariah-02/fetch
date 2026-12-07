@@ -28,6 +28,13 @@ const genesisConfirmed = 1
 
 const passwordPrompt = "Password of the Dashboard administrator " + upAdmin + " (not shown): "
 
+var (
+	errActivationWaiting = errors.New("a policy activation waits for confirmation")
+	errNoRevision        = errors.New("the gateway status has no valid confirmed revision")
+	errPolicyMismatch    = errors.New("does not match")
+	errStoredUnreadable  = errors.New("the gateway could not read its stored policy")
+)
+
 func prepareGateway(state, gateway, secret, password string) error {
 	admin := newAdminClient()
 	mode, err := admin.health()
@@ -123,10 +130,10 @@ func (a *adminClient) finishBaseline(state string) error {
 		return err
 	}
 	if current.Provisional != 0 {
-		return fmt.Errorf("a policy activation waits for confirmation until %s: confirm or roll it back on the Dashboard's Changes page, then start the demonstration again", current.Deadline.Local().Format(time.DateTime))
+		return fmt.Errorf("%w until %s: confirm or roll it back on the Dashboard's Changes page, then start the demonstration again", errActivationWaiting, current.Deadline.Local().Format(time.DateTime))
 	}
 	if current.Confirmed <= 0 {
-		return errors.New("the gateway status has no valid confirmed revision")
+		return errNoRevision
 	}
 	name := baselineFile
 	if current.Confirmed == genesisConfirmed {
@@ -172,7 +179,7 @@ func (a *adminClient) checkPolicy(file string, confirmed int64) (string, error) 
 		return "", err
 	}
 	if !bytes.Equal(marshal(expected), marshal(stored)) {
-		return "", fmt.Errorf("confirmed revision %d does not match %s; review the policy in the Dashboard", confirmed, filepath.Base(file))
+		return "", fmt.Errorf("confirmed revision %d %w %s; review the policy in the Dashboard", confirmed, errPolicyMismatch, filepath.Base(file))
 	}
 	return tag, nil
 }
@@ -196,7 +203,7 @@ func (a *adminClient) authority() (authority, error) {
 	}
 	// The member is set only when the read failed; the revisions are then unknown, not absent.
 	if current.Stored != "" {
-		return current, errors.New("the gateway could not read its stored policy; see its log, then start the demonstration again")
+		return current, fmt.Errorf("%w; see its log, then start the demonstration again", errStoredUnreadable)
 	}
 	return current, nil
 }

@@ -17,6 +17,15 @@ import (
 	"time"
 )
 
+// classified keeps an error's exact text while exposing its kind to errors.Is.
+type classified struct{ kind, err error }
+
+func (c classified) Error() string { return c.err.Error() }
+
+func (c classified) Unwrap() []error { return []error{c.kind, c.err} }
+
+func classify(kind, err error) error { return classified{kind: kind, err: err} }
+
 // adminClient speaks the Admin API's protocol as the Dashboard does: the
 // admin Origin on every request and, once signed in, the session cookie and
 // the session's CSRF token on every change.
@@ -216,6 +225,8 @@ func (a *adminClient) stage(document []byte, ifMatch string) (stagedCandidate, e
 // refuses one; 4 MiB is far above any limit it accepts.
 const maxPolicyFile = 4 << 20
 
+var errPolicySize = errors.New("policy file above the read bound")
+
 // genesisRevision is the ETag APIWard's Admin API gives a deployment before
 // its first policy ("r" and confirmed revision 0); staging the first
 // candidate against any other value is refused there, and the round-trip
@@ -235,7 +246,7 @@ func compactFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) > maxPolicyFile {
-		return nil, fmt.Errorf("%s is larger than %d bytes", path, maxPolicyFile)
+		return nil, classify(errPolicySize, fmt.Errorf("%s is larger than %d bytes", path, maxPolicyFile))
 	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, data); err != nil {

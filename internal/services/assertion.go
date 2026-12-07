@@ -48,6 +48,8 @@ const (
 	refusalGap = time.Second
 )
 
+var errKeySet = errors.New("the file is not a JSON Web Key Set with at least one key")
+
 type assertionSet struct {
 	keys  map[string]crypto.PublicKey // by key ID: ed25519.PublicKey or *ecdsa.PublicKey (P-256)
 	stamp stamp
@@ -95,7 +97,7 @@ func loadAssertionKeys(path string) (map[string]crypto.PublicKey, error) {
 	}
 	var set jose.JSONWebKeySet
 	if err := json.Unmarshal(data, &set); err != nil || len(set.Keys) == 0 {
-		return nil, errors.New("the file is not a JSON Web Key Set with at least one key")
+		return nil, errKeySet
 	}
 	keys := map[string]crypto.PublicKey{}
 	for _, entry := range set.Keys {

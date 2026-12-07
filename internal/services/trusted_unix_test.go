@@ -6,10 +6,13 @@
 package services
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 )
 
 func TestGatewayKeySetMustBeTrusted(t *testing.T) {
@@ -22,7 +25,7 @@ func TestGatewayKeySetMustBeTrusted(t *testing.T) {
 		if err := os.Chmod(file, mode); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := New(Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, GatewayKey: file}); err == nil || !strings.Contains(err.Error(), "writable by the group or others") {
+		if _, err := New(Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, GatewayKey: file}); err == nil || !errors.Is(err, trusted.ErrWritable) {
 			t.Errorf("key set with mode %o: %v", mode, err)
 		}
 	}
@@ -30,7 +33,7 @@ func TestGatewayKeySetMustBeTrusted(t *testing.T) {
 	if err := os.Chmod(file, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, GatewayKey: file}); err == nil || strings.Contains(err.Error(), "writable") {
+	if _, err := New(Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, GatewayKey: file}); err == nil || !errors.Is(err, errKeySet) {
 		t.Errorf("a trusted key set without keys: %v", err)
 	}
 }
@@ -46,7 +49,7 @@ func TestPrivateServiceKeyMustBeOwnerOnly(t *testing.T) {
 		if err := os.Chmod(keyPath, mode); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadKeys(dir, "inventory"); err == nil || !strings.Contains(err.Error(), "readable by its owner only") {
+		if _, err := ReadKeys(dir, "inventory"); err == nil || !errors.Is(err, trusted.ErrNotPrivate) {
 			t.Errorf("private key with mode %o: %v", mode, err)
 		}
 	}

@@ -189,7 +189,9 @@ func write(w http.ResponseWriter, res result, encoded []byte) {
 	// #nosec G705 G104 -- JSON sent with nosniff; a failed write means the client left
 	w.Write(encoded)
 	// #nosec G104 -- a failed write means the client left after the status
-	w.Write(newline)
+	if _, err := io.WriteString(w, newline); err != nil {
+		return
+	}
 }
 
-var newline = []byte{'\n'}
+const newline = "\n"

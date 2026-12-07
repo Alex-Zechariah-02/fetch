@@ -28,6 +28,9 @@ const (
 	imageSettings = "apiward.json"
 )
 
+var errUnavailable = errors.New("the gateway reports unavailable: it has no usable state; after an interrupted first install, " +
+	"remove the gateway volume with `docker compose down -v`, then repeat the documented install, start and setup commands")
+
 // addImageFiles adds to gateway, the gateway folder's files, the APIWard
 // image's settings, which name the folder's files under imageConfig, and the
 // deny-all and baseline documents that demo prepare establishes.
@@ -81,8 +84,7 @@ func prepare(args []string) error {
 			return err
 		}
 	case "unavailable":
-		return errors.New("the gateway reports unavailable: it has no usable state; after an interrupted first install, " +
-			"remove the gateway volume with `docker compose down -v`, then repeat the documented install, start and setup commands")
+		return errUnavailable
 	default:
 		return fmt.Errorf("the gateway reports state %q: prepare requires bootstrap or normal mode", mode)
 	}

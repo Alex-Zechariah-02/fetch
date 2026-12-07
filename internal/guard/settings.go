@@ -16,6 +16,18 @@ import (
 // maxKeys bounds the key files read at startup.
 const maxKeys = 64
 
+type keyCountError struct{ found int }
+
+func (e keyCountError) Error() string {
+	return fmt.Sprintf("%s: one to %d trusted keys are required, found %d", KeysFile, maxKeys, e.found)
+}
+
+type duplicateKeyError struct{ id string }
+
+func (e duplicateKeyError) Error() string {
+	return fmt.Sprintf("%s: duplicate key ID %q", KeysFile, e.id)
+}
+
 func readFile(path string, limit int64) ([]byte, error) {
 	return trusted.ReadBounded(path, limit, trusted.Trusted)
 }
@@ -42,12 +54,12 @@ func readKeys(path string) (map[string]*rsa.PublicKey, error) {
 		return nil, fmt.Errorf("%s: %w", KeysFile, err)
 	}
 	if len(listed) == 0 || len(listed) > maxKeys {
-		return nil, fmt.Errorf("%s: one to %d trusted keys are required, found %d", KeysFile, maxKeys, len(listed))
+		return nil, keyCountError{found: len(listed)}
 	}
 	keys := map[string]*rsa.PublicKey{}
 	for _, key := range listed {
 		if _, exists := keys[key.Kid]; exists {
-			return nil, fmt.Errorf("%s: duplicate key ID %q", KeysFile, key.Kid)
+			return nil, duplicateKeyError{id: key.Kid}
 		}
 		data, err := readFile(key.PublicKeyFile, maxFile)
 		if err != nil {

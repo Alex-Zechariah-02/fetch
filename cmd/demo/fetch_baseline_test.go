@@ -1,7 +1,11 @@
+// Fetch's baseline policy contract, service layout and command argument
+// refusals.
+
 package main
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -161,8 +165,8 @@ func TestFetchStackLayout(t *testing.T) {
 }
 
 func TestFetchCommandArgumentRefusals(t *testing.T) {
-	for want, command := range map[string]func([]string) error{"choose flood-search": attack, "choose keys rotate": keys, "choose policy export": policy} {
-		if err := command(nil); err == nil || !strings.Contains(err.Error(), want) {
+	for want, command := range map[error]func([]string) error{errScenarioChoice: attack, errKeysChoice: keys, errPolicyChoice: policy} {
+		if err := command(nil); !errors.Is(err, want) {
 			t.Errorf("missing arguments: %v, want an error naming %q", err, want)
 		}
 	}

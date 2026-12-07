@@ -27,13 +27,20 @@ import (
 const sitePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
 	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-// assetTypes are the only asset types served, each with a fixed content type
-// rather than one guessed from the host's registry.
-var assetTypes = map[string]string{
-	".js":   "text/javascript",
-	".css":  "text/css",
-	".svg":  "image/svg+xml",
-	".webp": "image/webp",
+// assetType is the fixed content type of each asset extension served, rather
+// than one guessed from the host's registry.
+func assetType(extension string) string {
+	switch extension {
+	case ".js":
+		return "text/javascript"
+	case ".css":
+		return "text/css"
+	case ".svg":
+		return "image/svg+xml"
+	case ".webp":
+		return "image/webp"
+	}
+	return ""
 }
 
 // sitePages are the shop's exact client routes, and sitePrefixes those that
@@ -74,7 +81,7 @@ func loadWebsite(files fs.FS) (http.Handler, error) {
 		return nil, err
 	}
 	for _, entry := range assets {
-		contentType := assetTypes[path.Ext(entry.Name())]
+		contentType := assetType(path.Ext(entry.Name()))
 		if entry.Type().IsRegular() && contentType != "" && isPlainName(entry.Name()) {
 			if err := add("assets/"+entry.Name(), contentType); err != nil {
 				return nil, err
@@ -124,7 +131,7 @@ func websiteFile(r *http.Request) (name, contentType string, ok bool) {
 		return "index.html", "text/html; charset=utf-8", true
 	}
 	asset, found := strings.CutPrefix(target, assetsPrefix)
-	contentType = assetTypes[path.Ext(asset)]
+	contentType = assetType(path.Ext(asset))
 	if !found || contentType == "" || !isPlainName(asset) {
 		return "", "", false
 	}

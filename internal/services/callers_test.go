@@ -6,12 +6,13 @@ package services
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -96,17 +97,20 @@ func TestCommandKeys(t *testing.T) {
 	if err := os.WriteFile(secret, testSecret, 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{
-		{"-service", "inventory", "-control-secret", secret},
-		{"-service", "inventory", "-control-secret", secret, "-keys", dir},
+	for _, tc := range []struct {
+		args []string
+		want error
+	}{
+		{[]string{"-service", "inventory", "-control-secret", secret}, errKeysRequired},
+		{[]string{"-service", "inventory", "-control-secret", secret, "-keys", dir}, fs.ErrNotExist},
 	} {
-		err := Command(context.Background(), "", args, io.Discard)
-		if err == nil || !strings.Contains(err.Error(), "key") {
-			t.Errorf("%v: %v", args, err)
+		err := Command(context.Background(), "", tc.args, io.Discard)
+		if err == nil || !errors.Is(err, tc.want) {
+			t.Errorf("%v: %v", tc.args, err)
 		}
 	}
 	err := Command(context.Background(), "accounts", []string{"-control-secret", secret, "-keys", dir}, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "no internal calls") {
+	if err == nil || !errors.Is(err, errNoCalls) {
 		t.Errorf("accounts with keys: %v", err)
 	}
 }

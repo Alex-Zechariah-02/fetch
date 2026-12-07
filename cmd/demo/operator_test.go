@@ -59,28 +59,28 @@ func TestOperatorBoundaryRefusals(t *testing.T) {
 	// Each case runs against a valid demonstration directory, so only the
 	// guard named by its error can refuse it.
 	dir := operatorTestState(t)
-	refused := func(name string, err error, want string) {
+	refused := func(name string, err error, want error) {
 		t.Helper()
-		if err == nil || !strings.Contains(err.Error(), want) {
+		if err == nil || !errors.Is(err, want) {
 			t.Errorf("%s: %v, want an error naming %q", name, err, want)
 		}
 	}
 	for _, c := range []struct {
 		args []string
-		want string
+		want error
 	}{
-		{[]string{"-scenario", "unknown"}, "choose flood-search"},
-		{[]string{"-scenario", "flood-search", "-from", "8.8.8.8"}, "IPv4 loopback source"},
-		{[]string{"-scenario", "flood-search", "-from", "::1"}, "IPv4 loopback source"},
-		{[]string{"-scenario", "flood-search", "-count", "0"}, "count from 1 to 10000"},
-		{[]string{"-scenario", "flood-search", "-count", "10001"}, "count from 1 to 10000"},
+		{[]string{"-scenario", "unknown"}, errScenarioChoice},
+		{[]string{"-scenario", "flood-search", "-from", "8.8.8.8"}, errLoopbackSource},
+		{[]string{"-scenario", "flood-search", "-from", "::1"}, errLoopbackSource},
+		{[]string{"-scenario", "flood-search", "-count", "0"}, errFloodCount},
+		{[]string{"-scenario", "flood-search", "-count", "10001"}, errFloodCount},
 	} {
 		refused(strings.Join(c.args, " "), attack(append(c.args, "-dir", dir)), c.want)
 	}
-	refused("keys retire", keys([]string{"retire", "-dir", dir}), "-kid is required")
-	refused("keys unknown", keys([]string{"unknown"}), "choose keys rotate")
-	refused("policy export", policy([]string{"export", "-dir", dir}), "output or input file is required")
-	refused("policy unknown", policy([]string{"unknown"}), "choose policy export")
+	refused("keys retire", keys([]string{"retire", "-dir", dir}), errKidRequired)
+	refused("keys unknown", keys([]string{"unknown"}), errKeysChoice)
+	refused("policy export", policy([]string{"export", "-dir", dir}), errPolicyFile)
+	refused("policy unknown", policy([]string{"unknown"}), errPolicyChoice)
 	missing := filepath.Join(t.TempDir(), "missing.json")
 	if err := policy([]string{"stage", "-dir", dir, "-file", missing}); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("policy stage of a missing file: %v", err)
@@ -164,7 +164,7 @@ func TestKeyOperatorRefusalsAndUnconfirmedReload(t *testing.T) {
 	if err := identifyDemo(malformed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := changeKeys(malformed, newAdminClient(), "retire", "old"); err == nil || !strings.Contains(err.Error(), "invalid trusted key entry") {
+	if _, err := changeKeys(malformed, newAdminClient(), "retire", "old"); err == nil || !errors.Is(err, errKeyEntry) {
 		t.Fatalf("retiring a key without its public key file: %v", err)
 	}
 }

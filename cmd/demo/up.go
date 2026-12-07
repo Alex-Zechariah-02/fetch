@@ -94,6 +94,12 @@ func up(args []string) error {
 	return localHost(homeDir, *direct, localAddresses(), stdinLines).up(*apiward, *fresh, *stdin)
 }
 
+type extraFlagsError struct{ extra []string }
+
+func (e *extraFlagsError) Error() string {
+	return fmt.Sprintf("this mode does not take %s\n%s", strings.Join(e.extra, ", "), usage)
+}
+
 // onlyFlags refuses every flag given that is not one of names.
 func onlyFlags(set *flag.FlagSet, names ...string) error {
 	var extra []string
@@ -103,7 +109,7 @@ func onlyFlags(set *flag.FlagSet, names ...string) error {
 		}
 	})
 	if len(extra) > 0 {
-		return fmt.Errorf("this mode does not take %s\n%s", strings.Join(extra, ", "), usage)
+		return &extraFlagsError{extra: extra}
 	}
 	return nil
 }

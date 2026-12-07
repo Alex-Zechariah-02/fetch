@@ -6,6 +6,7 @@
 package main
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -115,7 +116,7 @@ func TestCheckOffsetRefusesAnotherOffset(t *testing.T) {
 		t.Fatalf("same offset: %v", err)
 	}
 	write("127.0.0.1:1")
-	if err := checkOffset(dir); err == nil || !strings.Contains(err.Error(), "EAT_PORT_OFFSET") {
+	if err := checkOffset(dir); err == nil || !errors.Is(err, errPortOffset) {
 		t.Fatalf("another offset: %v", err)
 	}
 }

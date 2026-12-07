@@ -71,6 +71,23 @@ func identifyDemo(dir string) error {
 	return replaceFile(filepath.Join(dir, identityFile), indented(identity))
 }
 
+var errConfigChanged = errors.New("demonstration settings changed")
+
+var errSecretChanged = errors.New(secretFile + " changed since setup")
+
+// rebindable refuses an operation on a change that demo rebind accepts; its
+// text names that command with the directory.
+type rebindable struct {
+	cause error
+	dir   string
+}
+
+func (e *rebindable) Error() string {
+	return fmt.Sprintf("%v; refusing the operation (if you changed it, accept it with: demo rebind -dir %s)", e.cause, e.dir)
+}
+
+func (e *rebindable) Unwrap() error { return e.cause }
+
 // checkDemo refuses dir unless it is the identified demonstration directory
 // setup made, with the settings and service secret it last bound.
 func checkDemo(dir string) error {
@@ -93,9 +110,9 @@ func checkDemo(dir string) error {
 	case identity.Format != identityFormat || identity.Directory != dir:
 		return fmt.Errorf("%s was made for %s, not this directory; refusing the operation", identityFile, identity.Directory)
 	case identity.Config != config:
-		return fmt.Errorf("%s changed since setup or the last demo key change; refusing the operation (if you changed it, accept it with: demo rebind -dir %s)", configFile, dir)
+		return &rebindable{cause: classify(errConfigChanged, fmt.Errorf("%s changed since setup or the last demo key change", configFile)), dir: dir}
 	case identity.Secret != secret:
-		return fmt.Errorf("%s changed since setup; refusing the operation (if you changed it, accept it with: demo rebind -dir %s)", secretFile, dir)
+		return &rebindable{cause: errSecretChanged, dir: dir}
 	}
 	return nil
 }
@@ -169,6 +186,8 @@ func readIdentity(dir string) (demoIdentity, error) {
 	return identity, nil
 }
 
+var errNotRebinding = errors.New("demonstration directory identity differs")
+
 // rebind is demo rebind: it accepts the settings and service secret now in
 // the directory, after an operator changed them by hand or a key change
 // stopped between its two writes. Only a directory setup made for this path
@@ -191,7 +210,7 @@ func rebind(args []string) error {
 		return err
 	}
 	if identity.Format != identityFormat || identity.Directory != dir {
-		return fmt.Errorf("%s was made for %s, not this directory; not rebinding", identityFile, identity.Directory)
+		return classify(errNotRebinding, fmt.Errorf("%s was made for %s, not this directory; not rebinding", identityFile, identity.Directory))
 	}
 	if err := identifyDemo(dir); err != nil {
 		return err
@@ -204,12 +223,14 @@ func rebind(args []string) error {
 	return nil
 }
 
+var errDemoLock = errors.New("another demo command")
+
 // lockDemo holds dir's operator lock, so two demo commands never rewrite its
 // settings at once; a second one is refused at once. The caller closes it.
 func lockDemo(dir string) (*os.File, error) {
 	lock, err := lockEarlierDemoFile(filepath.Join(dir, lockFile))
 	if err != nil {
-		return nil, fmt.Errorf("another demo command is changing %s: %w", dir, err)
+		return nil, fmt.Errorf("%w is changing %s: %w", errDemoLock, dir, err)
 	}
 	return lock, nil
 }

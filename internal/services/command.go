@@ -6,6 +6,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -20,31 +21,37 @@ import (
 
 const minArchive = 64 << 20
 
+var (
+	errUnknownService = errors.New("choose a known service")
+	errNoCalls        = errors.New("makes and takes no internal calls: do not give -keys")
+	errKeysRequired   = errors.New("needs -keys, the folder of its internal call keys")
+)
+
 // Listener is one Fetch API's default loopback addresses before
 // EAT_PORT_OFFSET: its API and, 100 ports above, its control listener.
 type Listener struct {
 	Name, API, Control string
 }
 
-// listeners are the five services in the order the demonstration starts them.
-var listeners = []Listener{
-	{"inventory", "127.0.0.1:9501", "127.0.0.1:9601"},
-	{"orders", "127.0.0.1:9502", "127.0.0.1:9602"},
-	{"reports", "127.0.0.1:9503", "127.0.0.1:9603"},
-	{"support", "127.0.0.1:9504", "127.0.0.1:9604"},
-	{"accounts", "127.0.0.1:9505", "127.0.0.1:9605"},
+// Listeners returns the services' default addresses in demonstration start order.
+func Listeners() []Listener {
+	return []Listener{
+		{"inventory", "127.0.0.1:9501", "127.0.0.1:9601"},
+		{"orders", "127.0.0.1:9502", "127.0.0.1:9602"},
+		{"reports", "127.0.0.1:9503", "127.0.0.1:9603"},
+		{"support", "127.0.0.1:9504", "127.0.0.1:9604"},
+		{"accounts", "127.0.0.1:9505", "127.0.0.1:9605"},
+	}
 }
-
-// Listeners returns a copy of the services' default addresses.
-func Listeners() []Listener { return slices.Clone(listeners) }
 
 // ListenerOf is the named service's default addresses.
 func ListenerOf(name string) (Listener, bool) {
-	at := slices.IndexFunc(listeners, func(l Listener) bool { return l.Name == name })
+	entries := Listeners()
+	at := slices.IndexFunc(entries, func(l Listener) bool { return l.Name == name })
 	if at < 0 {
 		return Listener{}, false
 	}
-	return listeners[at], true
+	return entries[at], true
 }
 
 // addressOr is value, or base moved by offset when value is empty.
@@ -101,7 +108,7 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 	storage.Refuse = *whenFull == "refuse"
 	own, found := ListenerOf(name)
 	if !found {
-		return fmt.Errorf("choose a known service")
+		return errUnknownService
 	}
 	if fixedName == "" && name == "accounts" {
 		return fmt.Errorf("use the accounts command for Fetch Accounts")
@@ -179,12 +186,12 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 func commandKeys(folder, name string) (map[string][]byte, error) {
 	if len(needs(name)) == 0 {
 		if folder != "" {
-			return nil, fmt.Errorf("%s makes and takes no internal calls: do not give -keys", name)
+			return nil, fmt.Errorf("%s %w", name, errNoCalls)
 		}
 		return nil, nil
 	}
 	if folder == "" {
-		return nil, fmt.Errorf("%s needs -keys, the folder of its internal call keys", name)
+		return nil, fmt.Errorf("%s %w", name, errKeysRequired)
 	}
 	return ReadKeys(folder, name)
 }

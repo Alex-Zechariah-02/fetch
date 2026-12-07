@@ -220,6 +220,7 @@ const (
 // most maxItems lines of at most maxQuantity units keep the subtotal far
 // inside an int64.
 func validOrderRequest(request orderRequest) bool {
+	accepted := states()
 	if !length(request.Merchant, idLen, idLen) ||
 		len(request.Items) < 1 || len(request.Items) > maxItems ||
 		!length(request.Note, 0, maxNote) ||
@@ -227,7 +228,7 @@ func validOrderRequest(request orderRequest) bool {
 		!length(request.Address.Line2, 0, maxLine) ||
 		!length(request.Address.Postcode, postcodeLen, postcodeLen) ||
 		!length(request.Address.City, 1, maxCity) ||
-		!slices.Contains(states, request.Address.State) ||
+		!slices.Contains(accepted[:], request.Address.State) ||
 		(request.Payment != paymentCash && request.Payment != paymentWallet) {
 		return false
 	}

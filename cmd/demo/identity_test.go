@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -20,7 +20,8 @@ func TestRebindAcceptsAChangedSettingsFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, configFile), []byte(`{"gateway":{"jwt":{"keys":[]}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkDemo(dir); err == nil || !strings.Contains(err.Error(), configFile) || !strings.Contains(err.Error(), "demo rebind") {
+	var refused *rebindable
+	if err := checkDemo(dir); err == nil || !errors.Is(err, errConfigChanged) || !errors.As(err, &refused) || refused.dir != dir {
 		t.Fatalf("changed settings: %v", err)
 	}
 	if err := rebind([]string{"-dir", dir}); err != nil {
@@ -34,7 +35,7 @@ func TestRebindAcceptsAChangedSettingsFile(t *testing.T) {
 	if err := os.Rename(dir, moved); err != nil {
 		t.Fatal(err)
 	}
-	if err := rebind([]string{"-dir", moved}); err == nil || !strings.Contains(err.Error(), "not rebinding") {
+	if err := rebind([]string{"-dir", moved}); err == nil || !errors.Is(err, errNotRebinding) {
 		t.Fatalf("moved directory: %v", err)
 	}
 }
@@ -46,7 +47,7 @@ func TestOperatorLockRefusesASecondHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if _, err := changeKeys(dir, newAdminClient(), "rotate", ""); err == nil || !strings.Contains(err.Error(), "another demo command") {
+	if _, err := changeKeys(dir, newAdminClient(), "rotate", ""); err == nil || !errors.Is(err, errDemoLock) {
 		t.Fatalf("a second key change: %v", err)
 	}
 }
@@ -88,10 +89,11 @@ func TestReusedDeploymentMatchesThisRun(t *testing.T) {
 	if err := checkReused(state, deployedBaseline(fetch), ca); err != nil {
 		t.Fatalf("same run: %v", err)
 	}
-	if err := checkReused(state, deployedBaseline(netip.MustParseAddr("192.0.2.11")), ca); err == nil || !strings.Contains(err.Error(), "192.0.2.11") {
+	var mismatch *upstreamMismatch
+	if err := checkReused(state, deployedBaseline(netip.MustParseAddr("192.0.2.11")), ca); err == nil || !errors.As(err, &mismatch) || !slices.Contains(mismatch.now, deployedAddress(fetchServices[0].listen, netip.MustParseAddr("192.0.2.11"))) {
 		t.Fatalf("another -fetch: %v", err)
 	}
-	if err := checkReused(state, deployedBaseline(fetch), filepath.Join(t.TempDir(), caFile)); err == nil || !strings.Contains(err.Error(), "-fresh") {
+	if err := checkReused(state, deployedBaseline(fetch), filepath.Join(t.TempDir(), caFile)); err == nil || !errors.Is(err, errCertMismatch) {
 		t.Fatalf("another certs folder: %v", err)
 	}
 }
@@ -169,18 +171,19 @@ func TestReusedDeploymentChecksEveryUpstream(t *testing.T) {
 		}
 		return checkReused(state, deployedBaseline(fetch), ca)
 	}
+	var mismatch *upstreamMismatch
 	moved := deployedBaseline(fetch)
 	upstreams := mapSlice(moved, "upstreams")
 	upstreams[len(upstreams)-1]["url"] = "https://192.0.2.99:9504"
-	if err := reuse(indented(moved)); err == nil || !strings.Contains(err.Error(), "192.0.2.99") {
+	if err := reuse(indented(moved)); err == nil || !errors.As(err, &mismatch) || !slices.Contains(mismatch.before, "192.0.2.99:9504") {
 		t.Fatalf("a later upstream on another host: %v", err)
 	}
 	ported := deployedBaseline(fetch)
 	mapSlice(ported, "upstreams")[0]["url"] = "https://192.0.2.10:9599"
-	if err := reuse(indented(ported)); err == nil || !strings.Contains(err.Error(), "192.0.2.10:9599") {
+	if err := reuse(indented(ported)); err == nil || !errors.As(err, &mismatch) || !slices.Contains(mismatch.before, "192.0.2.10:9599") {
 		t.Fatalf("an upstream moved to another port alone: %v", err)
 	}
-	if err := reuse([]byte("not a policy")); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+	if err := reuse([]byte("not a policy")); err == nil || !errors.Is(err, errUnreadableBaseline) {
 		t.Fatalf("an unreadable stored baseline: %v", err)
 	}
 }

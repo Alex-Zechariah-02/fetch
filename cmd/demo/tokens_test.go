@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -118,7 +119,7 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 		t.Fatalf("expiry %s outside the sign-in window", file.Expires)
 	}
 	// The token file is new: an existing one is never replaced.
-	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", out, "-customers", "1"}); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", out, "-customers", "1"}); err == nil || !errors.Is(err, errTokenExists) {
 		t.Fatalf("existing token file: %v", err)
 	}
 	if after, err := os.ReadFile(out); err != nil || string(after) != string(data) {
@@ -126,7 +127,8 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	}
 	// Fetch's certificate must name the address (or -name): another name is refused.
 	err = tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "n.json"), "-customers", "1", "-name", "127.0.0.9"})
-	if err == nil || !strings.Contains(err.Error(), "127.0.0.9") {
+	var host x509.HostnameError
+	if err == nil || !errors.As(err, &host) || host.Host != "127.0.0.9" {
 		t.Fatalf("certificate for another name: %v", err)
 	}
 	// A run that needs fewer customers signs in only the first ones, still
@@ -136,14 +138,15 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	if few.Limited.ID != "load-1000" {
 		t.Fatalf("limited %s", few.Limited.ID)
 	}
-	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "zero.json"), "-customers", "0"}); err == nil || !strings.Contains(err.Error(), "use: demo tokens") {
+	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "zero.json"), "-customers", "0"}); err == nil || !errors.Is(err, errTokensUsage) {
 		t.Fatalf("zero customers: %v", err)
 	}
 
 	// A server whose certificate another CA issued is not Fetch's.
 	other := accountsServer(t, filepath.Join(writeDeployment(t, "other"), "fetch"), &sync.Map{})
 	err = tokens([]string{"-accounts", strings.TrimPrefix(other.URL, "https://"), "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "x.json")})
-	if err == nil || !strings.Contains(err.Error(), "certificate") {
+	var authority x509.UnknownAuthorityError
+	if err == nil || !errors.As(err, &authority) {
 		t.Fatalf("another CA's server: %v", err)
 	}
 }
@@ -193,7 +196,8 @@ func TestSignAllSendsNoSignInAfterARefusal(t *testing.T) {
 	case <-time.After(time.Second):
 	}
 	close(release)
-	if err := <-result; err == nil || !strings.Contains(err.Error(), "s0") {
+	var failure signFailure
+	if err := <-result; err == nil || !errors.As(err, &failure) || failure.id != "s0" {
 		t.Fatalf("a refused sign-in did not fail the file: %v", err)
 	}
 }

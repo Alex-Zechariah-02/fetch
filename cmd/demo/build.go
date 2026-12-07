@@ -136,11 +136,26 @@ func buildWebsite(folder, target string) error {
 	})
 }
 
+type npmError struct {
+	args   []string
+	dir    string
+	err    error
+	output []byte
+}
+
+func (e *npmError) Error() string {
+	return fmt.Sprintf("npm %s in %s: %v\n%s", strings.Join(e.args, " "), e.dir, e.err, e.output)
+}
+
+func (e *npmError) Unwrap() error {
+	return e.err
+}
+
 func npm(dir string, args ...string) error {
 	command := exec.Command("npm", args...)
 	command.Dir = dir
 	if log, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("npm %s in %s: %w\n%s", strings.Join(args, " "), dir, err, log)
+		return &npmError{args: args, dir: dir, err: err, output: log}
 	}
 	return nil
 }
@@ -164,6 +179,16 @@ func enrolmentSecret(install string) (string, error) {
 	return "", errors.New("the apiward install output holds no enrolment secret")
 }
 
+type upstreamMismatch struct{ before, now []string }
+
+func (e *upstreamMismatch) Error() string {
+	return fmt.Sprintf("this deployment sends its APIs to %s, this run to %s: run with the earlier address, or start over with -fresh", strings.Join(e.before, ", "), strings.Join(e.now, ", "))
+}
+
+var errUnreadableBaseline = errors.New("this deployment's " + baselineFile + " cannot be read")
+
+var errCertMismatch = errors.New("this deployment's settings name the certificates")
+
 // checkReused compares a deployment a later run reuses with what this run
 // would create. It refuses when the stored baseline sends the APIs to other
 // hosts, when the settings name another certificate folder for Fetch, or when
@@ -178,14 +203,14 @@ func checkReused(state string, baseline map[string]any, ca string) error {
 	want := indented(baseline)
 	before, err := upstreamAddresses(stored)
 	if err != nil {
-		return fmt.Errorf("this deployment's %s cannot be read (%w): start over with -fresh", baselineFile, err)
+		return fmt.Errorf("%w (%w): start over with -fresh", errUnreadableBaseline, err)
 	}
 	now, err := upstreamAddresses(want)
 	if err != nil {
 		return err
 	}
 	if !slices.Equal(before, now) {
-		return fmt.Errorf("this deployment sends its APIs to %s, this run to %s: run with the earlier address, or start over with -fresh", strings.Join(before, ", "), strings.Join(now, ", "))
+		return &upstreamMismatch{before: before, now: now}
 	}
 	if ca != "" {
 		named, err := settingsCA(state)
@@ -193,7 +218,7 @@ func checkReused(state string, baseline map[string]any, ca string) error {
 			return fmt.Errorf("this deployment's settings cannot be read (%w): start over with -fresh", err)
 		}
 		if named != ca {
-			return fmt.Errorf("this deployment's settings name the certificates in %s, this run %s: pass the earlier folder, or start over with -fresh", filepath.Dir(named), filepath.Dir(ca))
+			return fmt.Errorf("%w in %s, this run %s: pass the earlier folder, or start over with -fresh", errCertMismatch, filepath.Dir(named), filepath.Dir(ca))
 		}
 	}
 	if !bytes.Equal(stored, want) {

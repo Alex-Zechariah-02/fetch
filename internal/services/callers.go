@@ -28,12 +28,14 @@ const (
 const keyHeader = "X-Service-Key"
 
 // callees maps each calling service to the one service it calls.
-var callees = map[string]string{"orders": "inventory", "reports": "orders", "support": "orders"}
+func callees() map[string]string {
+	return map[string]string{"orders": "inventory", "reports": "orders", "support": "orders"}
+}
 
 // Callers are the services that call another, each with its own key, sorted.
 func Callers() []string {
-	names := make([]string, 0, len(callees))
-	for caller := range callees {
+	names := make([]string, 0, len(callees()))
+	for caller := range callees() {
 		names = append(names, caller)
 	}
 	slices.Sort(names)
@@ -44,7 +46,7 @@ func Callers() []string {
 // another service, and that of each caller it accepts.
 func needs(name string) []string {
 	var names []string
-	for caller, callee := range callees {
+	for caller, callee := range callees() {
 		if caller == name || callee == name {
 			names = append(names, caller)
 		}
@@ -55,7 +57,7 @@ func needs(name string) []string {
 
 // called reports whether another service calls name.
 func called(name string) bool {
-	for _, callee := range callees {
+	for _, callee := range callees() {
 		if callee == name {
 			return true
 		}

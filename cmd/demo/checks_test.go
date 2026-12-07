@@ -6,8 +6,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
@@ -23,17 +24,18 @@ func TestFetchHostChecks(t *testing.T) {
 			t.Errorf("standalone %v local %v: %v %v", c.standalone, c.local, got, err)
 		}
 	}
-	if err := up([]string{"-role", "fetch", "-standalone", "-local", "-bind", "127.0.0.3"}); err == nil || !strings.Contains(err.Error(), "exclude each other") {
+	if err := up([]string{"-role", "fetch", "-standalone", "-local", "-bind", "127.0.0.3"}); err == nil || !errors.Is(err, errModeConflict) {
 		t.Errorf("both: %v", err)
 	}
 	// Each mode is taken with -role fetch and reaches the bind check.
 	for _, mode := range []string{"-standalone", "-local"} {
 		err := up([]string{"-role", "fetch", mode, "-measure", "-bind", "127.0.0.1", "-home", t.TempDir()})
-		if err == nil || !strings.Contains(err.Error(), "another address than 127.0.0.1") {
+		if err == nil || !errors.Is(err, errInternalBind) {
 			t.Errorf("%s: %v", mode, err)
 		}
 	}
-	if err := up([]string{"-role", "gateway", "-local"}); err == nil || !strings.Contains(err.Error(), "does not take -role") {
+	var flags *extraFlagsError
+	if err := up([]string{"-role", "gateway", "-local"}); err == nil || !errors.As(err, &flags) || !slices.Contains(flags.extra, "-role") {
 		t.Errorf("-local with -role gateway: %v", err)
 	}
 }

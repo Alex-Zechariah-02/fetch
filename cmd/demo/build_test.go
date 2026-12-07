@@ -3,9 +3,9 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -16,7 +16,8 @@ func TestBuildReinstallsAnUnfinishedInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := buildWebsite(folder, filepath.Join(t.TempDir(), "site"))
-	if err == nil || !strings.Contains(err.Error(), "npm ci") {
+	var npmErr *npmError
+	if err == nil || !errors.As(err, &npmErr) || len(npmErr.args) == 0 || npmErr.args[0] != "ci" {
 		t.Fatalf("a node_modules folder without a finished install: %v", err)
 	}
 }

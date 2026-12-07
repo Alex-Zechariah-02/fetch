@@ -36,6 +36,10 @@ type rule struct {
 	schema *jsonschema.Schema
 }
 
+type ruleError struct{ id string }
+
+func (e ruleError) Error() string { return fmt.Sprintf("operation %s: invalid rule", e.id) }
+
 // table holds an API's compiled rules by exact target and by prefix.
 type table struct {
 	exact    map[string][]*rule
@@ -50,7 +54,7 @@ func newTable(operations []Operation) (*table, error) {
 	for _, op := range operations {
 		// A zero count refuses everything, a zero window divides by zero; targets are absolute paths.
 		if op.Count < 1 || op.Window < time.Millisecond || !strings.HasPrefix(op.Target, "/") {
-			return nil, fmt.Errorf("operation %s: invalid rule", op.ID)
+			return nil, ruleError{id: op.ID}
 		}
 		compiled := &rule{Operation: op}
 		if op.Schema != nil {

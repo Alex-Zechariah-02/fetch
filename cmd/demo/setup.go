@@ -98,11 +98,13 @@ func assertionKeys() (private, set []byte, err error) {
 	return pemBlock("PRIVATE KEY", der), set, err
 }
 
+var errCleanup = errors.New("private directory cleanup failed")
+
 // removeFailed removes a half-written private directory; a failure names the
 // directory, which may still hold private keys to delete by hand.
 func removeFailed(dir string) error {
 	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("%s was not removed and may hold private keys; delete it: %w", dir, err)
+		return classify(errCleanup, fmt.Errorf("%s was not removed and may hold private keys; delete it: %w", dir, err))
 	}
 	return nil
 }

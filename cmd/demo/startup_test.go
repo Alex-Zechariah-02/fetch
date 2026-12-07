@@ -76,7 +76,7 @@ func TestUpRefusesEarlierSetupBeforeBuilding(t *testing.T) {
 	if err == nil || errors.Is(err, io.EOF) {
 		t.Fatalf("up did not refuse the earlier setup: %v", err)
 	}
-	if !strings.Contains(err.Error(), "-fresh") {
+	if !errors.Is(err, errForeignState) {
 		t.Errorf("refusal does not name -fresh: %v", err)
 	}
 	entries, err := os.ReadDir(home)

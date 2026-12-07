@@ -7,10 +7,12 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +67,8 @@ func TestStopReportsOnlyUnreceivedExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = c.stop()
-	if err == nil || !strings.Contains(err.Error(), "second stopped") || strings.Contains(err.Error(), "first") || strings.Contains(err.Error(), "exceeded") {
+	var stop *stopError
+	if err == nil || !errors.As(err, &stop) || !slices.Contains(stop.names, "second") || slices.Contains(stop.names, "first") || stop.exceeded {
 		t.Fatalf("stop after %s was reported: %v", reported.name, err)
 	}
 }

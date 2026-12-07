@@ -16,16 +16,24 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 )
-
-// certificateFiles are the files of a certs folder that hold certificates.
-var certificateFiles = []string{caFile, serverCertFile, clientCertFile, dataCertFile}
 
 // expiryMargin refuses a certificate that expires within a day, so a started
 // demonstration does not fail its handshakes part way through.
 const expiryMargin = 24 * time.Hour
+
+var errExpiry = errors.New("expires")
+var errKeyParse = errors.New("not a readable private key")
+
+type missingFile struct {
+	folder string
+	name   string
+}
+
+func (m missingFile) Error() string {
+	return fmt.Sprintf("%s has no file %s: pass this host's folder from demo certs", m.folder, m.name)
+}
 
 // certFolder is the absolute path of dir, a host's folder from demo certs,
 // once it holds every one of files and none of its certificates has expired
@@ -40,9 +48,9 @@ func certFolder(dir string, files ...string) (string, error) {
 	}
 	for _, name := range files {
 		if info, err := os.Stat(filepath.Join(folder, name)); err != nil || !info.Mode().IsRegular() {
-			return "", fmt.Errorf("%s has no file %s: pass this host's folder from demo certs", folder, name)
+			return "", missingFile{folder: folder, name: name}
 		}
-		if !slices.Contains(certificateFiles, name) {
+		if name != caFile && name != serverCertFile && name != clientCertFile && name != dataCertFile {
 			continue
 		}
 		if err := checkExpiry(filepath.Join(folder, name), time.Now()); err != nil {
@@ -60,7 +68,7 @@ func checkExpiry(path string, now time.Time) error {
 		return err
 	}
 	if now.Add(expiryMargin).After(leaf.NotAfter) {
-		return fmt.Errorf("%s expires %s: make new folders with demo certs", path, leaf.NotAfter.UTC().Format(time.RFC3339))
+		return fmt.Errorf("%s %w %s: make new folders with demo certs", path, errExpiry, leaf.NotAfter.UTC().Format(time.RFC3339))
 	}
 	return nil
 }
@@ -135,7 +143,7 @@ func keyID(data []byte) (string, error) {
 	case "PRIVATE KEY":
 		key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 		if err != nil {
-			return "", fmt.Errorf("not a readable private key: %w", err)
+			return "", fmt.Errorf("%w: %w", errKeyParse, err)
 		}
 		signer, ok := key.(crypto.Signer)
 		if !ok {

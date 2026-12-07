@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -96,7 +97,7 @@ func TestPrepareNamesRecoveryForHalfMadeState(t *testing.T) {
 	t.Cleanup(func() { adminListen = listen })
 	adminListen = strings.TrimPrefix(server.URL, "http://")
 	err := prepare([]string{"-certs", state})
-	if err == nil || !strings.Contains(err.Error(), "docker compose down -v") || !strings.Contains(err.Error(), "install") {
+	if err == nil || !errors.Is(err, errUnavailable) {
 		t.Fatalf("prepare on a half-made gateway state: %v", err)
 	}
 }

@@ -15,6 +15,8 @@ import (
 // pendingFile marks a key change that must finish before another key command.
 const pendingFile = "keys.pending"
 
+var errReloadUnconfirmed = errors.New("settings written; key reload was not confirmed, Accounts signing is unchanged; inspect /admin/keys before continuing")
+
 // pending is the state needed to finish an interrupted key change.
 type pending struct {
 	Action  string `json:"action"`
@@ -34,7 +36,7 @@ func checkBinding(dir string, identity demoIdentity) error {
 	case identity.Format != identityFormat || identity.Directory != dir:
 		return fmt.Errorf("%s was made for %s, not this directory; refusing the operation", identityFile, identity.Directory)
 	case identity.Secret != secret:
-		return fmt.Errorf("%s changed since setup; refusing the operation (if you changed it, accept it with: demo rebind -dir %s)", secretFile, dir)
+		return &rebindable{cause: errSecretChanged, dir: dir}
 	}
 	return nil
 }
@@ -86,7 +88,7 @@ func finishPending(dir string, admin *adminClient, operation pending) error {
 		return fmt.Errorf("settings written but not bound; check them and run demo rebind -dir %s: %w", dir, err)
 	}
 	if _, _, err := admin.send("POST", "/admin/keys/reload", nil, mutationHeaders(""), http.StatusOK); err != nil {
-		return fmt.Errorf("settings written; key reload was not confirmed, Accounts signing is unchanged; inspect /admin/keys before continuing: %w", err)
+		return fmt.Errorf("%w: %w", errReloadUnconfirmed, err)
 	}
 	switch operation.Action {
 	case "rotate":

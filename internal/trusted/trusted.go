@@ -12,6 +12,15 @@ import (
 	"runtime"
 )
 
+// ErrWritable marks a file writable by the group or others.
+var ErrWritable = errors.New("the file must not be writable by the group or others (chmod go-w)")
+
+// ErrNotPrivate marks a file whose mode grants access beyond its owner.
+var ErrNotPrivate = errors.New("the file must be readable by its owner only (chmod 600)")
+
+// ErrNotRegular marks a path that is not a regular file.
+var ErrNotRegular = errors.New("not a regular file")
+
 // Trusted refuses a file that on Unix is writable by the group or others or
 // belongs to neither the process user nor root. Windows grants access by
 // ACL, which the operator sets.
@@ -20,7 +29,7 @@ func Trusted(info os.FileInfo) error {
 		return nil
 	}
 	if info.Mode().Perm()&0o022 != 0 {
-		return errors.New("the file must not be writable by the group or others (chmod go-w)")
+		return ErrWritable
 	}
 	return owner(info)
 }
@@ -32,7 +41,7 @@ func Private(info os.FileInfo) error {
 		return nil
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return errors.New("the file must be readable by its owner only (chmod 600)")
+		return ErrNotPrivate
 	}
 	return owner(info)
 }
@@ -58,7 +67,7 @@ func ReadInfo(path string, limit int64, check func(os.FileInfo) error) ([]byte, 
 		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%s: not a regular file", path)
+		return nil, nil, fmt.Errorf("%s: %w", path, ErrNotRegular)
 	}
 	if check != nil {
 		if err := check(info); err != nil {

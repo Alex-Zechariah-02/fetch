@@ -17,6 +17,16 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
+// stopError keeps the joined stop text while carrying its child names and timeout.
+type stopError struct {
+	err      error
+	names    []string
+	exceeded bool
+}
+
+func (e *stopError) Error() string { return e.err.Error() }
+func (e *stopError) Unwrap() error { return e.err }
+
 // processExit is one child's exit.
 type processExit struct {
 	name string
@@ -96,13 +106,13 @@ const shutdownWait = 12 * time.Second
 // stop interrupts every child, waits up to shutdownWait for all of them and
 // then kills the rest. It returns every child's failure.
 func (c *children) stop() error {
-	var stopErr error
+	var report stopError
 	for _, process := range c.processes {
 		// A process that already exited cannot be signalled. Its exit is
 		// still received below, so every child is reaped exactly once.
 		if err := interruptProcess(process); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-				stopErr = errors.Join(stopErr, err)
+				report.err = errors.Join(report.err, err)
 			}
 		}
 	}
@@ -119,10 +129,11 @@ func (c *children) stop() error {
 	case <-timer.C:
 		for _, process := range c.processes {
 			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-				stopErr = errors.Join(stopErr, err)
+				report.err = errors.Join(report.err, err)
 			}
 		}
-		stopErr = errors.Join(stopErr, fmt.Errorf("child shutdown exceeded %v; remaining processes killed", shutdownWait))
+		report.exceeded = true
+		report.err = errors.Join(report.err, fmt.Errorf("child shutdown exceeded %v; remaining processes killed", shutdownWait))
 		<-reaped
 	}
 	// Every reaper sends once into a buffer with a slot per child, so the
@@ -131,10 +142,14 @@ func (c *children) stop() error {
 		select {
 		case result := <-c.exited:
 			if result.err != nil {
-				stopErr = errors.Join(stopErr, fmt.Errorf("%s stopped: %w; see its log in %s", result.name, result.err, c.dir))
+				report.names = append(report.names, result.name)
+				report.err = errors.Join(report.err, fmt.Errorf("%s stopped: %w; see its log in %s", result.name, result.err, c.dir))
 			}
 		default:
-			return stopErr
+			if report.err == nil {
+				return nil
+			}
+			return &report
 		}
 	}
 }

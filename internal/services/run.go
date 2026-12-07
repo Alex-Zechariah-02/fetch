@@ -18,6 +18,8 @@ import (
 // their APIs' ports.
 var InternalHost = netip.AddrFrom4([4]byte{127, 0, 0, 1})
 
+var errTLSLoopback = errors.New("TLS takes another address than 127.0.0.1, where the services call each other")
+
 const internalPrefix = "/internal/"
 
 func isInternal(path string) bool {
@@ -85,7 +87,7 @@ func Bind(s *Service, listen, control string, ingress Ingress) (*Bound, error) {
 	// On InternalHost the services call each other in plain HTTP at the API's
 	// port, which a TLS listener there would already hold.
 	if address, err := netip.ParseAddrPort(listen); err == nil && address.Addr().Unmap() == InternalHost && ingress != (Ingress{}) {
-		return nil, errors.New("TLS takes another address than 127.0.0.1, where the services call each other")
+		return nil, errTLSLoopback
 	}
 	api, err := Listen(listen, ingress)
 	if err != nil {

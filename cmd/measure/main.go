@@ -49,8 +49,9 @@ const (
 
 // The refusals of run's arguments, before anything is sent.
 var (
-	errArguments = fmt.Errorf("use 1 to %d samples, a built-in offset of -1 to %d and no positional arguments", maxSamples, maxOffset)
-	errAccount   = fmt.Errorf("choose one of %s", strings.Join(customers, ", "))
+	errArguments  = fmt.Errorf("use 1 to %d samples, a built-in offset of -1 to %d and no positional arguments", maxSamples, maxOffset)
+	errAccount    = fmt.Errorf("choose one of %s", strings.Join(customers, ", "))
+	errSameOffset = errors.New("-builtin-offset is EAT_PORT_OFFSET: the built-in stack must run at another offset than the gateway's")
 )
 
 // customers are the seeded CUSTOMER accounts, the only ones run signs in as.
@@ -135,7 +136,7 @@ func run(args []string, output io.Writer) error {
 	}
 	// The built-in stack runs beside the gateway's: at the same offset it would be the same ports.
 	if *builtin >= 0 && uint16(*builtin) == offset {
-		return errors.New("-builtin-offset is EAT_PORT_OFFSET: the built-in stack must run at another offset than the gateway's")
+		return errSameOffset
 	}
 	// A stack that stalls on dial or headers fails the run at 2 s instead of hanging it.
 	// Rounds run in turn over at most three origins, so one idle connection each, closed after 10 s.

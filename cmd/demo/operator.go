@@ -28,6 +28,14 @@ const (
 	maxFlood   = 10_000
 )
 
+var errUnreadableReply = errors.New("Accounts answered the sign-in with no readable reply")
+var errIncompleteReply = errors.New("Accounts answered the sign-in without a token or expires_at")
+var errScenarioChoice = errors.New("choose flood-search, flood-login or flood-orders")
+var errFloodCount = fmt.Errorf("use a count from 1 to %d", maxFlood)
+var errLoopbackSource = errors.New("use an IPv4 loopback source")
+var errPolicyChoice = errors.New("choose policy export or policy stage")
+var errPolicyFile = errors.New("an output or input file is required")
+
 func accountLogin(origin, email string) (string, time.Time, error) {
 	// Five seconds: an Accounts that does not answer fails the sign-in instead of hanging.
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: refuseRedirect}
@@ -63,10 +71,10 @@ func loginWithClient(client *http.Client, origin, email, visitor string) (string
 	}
 	// At most 64 KiB of a sign-in reply is decoded; a cut-off answer fails the sign-in.
 	if err := json.NewDecoder(io.LimitReader(response.Body, loginLimit)).Decode(&reply); err != nil {
-		return "", time.Time{}, fmt.Errorf("Accounts answered the sign-in with no readable reply: %w", err)
+		return "", time.Time{}, fmt.Errorf("%w: %w", errUnreadableReply, err)
 	}
 	if reply.Token == "" || reply.Expires.IsZero() {
-		return "", time.Time{}, errors.New("Accounts answered the sign-in without a token or expires_at")
+		return "", time.Time{}, errIncompleteReply
 	}
 	return reply.Token, reply.Expires, nil
 }
@@ -93,10 +101,10 @@ func runAttack(args []string, defaultOrigin string) error {
 		return errors.New("attack takes no arguments\n" + usage)
 	}
 	if *scenario != "flood-search" && *scenario != "flood-login" && *scenario != "flood-orders" {
-		return errors.New("choose flood-search, flood-login or flood-orders")
+		return errScenarioChoice
 	}
 	if *count < 1 || *count > maxFlood {
-		return fmt.Errorf("use a count from 1 to %d", maxFlood)
+		return errFloodCount
 	}
 	var client *http.Client
 	var origin, source string
@@ -174,7 +182,7 @@ func runAttack(args []string, defaultOrigin string) error {
 func localClient(from, dir string) (*http.Client, error) {
 	address, err := netip.ParseAddr(from)
 	if err != nil || !address.Is4() || !address.IsLoopback() {
-		return nil, errors.New("use an IPv4 loopback source")
+		return nil, errLoopbackSource
 	}
 	if dir == "" {
 		return nil, errors.New("-dir is required without -target\n" + usage)
@@ -234,7 +242,7 @@ func operatorSession(dir string) (*adminClient, error) {
 
 func policy(args []string) error {
 	if len(args) == 0 || args[0] != "export" && args[0] != "stage" {
-		return errors.New("choose policy export or policy stage")
+		return errPolicyChoice
 	}
 	set := flag.NewFlagSet("policy "+args[0], flag.ContinueOnError)
 	var path *string
@@ -248,7 +256,7 @@ func policy(args []string) error {
 		return err
 	}
 	if *path == "" {
-		return errors.New("an output or input file is required")
+		return errPolicyFile
 	}
 	var document []byte
 	if args[0] == "stage" {

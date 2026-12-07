@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -50,7 +49,8 @@ func TestKeysFileRejectsDuplicateKeyIDs(t *testing.T) {
 			t.Fatal(err)
 		}
 		loaded, err := readKeys(path)
-		if duplicate && (err == nil || !strings.Contains(err.Error(), "duplicate") || !strings.Contains(err.Error(), "shared")) {
+		var duplicateErr duplicateKeyError
+		if duplicate && (!errors.As(err, &duplicateErr) || duplicateErr.id != "shared") {
 			t.Errorf("duplicate trusted key ID silently chose an authority: loaded=%d, error=%v", len(loaded), err)
 		}
 		if !duplicate && (err != nil || len(loaded) != 2) {
@@ -71,7 +71,8 @@ func TestKeysFileErrorsKeepTheirCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = New(Config{Dir: dir, API: "orders", Operations: ops})
-	if err == nil || strings.Contains(err.Error(), "<nil>") || !strings.Contains(err.Error(), "found 0") {
+	var countErr keyCountError
+	if !errors.As(err, &countErr) || countErr.found != 0 {
 		t.Fatalf("an empty keys list: %v, want the count found", err)
 	}
 }

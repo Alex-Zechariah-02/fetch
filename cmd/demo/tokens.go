@@ -27,6 +27,9 @@ import (
 // other services.LoadAccounts accounts are its customers.
 const limited = 1000
 
+var errTokensUsage = errors.New("use: demo tokens -accounts IP:PORT -certs DIR -out FILE [-name NAME] [-customers 1-9999]")
+var errTokenExists = errors.New("already exists: name a new token file")
+
 // signer is one account a load run signs in as.
 type signer struct {
 	ID       string `json:"id"`
@@ -62,13 +65,13 @@ func tokens(args []string) error {
 	}
 	target, err := netip.ParseAddrPort(*address)
 	if set.NArg() != 0 || err != nil || *out == "" || *customers < 1 || *customers > services.LoadAccounts-1 {
-		return errors.New("use: demo tokens -accounts IP:PORT -certs DIR -out FILE [-name NAME] [-customers 1-9999]")
+		return errTokensUsage
 	}
 	if *name == "" {
 		*name = target.Addr().String()
 	}
 	if _, err := os.Lstat(*out); err == nil {
-		return fmt.Errorf("%s already exists: name a new token file", *out)
+		return fmt.Errorf("%s %w", *out, errTokenExists)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -118,6 +121,15 @@ func measurementSigners(customers int) tokenFile {
 	return file
 }
 
+type signFailure struct {
+	id  string
+	err error
+}
+
+func (f signFailure) Error() string { return fmt.Sprintf("%s: %v", f.id, f.err) }
+
+func (f signFailure) Unwrap() error { return f.err }
+
 // signAll signs every account in with eight sign-ins at a time, the n-th
 // named as visitor 198.18.0.0 + n (the benchmarking range of RFC 2544), and
 // returns the earliest expiry. A refused sign-in fails the whole file and
@@ -145,7 +157,7 @@ func signAll(client *http.Client, origin string, everyone []*signer) (time.Time,
 				token, expires, err := loginWithClient(client, origin, everyone[n].email, visitor)
 				mutex.Lock()
 				if err != nil {
-					failed = errors.Join(failed, fmt.Errorf("%s: %w", everyone[n].ID, err))
+					failed = errors.Join(failed, signFailure{id: everyone[n].ID, err: err})
 				}
 				everyone[n].Token = token
 				if earliest.IsZero() || expires.Before(earliest) {

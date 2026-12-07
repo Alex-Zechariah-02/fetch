@@ -17,17 +17,16 @@ import (
 
 func TestFetchBindRefusesLoopback(t *testing.T) {
 	t.Parallel()
-	const refused = "another address than 127.0.0.1"
 	for _, address := range []string{"127.0.0.1", "::ffff:127.0.0.1"} {
 		err := upFetch(t.TempDir(), address, t.TempDir(), "", gatewayChecks, false, false)
-		if err == nil || !strings.Contains(err.Error(), refused) {
+		if err == nil || !errors.Is(err, errInternalBind) {
 			t.Errorf("-bind %s: %v", address, err)
 		}
 	}
 	// Other loopback addresses hold no internal listener: the documented
 	// one-host route binds 127.0.0.3 (it then stops at the empty certificate folder).
 	for _, address := range []string{"127.0.0.3", "::1"} {
-		if err := upFetch(t.TempDir(), address, t.TempDir(), "", gatewayChecks, false, false); err == nil || strings.Contains(err.Error(), refused) {
+		if err := upFetch(t.TempDir(), address, t.TempDir(), "", gatewayChecks, false, false); err == nil || errors.Is(err, errInternalBind) {
 			t.Errorf("-bind %s: %v", address, err)
 		}
 	}
@@ -47,7 +46,7 @@ func TestKeysRotateStopsAtGatewayMaximum(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := changeKeys(dir, newAdminClient(), "rotate", "")
-	if err == nil || !strings.Contains(err.Error(), "at most 64 keys") {
+	if err == nil || !errors.Is(err, errKeyLimit) {
 		t.Fatalf("rotate past the gateway's maximum: %v", err)
 	}
 	after, err := os.ReadFile(filepath.Join(dir, configFile))
@@ -82,7 +81,7 @@ func TestPolicyFileBounds(t *testing.T) {
 	if _, err := compactFile(write("fits.json", []byte(padded))); err != nil {
 		t.Fatalf("file at the read bound: %v", err)
 	}
-	if _, err := compactFile(write("long.json", []byte(padded+" "))); err == nil || !strings.Contains(err.Error(), "larger than") {
+	if _, err := compactFile(write("long.json", []byte(padded+" "))); err == nil || !errors.Is(err, errPolicySize) {
 		t.Fatalf("file above the read bound: %v", err)
 	}
 }
@@ -123,7 +122,7 @@ func TestRemoveFailedNamesDirectory(t *testing.T) {
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the half-written directory was kept")
 	}
-	if err := removeFailed("bad\x00name"); err == nil || !strings.Contains(err.Error(), "may hold private keys") {
+	if err := removeFailed("bad\x00name"); err == nil || !errors.Is(err, errCleanup) {
 		t.Fatalf("failed removal: %v", err)
 	}
 }

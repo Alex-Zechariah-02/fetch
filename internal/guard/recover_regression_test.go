@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -194,7 +193,8 @@ func TestOpeningNewActiveFileRequiresDurableDirectory(t *testing.T) {
 	if l != nil {
 		l.close()
 	}
-	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "absent") {
+	var missing *os.PathError
+	if !errors.Is(err, os.ErrNotExist) || !errors.As(err, &missing) || filepath.Base(missing.Path) != "absent" {
 		t.Fatalf("open acknowledged an active directory that could not be synced: %v", err)
 	}
 }

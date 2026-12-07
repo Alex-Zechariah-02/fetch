@@ -4,9 +4,9 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
@@ -28,7 +28,7 @@ func TestBlockRefusedWhileAnotherCommandHoldsTheLock(t *testing.T) {
 	}
 	defer lock.Close()
 	err = block([]string{"-local", "-home", home, "customer-1"})
-	if err == nil || !strings.Contains(err.Error(), "another demo command") {
+	if err == nil || !errors.Is(err, errDemoLock) {
 		t.Fatalf("block while the lock is held: %v, want a lock refusal", err)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "[]" {

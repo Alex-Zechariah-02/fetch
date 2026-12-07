@@ -83,7 +83,8 @@ func TestClientStatesMatchTheOrdersService(t *testing.T) {
 	for _, quoted := range regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(list[1], -1) {
 		offered = append(offered, quoted[1])
 	}
-	if !slices.Equal(offered, states) {
-		t.Errorf("client states %q, the Orders service accepts %q", offered, states)
+	accepted := states()
+	if !slices.Equal(offered, accepted[:]) {
+		t.Errorf("client states %q, the Orders service accepts %q", offered, accepted)
 	}
 }

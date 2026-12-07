@@ -5,7 +5,9 @@ package services
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,14 +27,13 @@ func TestServiceCommandValidation(t *testing.T) {
 	}
 	valid := []string{"-control-secret", secretFile, "-keys", dir}
 	cases := []struct {
-		args   []string
-		want   string
-		prefix bool
+		args []string
+		want error
 	}{
-		{valid, "choose a known service", false},
-		{append([]string{"-service", "unknown"}, valid...), "choose a known service", false},
-		{[]string{"-service", "inventory", "-control-secret", secretFile}, "inventory needs -keys, the folder of its internal call keys", false},
-		{[]string{"-service", "inventory", "-control-secret", filepath.Join(dir, "missing.secret"), "-keys", dir}, "reading the control secret:", true},
+		{valid, errUnknownService},
+		{append([]string{"-service", "unknown"}, valid...), errUnknownService},
+		{[]string{"-service", "inventory", "-control-secret", secretFile}, errKeysRequired},
+		{[]string{"-service", "inventory", "-control-secret", filepath.Join(dir, "missing.secret"), "-keys", dir}, fs.ErrNotExist},
 	}
 	t.Setenv("EAT_PORT_OFFSET", "")
 	for _, c := range cases {
@@ -40,10 +41,7 @@ func TestServiceCommandValidation(t *testing.T) {
 		if err == nil {
 			t.Fatalf("invalid command accepted: %v", c.args)
 		}
-		match := err.Error() == c.want
-		if c.prefix {
-			match = strings.HasPrefix(err.Error(), c.want)
-		}
+		match := errors.Is(err, c.want)
 		if !match {
 			t.Fatalf("%v: got %q, want %q", c.args, err, c.want)
 		}

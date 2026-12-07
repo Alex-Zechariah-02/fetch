@@ -13,12 +13,9 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
 
-// roles are the five roles Accounts issues; any other role in a token is
+// Roles returns the five roles Accounts issues; any other role in a token is
 // ignored.
-var roles = []string{"CUSTOMER", "MERCHANT", "RIDER", "SUPPORT", "OPERATIONS"}
-
-// Roles returns a copy of the five roles Accounts issues.
-func Roles() []string { return slices.Clone(roles) }
+func Roles() []string { return []string{"CUSTOMER", "MERCHANT", "RIDER", "SUPPORT", "OPERATIONS"} }
 
 // window is every operation's rate window.
 const window = 60 * time.Second
@@ -52,7 +49,7 @@ func Operations() []guard.Operation {
 	line := objectSchema([]string{"item", "quantity"}, map[string]any{"item": stringSchema(idLen, idLen), "quantity": integerSchema(1, maxQuantity)})
 	address := objectSchema([]string{"line1", "postcode", "city", "state"}, map[string]any{
 		"line1": stringSchema(1, maxLine), "line2": stringSchema(0, maxLine), "postcode": stringSchema(postcodeLen, postcodeLen), "city": stringSchema(1, maxCity),
-		"state": map[string]any{"type": "string", "enum": slices.Clone(states)},
+		"state": map[string]any{"type": "string", "enum": states()},
 	})
 	checkout := objectSchema([]string{"merchant", "items", "address", "payment"}, map[string]any{
 		"merchant": stringSchema(idLen, idLen), "items": map[string]any{"type": "array", "items": line, "minItems": 1, "maxItems": maxItems},
@@ -61,7 +58,7 @@ func Operations() []guard.Operation {
 	ticket := objectSchema([]string{"subject", "message"}, map[string]any{"subject": stringSchema(minSubject, maxSubject), "message": stringSchema(1, maxMessage), "order": stringSchema(minOrder, maxOrder), "request_ref": stringSchema(minRef, maxRef)})
 	reply := objectSchema([]string{"message"}, map[string]any{"message": stringSchema(1, maxMessage)})
 	login := objectSchema([]string{"email", "password"}, map[string]any{"email": stringSchema(minEmail, maxEmail), "password": stringSchema(1, maxPassword)})
-	public, all := []string(nil), roles
+	public, all := []string(nil), Roles()
 	customer, merchant, rider := []string{"CUSTOMER"}, []string{"MERCHANT"}, []string{"RIDER"}
 	support, operations := []string{"SUPPORT"}, []string{"OPERATIONS"}
 	op := func(id, api, method, target string, roles []string, count, maxBytes int, schema map[string]any) guard.Operation {

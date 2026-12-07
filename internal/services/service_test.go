@@ -195,8 +195,7 @@ func TestServiceRunStopsOwnedListeners(t *testing.T) {
 	// port, so TLS there is refused before anything listens; another
 	// loopback address passes this check (and stops at the missing files).
 	tls := Ingress{Certificate: "cert.pem", Key: "key.pem", ClientCA: "ca.pem"}
-	const refused = "another address than 127.0.0.1"
-	if _, err := Bind(s, "127.0.0.1:0", "127.0.0.1:0", tls); err == nil || !strings.Contains(err.Error(), refused) {
+	if _, err := Bind(s, "127.0.0.1:0", "127.0.0.1:0", tls); err == nil || !errors.Is(err, errTLSLoopback) {
 		t.Fatalf("TLS on 127.0.0.1: %v", err)
 	}
 	if _, err := Bind(s, "127.0.0.3:0", "127.0.0.1:0", tls); !errors.Is(err, fs.ErrNotExist) {

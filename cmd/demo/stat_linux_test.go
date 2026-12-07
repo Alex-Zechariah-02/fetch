@@ -7,9 +7,10 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -20,10 +21,10 @@ func TestStatErrorsAreNotReportedAsExisting(t *testing.T) {
 	}
 	through := filepath.Join(plain, "policy.json")
 	err := migrate([]string{"-out", through})
-	if err == nil || strings.Contains(err.Error(), "already exists") || !strings.Contains(err.Error(), "not a directory") {
+	if err == nil || !errors.Is(err, syscall.ENOTDIR) {
 		t.Fatalf("migrate -out through a file: %v, want the stat error", err)
 	}
-	if _, err := readIdentity(plain); err == nil || strings.Contains(err.Error(), "unsupported") || !strings.Contains(err.Error(), "not a directory") {
+	if _, err := readIdentity(plain); err == nil || !errors.Is(err, syscall.ENOTDIR) {
 		t.Fatalf("readIdentity of a file: %v, want the stat error", err)
 	}
 }

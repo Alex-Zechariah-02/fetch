@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -31,7 +32,8 @@ func TestResetTriesEveryService(t *testing.T) {
 		{name: "second", control: strings.TrimPrefix(answering.URL, "http://")},
 	}
 	err := resetAll(answering.Client(), services, "s")
-	if err == nil || !strings.Contains(err.Error(), "first") || strings.Contains(err.Error(), "second") || reached.Load() != 1 {
+	var failure *resetError
+	if err == nil || !errors.As(err, &failure) || len(failure.services) != 1 || failure.services[0] != "first" || reached.Load() != 1 {
 		t.Fatalf("reset after a failure: %v, second reached %d times", err, reached.Load())
 	}
 }
@@ -68,14 +70,14 @@ func TestHealthNeedsAnHTTPAnswer(t *testing.T) {
 
 func TestSignInFailureNamesTheCheck(t *testing.T) {
 	t.Parallel()
-	for body, want := range map[string]string{
-		`{"token":`: "no readable reply",
-		`{"token":"","expires_at":"2026-11-19T00:00:00Z"}`: "without a token",
+	for body, want := range map[string]error{
+		`{"token":`: errUnreadableReply,
+		`{"token":"","expires_at":"2026-11-19T00:00:00Z"}`: errIncompleteReply,
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(body)) }))
 		_, _, err := loginWithClient(server.Client(), server.URL, "a@fetch.test", "")
 		server.Close()
-		if err == nil || !strings.Contains(err.Error(), want) {
+		if !errors.Is(err, want) {
 			t.Errorf("%s: %v, want %q", body, err, want)
 		}
 	}

@@ -11,11 +11,13 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 )
 
 func TestGuardRefusesWritableKeyFile(t *testing.T) {
@@ -73,7 +75,7 @@ func TestGuardRefusesWritableKeyFile(t *testing.T) {
 				g.Close()
 				t.Fatalf("guard started with mode %o on %s", tc.mode, filepath.Base(target))
 			}
-			if !strings.Contains(err.Error(), "writable by the group or others") {
+			if !errors.Is(err, trusted.ErrWritable) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})

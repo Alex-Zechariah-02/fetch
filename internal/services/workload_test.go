@@ -9,12 +9,15 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 )
 
 // Two reads run at once: a read waits for no other read.
@@ -249,7 +252,7 @@ func TestStrictObject(t *testing.T) {
 
 // An operator file that is not a regular file is refused before it is read.
 func TestOperatorFileMustBeRegular(t *testing.T) {
-	if _, err := readBoundedFile(t.TempDir(), nil); err == nil || !strings.Contains(err.Error(), "regular") {
+	if _, err := readBoundedFile(t.TempDir(), nil); err == nil || !errors.Is(err, trusted.ErrNotRegular) {
 		t.Fatalf("a folder read as an operator file: %v", err)
 	}
 }

@@ -32,9 +32,13 @@ const standaloneWarning = `STANDALONE: no gateway. Every request reaches the ser
 signed-in identity is believed without checking its token. Never use this
 mode to protect anything; run demo up without -standalone for that.`
 
-// identityHeaders are the headers the services read the caller from. In this
-// mode they come only from the token's unverified claims, never the client.
-var identityHeaders = []string{"X-Gateway-Subject", "X-Gateway-Roles", "X-Gateway-Generation"}
+// The services read the caller from these headers. In this mode they come
+// only from the token's unverified claims, never the client.
+const (
+	subjectHeader    string = "X-Gateway-Subject"
+	rolesHeader      string = "X-Gateway-Roles"
+	generationHeader string = "X-Gateway-Generation"
+)
 
 // runStandalone starts the services and Accounts with the files in dir,
 // serves the shop in shop and the API paths on the data-plane address, and
@@ -167,9 +171,9 @@ func apiOf(path string) string {
 // roles claims, read WITHOUT verifying the token: whatever a token claims is
 // believed. A request without a readable token carries no identity.
 func copyIdentity(r *http.Request) {
-	for _, name := range identityHeaders {
-		r.Header.Del(name)
-	}
+	r.Header.Del(subjectHeader)
+	r.Header.Del(rolesHeader)
+	r.Header.Del(generationHeader)
 	value, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !found {
 		return
@@ -185,8 +189,8 @@ func copyIdentity(r *http.Request) {
 	if token.UnsafeClaimsWithoutVerification(&claims) != nil || claims.Subject == "" {
 		return
 	}
-	r.Header.Set("X-Gateway-Subject", claims.Subject)
-	r.Header.Set("X-Gateway-Roles", strings.Join(claims.Roles, ","))
+	r.Header.Set(subjectHeader, claims.Subject)
+	r.Header.Set(rolesHeader, strings.Join(claims.Roles, ","))
 }
 
 // upStandalone is demo up -standalone: it builds the services, Accounts and

@@ -113,8 +113,9 @@ func orderID(n int) string {
 	return fmt.Sprintf("%s%04d", orderPrefix, n)
 }
 
-var orderStatuses = []string{"placed", "accepted", "ready", "picked_up", "delivered", "cancelled"}
-var states = []string{"Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perak", "Perlis", "Pulau Pinang", "Sabah", "Sarawak", "Selangor", "Terengganu", "Wilayah Persekutuan Kuala Lumpur", "Wilayah Persekutuan Labuan", "Wilayah Persekutuan Putrajaya"}
+func states() [16]string {
+	return [16]string{"Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perak", "Perlis", "Pulau Pinang", "Sabah", "Sarawak", "Selangor", "Terengganu", "Wilayah Persekutuan Kuala Lumpur", "Wilayah Persekutuan Labuan", "Wilayah Persekutuan Putrajaya"}
+}
 
 // reset restores the seed. The control listener settles the old reservations
 // after the seed and the receipt counters have changed under the same lock.

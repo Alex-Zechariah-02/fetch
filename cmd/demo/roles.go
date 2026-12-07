@@ -28,6 +28,8 @@ type tlsProfile struct {
 	Key         string `json:"client_key_file"`
 }
 
+var errInternalBind = errors.New("-bind takes another address than 127.0.0.1, where the services call each other")
+
 // upFetch is demo up -role fetch: it builds the services, Accounts and the
 // shop (or takes them from programs), makes a new folder in home for this run
 // and serves everything on bindIP, with checks, until interrupted. Services
@@ -40,7 +42,7 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 	// The services reach each other on 127.0.0.1 at the same ports; another
 	// loopback address such as 127.0.0.3 keeps Fetch on this host only.
 	if bind.Unmap() == services.InternalHost {
-		return errors.New("-bind takes another address than 127.0.0.1, where the services call each other")
+		return errInternalBind
 	}
 	folder, err := certFolder(certs, fetchCertFiles(checks)...)
 	if err != nil {

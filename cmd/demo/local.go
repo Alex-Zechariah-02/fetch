@@ -139,6 +139,15 @@ func block(args []string) (err error) {
 	return putBlocked(fetchServices, content, strings.TrimSpace(string(secret)))
 }
 
+type blockedFailure struct {
+	services []string
+	joined   error
+}
+
+func (e *blockedFailure) Error() string { return e.joined.Error() }
+
+func (e *blockedFailure) Unwrap() error { return e.joined }
+
 // putBlocked replaces the blocked list of every API, trying each one even
 // after a failure; every API that does not take it is named in the error.
 func putBlocked(apis []demoService, list []byte, secret string) error {
@@ -146,14 +155,19 @@ func putBlocked(apis []demoService, list []byte, secret string) error {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: refuseRedirect}
 	defer client.CloseIdleConnections()
 	var failed error
+	failedServices := []string{}
 	for _, service := range apis {
 		if err := putList(client, "http://"+service.control+services.BlockedPath, list, secret); err != nil {
+			failedServices = append(failedServices, service.name)
 			failed = errors.Join(failed, fmt.Errorf("%s: %w; its blocked list may be the old one", service.name, err))
 			continue
 		}
 		fmt.Printf("%-9s blocked list updated\n", service.name)
 	}
-	return failed
+	if failed == nil {
+		return nil
+	}
+	return &blockedFailure{services: failedServices, joined: failed}
 }
 
 // putList sends one blocked list to one control address.

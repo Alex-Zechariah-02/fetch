@@ -4,10 +4,12 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -85,12 +87,13 @@ func TestPutBlockedTriesEveryService(t *testing.T) {
 	if taken.Load() != 1 {
 		t.Fatalf("the API after a refusal got %d lists, want 1", taken.Load())
 	}
+	var failure *blockedFailure
 	for _, name := range []string{"first", "third"} {
-		if !strings.Contains(err.Error(), name) {
+		if !errors.As(err, &failure) || !slices.Contains(failure.services, name) {
 			t.Errorf("error %q does not name %s", err, name)
 		}
 	}
-	if strings.Contains(err.Error(), "second") {
+	if !errors.As(err, &failure) || slices.Contains(failure.services, "second") {
 		t.Errorf("error %q names the API that took the list", err)
 	}
 }

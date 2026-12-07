@@ -91,15 +91,15 @@ func TestResumeFinishesUnconfirmedBaseline(t *testing.T) {
 		status  string
 		changes []string
 		marked  bool
-		refusal string
+		refusal error
 	}{
-		{"deny-all genesis only", `{"state":"normal","confirmed":1}`, activation, true, ""},
-		{"baseline confirmed before the marker", `{"state":"normal","confirmed":2}`, nil, true, ""},
-		{"missing confirmed revision", `{}`, nil, false, "confirmed revision"},
-		{"zero confirmed revision", `{"state":"normal","confirmed":0}`, nil, false, "confirmed revision"},
-		{"foreign confirmed revision", `{"state":"normal","confirmed":2,"foreign":true}`, nil, false, "does not match"},
-		{"activation waiting", `{"state":"normal","confirmed":1,"provisional":2,"deadline":"2026-11-29T12:00:00Z"}`, nil, false, "Changes page"},
-		{"authority unreadable", `{"state":"normal","stored_authority":"unreadable"}`, nil, false, "could not read"},
+		{"deny-all genesis only", `{"state":"normal","confirmed":1}`, activation, true, nil},
+		{"baseline confirmed before the marker", `{"state":"normal","confirmed":2}`, nil, true, nil},
+		{"missing confirmed revision", `{}`, nil, false, errNoRevision},
+		{"zero confirmed revision", `{"state":"normal","confirmed":0}`, nil, false, errNoRevision},
+		{"foreign confirmed revision", `{"state":"normal","confirmed":2,"foreign":true}`, nil, false, errPolicyMismatch},
+		{"activation waiting", `{"state":"normal","confirmed":1,"provisional":2,"deadline":"2026-11-29T12:00:00Z"}`, nil, false, errActivationWaiting},
+		{"authority unreadable", `{"state":"normal","stored_authority":"unreadable"}`, nil, false, errStoredUnreadable},
 	} {
 		state := baselineState(t)
 		admin, changes := fakeAdmin(t, tc.status)
@@ -108,7 +108,7 @@ func TestResumeFinishesUnconfirmedBaseline(t *testing.T) {
 			asked++
 			return "password", nil
 		})
-		if tc.refusal == "" && err != nil || tc.refusal != "" && (err == nil || !strings.Contains(err.Error(), tc.refusal)) {
+		if !errors.Is(err, tc.refusal) {
 			t.Errorf("%s: %v, want refusal %q", tc.name, err, tc.refusal)
 		}
 		if asked != 1 || !slices.Equal(*changes, tc.changes) {

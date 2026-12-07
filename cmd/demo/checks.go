@@ -25,6 +25,8 @@ const (
 	builtinChecks
 )
 
+var errModeConflict = errors.New("-standalone and -local exclude each other")
+
 // requiresAssertion reports whether a host's APIs read the gateway's signed
 // assertion, which only a host behind the gateway does.
 func (c hostChecks) requiresAssertion() bool {
@@ -35,7 +37,7 @@ func (c hostChecks) requiresAssertion() bool {
 func checksOf(standalone, local bool) (hostChecks, error) {
 	switch {
 	case standalone && local:
-		return 0, errors.New("-standalone and -local exclude each other")
+		return 0, errModeConflict
 	case standalone:
 		return noChecks, nil
 	case local:

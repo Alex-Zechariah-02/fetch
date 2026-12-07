@@ -28,7 +28,8 @@ func (d *orders) page(r *http.Request, path, subject string) result {
 	if !ok {
 		return invalidQuery()
 	}
-	if q.Get("status") != "" && !slices.Contains(orderStatuses, q.Get("status")) {
+	statuses := orderStatuses()
+	if q.Get("status") != "" && !slices.Contains(statuses[:], q.Get("status")) {
 		return invalidQuery()
 	}
 	size := defaultPage

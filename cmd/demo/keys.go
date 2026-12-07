@@ -22,9 +22,29 @@ import (
 // refuses first.
 const maxTrusted = 64
 
+var errKeysChoice = errors.New("choose keys rotate or keys retire")
+
+var errKidRequired = errors.New("-kid is required")
+
+var errKeyEntry = errors.New("invalid trusted key entry")
+
+var errKeyLimit = fmt.Errorf("the gateway trusts at most %d keys: retire one before rotating", maxTrusted)
+
+var errRecovery = errors.New("the requested command did not run")
+
+var errUnknownKey = errors.New("that key is not configured")
+
+type pendingMismatch struct {
+	dir string
+}
+
+func (e *pendingMismatch) Error() string {
+	return fmt.Sprintf("%s does not match %s; inspect the interruption and accept the settings with: demo rebind -dir %s; delete %s after the rebind", pendingFile, configFile, e.dir, pendingFile)
+}
+
 func keys(args []string) error {
 	if len(args) == 0 || args[0] != "rotate" && args[0] != "retire" {
-		return errors.New("choose keys rotate or keys retire")
+		return errKeysChoice
 	}
 	set := flag.NewFlagSet("keys "+args[0], flag.ContinueOnError)
 	var kid string
@@ -36,7 +56,7 @@ func keys(args []string) error {
 		return err
 	}
 	if args[0] == "retire" && kid == "" {
-		return errors.New("-kid is required")
+		return errKidRequired
 	}
 	admin, err := operatorSession(dir)
 	if err != nil {
@@ -95,10 +115,10 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (string, err
 			if err := finishPending(dir, admin, operation); err != nil {
 				return "", err
 			}
-			return "", fmt.Errorf("interrupted keys %s of key %s is now complete; the requested command did not run, so run it again", operation.Action, operation.Kid)
+			return "", fmt.Errorf("interrupted keys %s of key %s is now complete; %w, so run it again", operation.Action, operation.Kid, errRecovery)
 		}
 		if digest != identity.Config {
-			return "", fmt.Errorf("%s does not match %s; inspect the interruption and accept the settings with: demo rebind -dir %s; delete %s after the rebind", pendingFile, configFile, dir, pendingFile)
+			return "", &pendingMismatch{dir: dir}
 		}
 		if err := removePending(dir, pendingPath); err != nil {
 			return "", err
@@ -144,7 +164,7 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (string, err
 	switch action {
 	case "rotate":
 		if len(trusted) >= maxTrusted {
-			return "", fmt.Errorf("the gateway trusts at most %d keys: retire one before rotating", maxTrusted)
+			return "", errKeyLimit
 		}
 		// The stamp names the rotation and eight random hex digits keep two in the same second apart.
 		kid = "fetch-" + time.Now().UTC().Format("20060102T150405") + "-" + newKey()[:8]
@@ -166,24 +186,23 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (string, err
 			return "", errors.New("cannot retire the current Accounts signing key")
 		}
 		kept, found := []any{}, false
-		invalidEntry := errors.New("invalid trusted key entry")
 		for _, value := range trusted {
 			entry, ok := value.(map[string]any)
 			if !ok {
-				return "", invalidEntry
+				return "", errKeyEntry
 			}
 			if entry["kid"] == kid {
 				found = true
 				retired, ok = entry["public_key_file"].(string)
 				if !ok {
-					return "", invalidEntry
+					return "", errKeyEntry
 				}
 			} else {
 				kept = append(kept, value)
 			}
 		}
 		if !found {
-			return "", errors.New("that key is not configured")
+			return "", errUnknownKey
 		}
 		trusted = kept
 	default:

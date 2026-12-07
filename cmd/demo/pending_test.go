@@ -66,7 +66,7 @@ func TestFailedReloadLeavesPendingRotate(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
-	if _, err := changeKeys(dir, admin, "rotate", ""); err == nil || !strings.Contains(err.Error(), "key reload was not confirmed") {
+	if _, err := changeKeys(dir, admin, "rotate", ""); err == nil || !errors.Is(err, errReloadUnconfirmed) {
 		t.Fatalf("failed reload: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "keys.pending")); err != nil {
@@ -102,7 +102,7 @@ func TestPendingRotateFinishesBeforeNewCommand(t *testing.T) {
 	rotated := kids[1]
 	status.Store(http.StatusOK)
 	_, err := changeKeys(dir, admin, "retire", "x")
-	if err == nil || !strings.Contains(err.Error(), "requested command did not run") {
+	if err == nil || !errors.Is(err, errRecovery) {
 		t.Fatalf("recovery error: %v", err)
 	}
 	if kid := signingKid(t, dir); kid != rotated {
@@ -140,7 +140,8 @@ func TestPendingConfigMismatchRefusesRecovery(t *testing.T) {
 	t.Cleanup(server.Close)
 	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
 	_, err = changeKeys(dir, admin, "retire", "x")
-	if err == nil || !strings.Contains(err.Error(), "keys.pending") || !strings.Contains(err.Error(), "demo rebind -dir "+dir) {
+	var mismatch *pendingMismatch
+	if err == nil || !errors.As(err, &mismatch) || mismatch.dir != dir {
 		t.Fatalf("changed settings error: %v", err)
 	}
 	after, err := os.ReadFile(filepath.Join(dir, signingFile))
@@ -179,7 +180,7 @@ func TestPendingWithoutSettingsChangeIsRemoved(t *testing.T) {
 	t.Cleanup(server.Close)
 	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
 	_, err = changeKeys(dir, admin, "retire", "unknown")
-	if err == nil || !strings.Contains(err.Error(), "that key is not configured") {
+	if err == nil || !errors.Is(err, errUnknownKey) {
 		t.Fatalf("requested retirement: %v", err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
@@ -220,7 +221,7 @@ func TestPendingRotateRefusesChangedSecret(t *testing.T) {
 	status.Store(http.StatusOK)
 	before := reloads.Load()
 	_, err := changeKeys(dir, admin, "retire", "x")
-	if err == nil || !strings.Contains(err.Error(), secretFile+" changed since setup") {
+	if err == nil || !errors.Is(err, errSecretChanged) {
 		t.Fatalf("changed secret error: %v", err)
 	}
 	if _, err := os.Stat(path); err != nil {

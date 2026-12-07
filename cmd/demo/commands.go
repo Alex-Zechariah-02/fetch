@@ -102,19 +102,41 @@ func resetOrder(list []demoService) []demoService {
 	return append(first, rest...)
 }
 
+// resetError keeps the joined reset text while carrying each failed service.
+type resetError struct {
+	services []string
+	errs     []error
+}
+
+func (e *resetError) Error() string {
+	lines := make([]string, len(e.services))
+	for i := range e.services {
+		lines[i] = fmt.Sprintf("resetting %s: %v", e.services[i], e.errs[i])
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (e *resetError) Unwrap() []error {
+	return e.errs
+}
+
 // resetAll resets every one of services, trying each even after a failure,
 // and names every service that failed.
 func resetAll(client *http.Client, services []demoService, secret string) error {
-	var failed error
+	var failure resetError
 	for _, service := range services {
 		digest, err := resetService(client, service, secret)
 		if err != nil {
-			failed = errors.Join(failed, fmt.Errorf("resetting %s: %w", service.name, err))
+			failure.services = append(failure.services, service.name)
+			failure.errs = append(failure.errs, err)
 			continue
 		}
 		fmt.Printf("%-9s %s seed restored\n", service.name, digest)
 	}
-	return failed
+	if len(failure.services) == 0 {
+		return nil
+	}
+	return &failure
 }
 
 // resetService restores one service's seed and returns the seed's digest.
@@ -159,6 +181,12 @@ func auditLines(data []byte, atEOF bool) (int, []byte, error) {
 // maxLast bounds the events demo events keeps in memory: about a day of
 // demo traffic, each kept as its eleven printed fields (well under 1 KiB).
 const maxLast = 10000
+
+type lastError struct{ min, max int }
+
+func (e *lastError) Error() string {
+	return fmt.Sprintf("-last must be %d to %d", e.min, e.max)
+}
 
 // event is the part of an audit record demo events reads; each field keeps
 // its JSON text, so a number prints as the gateway wrote it.
@@ -216,7 +244,7 @@ func events(args []string, out, diagnostics io.Writer) error {
 		return err
 	}
 	if *last < 1 || *last > maxLast {
-		return fmt.Errorf("-last must be 1 to %d", maxLast)
+		return &lastError{min: 1, max: maxLast}
 	}
 	file, err := os.Open(filepath.Join(dir, auditFile))
 	if err != nil {

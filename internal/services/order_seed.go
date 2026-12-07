@@ -21,9 +21,15 @@ const historyDays = 86
 func seedAddress() Address {
 	return Address{"12 Jalan Telawi 3", "", "59100", "Kuala Lumpur", "Wilayah Persekutuan Kuala Lumpur"}
 }
+
+func orderStatuses() [6]string {
+	return [6]string{"placed", "accepted", "ready", "picked_up", "delivered", "cancelled"}
+}
+
 func seedOrder(id, customer string, merchant Merchant, item Item, status string, created time.Time, quantity int) Order {
 	timeline := []TimelineEntry{}
-	for i, current := range orderStatuses[:5] {
+	statuses := orderStatuses()
+	for i, current := range statuses[:5] {
 		timeline = append(timeline, TimelineEntry{current, created.Add(time.Duration(i) * 5 * time.Minute)})
 		if current == status {
 			break

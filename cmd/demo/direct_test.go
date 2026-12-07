@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,8 +39,8 @@ func TestKeySetFollowsTheDirectChoice(t *testing.T) {
 			if (err != nil) != c.refused {
 				t.Fatalf("refused = %v, want %v", err, c.refused)
 			}
-			if c.refused && !strings.Contains(err.Error(), "-direct") {
-				t.Errorf("refusal does not name -direct: %v", err)
+			if c.refused && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("refusal is not the missing key set: %v", err)
 			}
 			if (keySet != "") != c.keySet {
 				t.Errorf("key set = %q, want one: %v", keySet, c.keySet)

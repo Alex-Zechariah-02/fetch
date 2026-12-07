@@ -228,6 +228,8 @@ func (c *children) supervise(ctx context.Context, log *gatewayLog, site *stopped
 	}
 }
 
+var errPortOffset = errors.New("another EAT_PORT_OFFSET")
+
 // checkOffset refuses a deployment whose gateway settings listen elsewhere
 // than this process's addresses: it was made under another EAT_PORT_OFFSET,
 // and its policy's upstreams point at ports where nothing listens.
@@ -245,7 +247,7 @@ func checkOffset(dir string) error {
 		return fmt.Errorf("%s: %w", configFile, err)
 	}
 	if settings.Gateway.Admin != adminListen {
-		return fmt.Errorf("this deployment's gateway listens on %s, this run on %s: it was made with another EAT_PORT_OFFSET; set that offset again, or start over with -fresh", settings.Gateway.Admin, adminListen)
+		return fmt.Errorf("this deployment's gateway listens on %s, this run on %s: it was made with %w; set that offset again, or start over with -fresh", settings.Gateway.Admin, adminListen, errPortOffset)
 	}
 	return nil
 }

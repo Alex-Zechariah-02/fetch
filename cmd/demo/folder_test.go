@@ -7,6 +7,7 @@ package main
 
 import (
 	"crypto/x509"
+	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -31,7 +32,7 @@ func TestCertFolderRefusesExpiry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := certFolder(old, caFile, serverCertFile); err == nil || !strings.Contains(err.Error(), "expires") {
+	if _, err := certFolder(old, caFile, serverCertFile); err == nil || !errors.Is(err, errExpiry) {
 		t.Fatalf("a certificate expiring within the hour: %v", err)
 	}
 	// Key files are not certificates and are not read for dates.
@@ -62,7 +63,8 @@ func TestCheckIssuedNamesTheHost(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(gateway, caFile), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkIssued(gateway, clientCertFile, x509.ExtKeyUsageClientAuth, ""); err == nil || !strings.Contains(err.Error(), "not issued") {
+	var unknown x509.UnknownAuthorityError
+	if err := checkIssued(gateway, clientCertFile, x509.ExtKeyUsageClientAuth, ""); err == nil || !errors.As(err, &unknown) {
 		t.Fatalf("a certificate of another CA: %v", err)
 	}
 }
@@ -70,7 +72,7 @@ func TestCheckIssuedNamesTheHost(t *testing.T) {
 func TestKeyIDNamesAParseFailure(t *testing.T) {
 	t.Parallel()
 	corrupt := pemBlock("PRIVATE KEY", []byte("not a key"))
-	if _, err := keyID(corrupt); err == nil || !strings.Contains(err.Error(), "not a readable private key") {
+	if _, err := keyID(corrupt); err == nil || !errors.Is(err, errKeyParse) {
 		t.Fatalf("corrupt key: %v", err)
 	}
 }
@@ -86,7 +88,8 @@ func TestFetchCertFilesFollowChecks(t *testing.T) {
 			t.Errorf("checks %d without the assertion key set: %v", checks, err)
 		}
 	}
-	if _, err := certFolder(folder, fetchCertFiles(gatewayChecks)...); err == nil || !strings.Contains(err.Error(), assertionSetFile) {
+	var missing missingFile
+	if _, err := certFolder(folder, fetchCertFiles(gatewayChecks)...); err == nil || !errors.As(err, &missing) || missing.name != assertionSetFile {
 		t.Fatalf("gateway checks without the assertion key set: %v", err)
 	}
 }

@@ -60,6 +60,8 @@ func localHost(home string, direct bool, addresses []string, input *bufio.Reader
 	}
 }
 
+var errForeignState = errors.New("is not this demonstration's state")
+
 // inspect reports whether the next start creates the deployment; a reused
 // deployment must match this run. A folder that is not this demonstration's
 // state, such as an earlier setup's, is refused and left as it is.
@@ -70,7 +72,7 @@ func (h gatewayHost) inspect() (firstRun bool, err error) {
 		return false, err
 	}
 	if err := checkDemo(h.state); err != nil {
-		return false, fmt.Errorf("%s is not this demonstration's state and is left unchanged; demo up -fresh replaces an identified earlier setup: %w", h.state, err)
+		return false, fmt.Errorf("%s %w and is left unchanged; demo up -fresh replaces an identified earlier setup: %w", h.state, errForeignState, err)
 	}
 	if err := checkReused(h.state, h.baseline, h.ca); err != nil {
 		return false, err

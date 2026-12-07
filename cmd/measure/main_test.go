@@ -43,7 +43,7 @@ func TestMeasurementArgumentRefusals(t *testing.T) {
 func TestBuiltinOffsetMustDiffer(t *testing.T) {
 	t.Setenv("EAT_PORT_OFFSET", "7")
 	var output bytes.Buffer
-	if err := run([]string{"-builtin-offset", "7"}, &output); err == nil || !strings.Contains(err.Error(), "another offset") {
+	if err := run([]string{"-builtin-offset", "7"}, &output); !errors.Is(err, errSameOffset) {
 		t.Fatalf("same offset: %v", err)
 	}
 }
