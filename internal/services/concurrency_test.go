@@ -17,6 +17,7 @@ import (
 func TestReservationTimeoutCompensation(t *testing.T) {
 	t.Parallel()
 	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	released := make(chan struct{}, 1)
 	var refuseRelease, prompt atomic.Bool
 	refuseRelease.Store(true)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +41,12 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 			return
 		}
 		inventory.ServeHTTP(w, r)
+		if r.Method == http.MethodDelete {
+			select {
+			case released <- struct{}{}:
+			default:
+			}
+		}
 	}))
 	defer server.Close()
 	orderService := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
@@ -55,7 +62,7 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 		t.Fatal("uncertain reservation created or charged an order")
 	}
 	refuseRelease.Store(false)
-	if body := awaitReleased(t, inventory); !strings.Contains(body, `"reserved":0`) {
+	if body := awaitReleased(t, inventory, released); !strings.Contains(body, `"reserved":0`) {
 		t.Fatalf("orphan reservation survived recovery: %s", body)
 	}
 	w = serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "checkout-timeout-01"})

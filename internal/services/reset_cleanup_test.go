@@ -60,25 +60,11 @@ func TestResetReleasesOwnReservations(t *testing.T) {
 		t.Fatalf("reset: %d %s", w.Code, w.Body)
 	}
 	want := []string{"held-ORD-9001", "held-ORD-9002", "inflight-key", "pending-key"}
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		got := slices.Sorted(slices.Values(released()))
-		if slices.Equal(got, want) {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
 	if got := slices.Sorted(slices.Values(released())); !slices.Equal(got, want) {
 		t.Fatalf("released after reset %v, want %v", got, want)
 	}
 	var pending int
-	for time.Now().Before(deadline) {
-		d.locked(func() { pending = len(d.pendingRelease) })
-		if pending == 0 {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	d.locked(func() { pending = len(d.pendingRelease) })
 	if pending != 0 {
 		t.Fatalf("%d releases still pending after Inventory confirmed every one", pending)
 	}

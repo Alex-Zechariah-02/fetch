@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -74,104 +75,114 @@ func makeTestCAAndPair(t *testing.T, cn string) (caPEM, serverCertPEM, serverKey
 	return
 }
 
-func TestIngressCertificateReload(t *testing.T) {
-	dir := t.TempDir()
-	certPath := filepath.Join(dir, "server.crt.pem")
-	keyPath := filepath.Join(dir, "server.key.pem")
-	caPath := filepath.Join(dir, "client-ca.pem")
-
-	ca1, srvCert1, srvKey1, cliCert1, cliKey1 := makeTestCAAndPair(t, "gen1")
-	ca2, srvCert2, srvKey2, cliCert2, cliKey2 := makeTestCAAndPair(t, "gen2")
-
-	writeFiles := func(cert, key, ca []byte) {
-		if err := os.WriteFile(certPath, cert, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(keyPath, key, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(caPath, ca, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeFiles(srvCert1, srvKey1, ca1)
-
-	ln, err := Listen("127.0.0.1:0", Ingress{Certificate: certPath, Key: keyPath, ClientCA: caPath})
+func dialIngress(t *testing.T, ln net.Listener, caPEM, cliCertPEM, cliKeyPEM []byte) (string, error) {
+	t.Helper()
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(caPEM)
+	cert, err := tls.X509KeyPair(cliCertPEM, cliKeyPEM)
 	if err != nil {
-		t.Fatal(err)
+		return "", err
 	}
-	defer ln.Close()
+	done := make(chan struct{})
 	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
+		defer close(done)
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		tlsConn, ok := c.(*tls.Conn)
+		if !ok {
+			t.Errorf("connection is %T, want *tls.Conn", c)
+			return
+		}
+		if err := tlsConn.Handshake(); err == nil {
+			if _, err := c.Write([]byte("ok")); err != nil {
+				t.Errorf("write reply: %v", err)
 			}
-			go func(conn net.Conn) {
-				defer conn.Close()
-				tlsConn, ok := conn.(*tls.Conn)
-				if !ok {
-					t.Errorf("connection is %T, want *tls.Conn", conn)
-					return
-				}
-				if err := tlsConn.Handshake(); err == nil {
-					_, _ = conn.Write([]byte("ok"))
-				}
-			}(c)
 		}
 	}()
-
-	dial := func(caPEM, cliCertPEM, cliKeyPEM []byte) (string, error) {
-		pool := x509.NewCertPool()
-		pool.AppendCertsFromPEM(caPEM)
-		cert, err := tls.X509KeyPair(cliCertPEM, cliKeyPEM)
-		if err != nil {
-			return "", err
-		}
-		conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
-			MinVersion:   tls.VersionTLS12,
-			RootCAs:      pool,
-			Certificates: []tls.Certificate{cert},
-			NextProtos:   []string{"http/1.1"},
-		})
-		if err != nil {
-			return "", err
-		}
-		defer conn.Close()
-		var reply [2]byte
-		if _, err := conn.Read(reply[:]); err != nil {
-			return "", err
-		}
-		return conn.ConnectionState().PeerCertificates[0].Subject.CommonName, nil
+	conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		RootCAs:      pool,
+		Certificates: []tls.Certificate{cert},
+		NextProtos:   []string{"http/1.1"},
+	})
+	if err != nil {
+		<-done
+		return "", err
 	}
-
-	if cn, err := dial(ca1, cliCert1, cliKey1); err != nil || cn != "gen1-server" {
-		t.Fatalf("initial handshake: cn=%q err=%v, want gen1-server", cn, err)
+	defer conn.Close()
+	var reply [2]byte
+	if _, err := conn.Read(reply[:]); err != nil {
+		<-done
+		return "", err
 	}
+	<-done
+	return conn.ConnectionState().PeerCertificates[0].Subject.CommonName, nil
+}
 
-	writeFiles(srvCert2, srvKey2, ca2)
-	future := time.Now().Add(2 * time.Second)
-	for _, p := range []string{certPath, keyPath, caPath} {
-		if err := os.Chtimes(p, future, future); err != nil {
+func TestIngressCertificateReload(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		certPath := filepath.Join(dir, "server.crt.pem")
+		keyPath := filepath.Join(dir, "server.key.pem")
+		caPath := filepath.Join(dir, "client-ca.pem")
+
+		ca1, srvCert1, srvKey1, cliCert1, cliKey1 := makeTestCAAndPair(t, "gen1")
+		ca2, srvCert2, srvKey2, cliCert2, cliKey2 := makeTestCAAndPair(t, "gen2")
+
+		writeFiles := func(cert, key, ca []byte) {
+			if err := os.WriteFile(certPath, cert, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(keyPath, key, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(caPath, ca, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		writeFiles(srvCert1, srvKey1, ca1)
+
+		ln, err := Listen("127.0.0.1:0", Ingress{Certificate: certPath, Key: keyPath, ClientCA: caPath})
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	time.Sleep(1100 * time.Millisecond)
+		defer ln.Close()
 
-	if cn, err := dial(ca2, cliCert2, cliKey2); err != nil || cn != "gen2-server" {
-		t.Fatalf("reloaded handshake: cn=%q err=%v, want gen2-server", cn, err)
-	}
-	if _, err := dial(ca2, cliCert1, cliKey1); err == nil {
-		t.Fatal("old gen1 client cert still accepted after reload")
-	}
+		dial := func(caPEM, cliCertPEM, cliKeyPEM []byte) (string, error) {
+			return dialIngress(t, ln, caPEM, cliCertPEM, cliKeyPEM)
+		}
 
-	if err := os.WriteFile(certPath, []byte("not pem"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(1100 * time.Millisecond)
-	if cn, err := dial(ca2, cliCert2, cliKey2); err != nil || cn != "gen2-server" {
-		t.Fatalf("gen2 lost after bad reload: cn=%q err=%v", cn, err)
-	}
+		if cn, err := dial(ca1, cliCert1, cliKey1); err != nil || cn != "gen1-server" {
+			t.Fatalf("initial handshake: cn=%q err=%v, want gen1-server", cn, err)
+		}
+
+		writeFiles(srvCert2, srvKey2, ca2)
+		future := time.Now().Add(2 * time.Second)
+		for _, p := range []string{certPath, keyPath, caPath} {
+			if err := os.Chtimes(p, future, future); err != nil {
+				t.Fatal(err)
+			}
+		}
+		synctest.Sleep(1100 * time.Millisecond)
+
+		if cn, err := dial(ca2, cliCert2, cliKey2); err != nil || cn != "gen2-server" {
+			t.Fatalf("reloaded handshake: cn=%q err=%v, want gen2-server", cn, err)
+		}
+		if _, err := dial(ca2, cliCert1, cliKey1); err == nil {
+			t.Fatal("old gen1 client cert still accepted after reload")
+		}
+
+		if err := os.WriteFile(certPath, []byte("not pem"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Sleep(1100 * time.Millisecond)
+		if cn, err := dial(ca2, cliCert2, cliKey2); err != nil || cn != "gen2-server" {
+			t.Fatalf("gen2 lost after bad reload: cn=%q err=%v", cn, err)
+		}
+	})
 }
 
 func TestListenRefusesMappedWildcard(t *testing.T) {

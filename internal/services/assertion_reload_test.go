@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -54,63 +55,65 @@ func signTestAssertion(t *testing.T, priv ed25519.PrivateKey, kid, aud, method, 
 }
 
 func TestAssertionKeysReload(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "jwks.json")
-	priv1, kid1, jwk1 := makeEdAssertionKey(t)
-	priv2, kid2, jwk2 := makeEdAssertionKey(t)
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "jwks.json")
+		priv1, kid1, jwk1 := makeEdAssertionKey(t)
+		priv2, kid2, jwk2 := makeEdAssertionKey(t)
 
-	writeSet := func(keys ...map[string]any) {
-		raw, err := json.Marshal(map[string]any{"keys": keys})
+		writeSet := func(keys ...map[string]any) {
+			raw, err := json.Marshal(map[string]any{"keys": keys})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		writeSet(jwk1)
+
+		log := slog.New(slog.NewTextHandler(io.Discard, nil))
+		a, err := loadAssertions(path, "orders", log)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, raw, 0o600); err != nil {
+
+		now := time.Now()
+		req := func(priv ed25519.PrivateKey, kid string) *http.Request {
+			r := httptest.NewRequest(http.MethodGet, "/orders", nil)
+			r.Header.Set(assertionHeader, signTestAssertion(t, priv, kid, "orders", http.MethodGet, "/orders", now))
+			return r
+		}
+
+		if err := a.admit(req(priv1, kid1), now); err != nil {
+			t.Fatalf("initial key1 rejected: %v", err)
+		}
+		if err := a.admit(req(priv2, kid2), now); err == nil {
+			t.Fatal("key2 accepted before reload")
+		}
+
+		writeSet(jwk2)
+		future := now.Add(2 * time.Second)
+		if err := os.Chtimes(path, future, future); err != nil {
 			t.Fatal(err)
 		}
-	}
-	writeSet(jwk1)
+		synctest.Sleep(1100 * time.Millisecond)
 
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a, err := loadAssertions(path, "orders", log)
-	if err != nil {
-		t.Fatal(err)
-	}
+		if err := a.admit(req(priv2, kid2), time.Now()); err != nil {
+			t.Fatalf("reloaded key2 rejected: %v", err)
+		}
+		if err := a.admit(req(priv1, kid1), time.Now()); err == nil {
+			t.Fatal("removed key1 still accepted after reload")
+		}
 
-	now := time.Now()
-	req := func(priv ed25519.PrivateKey, kid string) *http.Request {
-		r := httptest.NewRequest(http.MethodGet, "/orders", nil)
-		r.Header.Set(assertionHeader, signTestAssertion(t, priv, kid, "orders", http.MethodGet, "/orders", now))
-		return r
-	}
-
-	if err := a.admit(req(priv1, kid1), now); err != nil {
-		t.Fatalf("initial key1 rejected: %v", err)
-	}
-	if err := a.admit(req(priv2, kid2), now); err == nil {
-		t.Fatal("key2 accepted before reload")
-	}
-
-	writeSet(jwk2)
-	future := now.Add(2 * time.Second)
-	if err := os.Chtimes(path, future, future); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(1100 * time.Millisecond)
-
-	if err := a.admit(req(priv2, kid2), time.Now()); err != nil {
-		t.Fatalf("reloaded key2 rejected: %v", err)
-	}
-	if err := a.admit(req(priv1, kid1), time.Now()); err == nil {
-		t.Fatal("removed key1 still accepted after reload")
-	}
-
-	if err := os.WriteFile(path, []byte("{bad"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(1100 * time.Millisecond)
-	if err := a.admit(req(priv2, kid2), time.Now()); err != nil {
-		t.Fatalf("key2 lost after bad reload: %v", err)
-	}
+		if err := os.WriteFile(path, []byte("{bad"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Sleep(1100 * time.Millisecond)
+		if err := a.admit(req(priv2, kid2), time.Now()); err != nil {
+			t.Fatalf("key2 lost after bad reload: %v", err)
+		}
+	})
 }
 
 type lockLog struct {

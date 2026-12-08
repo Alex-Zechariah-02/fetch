@@ -10,7 +10,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -22,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -132,164 +132,122 @@ func TestServiceSecuritySettings(t *testing.T) {
 }
 
 func TestIngressSingleFileReloads(t *testing.T) {
-	dir := t.TempDir()
-	certPath := filepath.Join(dir, "server.crt.pem")
-	keyPath := filepath.Join(dir, "server.key.pem")
-	caPath := filepath.Join(dir, "client-ca.pem")
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		certPath := filepath.Join(dir, "server.crt.pem")
+		keyPath := filepath.Join(dir, "server.key.pem")
+		caPath := filepath.Join(dir, "client-ca.pem")
 
-	newCA := func(cn string) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
-		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		now := time.Now().UTC()
-		tmpl := &x509.Certificate{
-			SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn},
-			NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
-			KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, BasicConstraintsValid: true, IsCA: true,
-		}
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cert, err := x509.ParseCertificate(der)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return cert, k, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	}
-	issueFor := func(caCert *x509.Certificate, caKey, leafKey *ecdsa.PrivateKey, cn string, serial int64, usage x509.ExtKeyUsage) []byte {
-		now := time.Now().UTC()
-		tmpl := &x509.Certificate{
-			SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: cn},
-			NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
-			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage},
-			IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
-		}
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &leafKey.PublicKey, caKey)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	}
-	keyPEM := func(k *ecdsa.PrivateKey) []byte {
-		der, err := x509.MarshalPKCS8PrivateKey(k)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-	}
-
-	ca1Cert, ca1Key, ca1PEM := newCA("ca1")
-	ca2Cert, ca2Key, ca2PEM := newCA("ca2")
-	srvKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cli1Key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cli2Key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	srvCert1 := issueFor(ca1Cert, ca1Key, srvKey, "srv-v1", 2, x509.ExtKeyUsageServerAuth)
-	srvCert2 := issueFor(ca1Cert, ca1Key, srvKey, "srv-v2", 3, x509.ExtKeyUsageServerAuth)
-	cli1Cert := issueFor(ca1Cert, ca1Key, cli1Key, "cli1", 4, x509.ExtKeyUsageClientAuth)
-	cli2Cert := issueFor(ca2Cert, ca2Key, cli2Key, "cli2", 5, x509.ExtKeyUsageClientAuth)
-
-	for p, b := range map[string][]byte{certPath: srvCert1, keyPath: keyPEM(srvKey), caPath: ca1PEM} {
-		if err := os.WriteFile(p, b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ln, err := Listen("127.0.0.1:0", Ingress{Certificate: certPath, Key: keyPath, ClientCA: caPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	go func() {
-		for {
-			c, err := ln.Accept()
+		newCA := func(cn string) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
+			k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 			if err != nil {
-				return
+				t.Fatal(err)
 			}
-			go func(conn net.Conn) {
-				defer conn.Close()
-				tlsConn, ok := conn.(*tls.Conn)
-				if !ok {
-					t.Errorf("connection is %T, want *tls.Conn", conn)
-					return
-				}
-				if err := tlsConn.Handshake(); err == nil {
-					_, _ = conn.Write([]byte("ok"))
-				}
-			}(c)
-		}
-	}()
-
-	dial := func(cliCert, cliKey []byte) (string, error) {
-		pool := x509.NewCertPool()
-		pool.AppendCertsFromPEM(ca1PEM)
-		cert, err := tls.X509KeyPair(cliCert, cliKey)
-		if err != nil {
-			return "", err
-		}
-		conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
-			MinVersion: tls.VersionTLS12, RootCAs: pool, Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"},
-		})
-		if err != nil {
-			return "", err
-		}
-		defer conn.Close()
-		var reply [2]byte
-		if _, err := conn.Read(reply[:]); err != nil {
-			return "", err
-		}
-		return conn.ConnectionState().PeerCertificates[0].Subject.CommonName, nil
-	}
-
-	// Handshakes drive the throttled reload: dial until the new files answer.
-	waitReload := func(phase string, cliCert, cliKey []byte, want string) {
-		t.Helper()
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			cn, err := dial(cliCert, cliKey)
-			if err == nil && cn == want {
-				return
+			now := time.Now().UTC()
+			tmpl := &x509.Certificate{
+				SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn},
+				NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
+				KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, BasicConstraintsValid: true, IsCA: true,
 			}
-			if !time.Now().Before(deadline) {
+			der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cert, err := x509.ParseCertificate(der)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return cert, k, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+		}
+		issueFor := func(caCert *x509.Certificate, caKey, leafKey *ecdsa.PrivateKey, cn string, serial int64, usage x509.ExtKeyUsage) []byte {
+			now := time.Now().UTC()
+			tmpl := &x509.Certificate{
+				SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: cn},
+				NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
+				KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage},
+				IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+			}
+			der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &leafKey.PublicKey, caKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+		}
+		keyPEM := func(k *ecdsa.PrivateKey) []byte {
+			der, err := x509.MarshalPKCS8PrivateKey(k)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+		}
+
+		ca1Cert, ca1Key, ca1PEM := newCA("ca1")
+		ca2Cert, ca2Key, ca2PEM := newCA("ca2")
+		srvKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli1Key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli2Key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		srvCert1 := issueFor(ca1Cert, ca1Key, srvKey, "srv-v1", 2, x509.ExtKeyUsageServerAuth)
+		srvCert2 := issueFor(ca1Cert, ca1Key, srvKey, "srv-v2", 3, x509.ExtKeyUsageServerAuth)
+		cli1Cert := issueFor(ca1Cert, ca1Key, cli1Key, "cli1", 4, x509.ExtKeyUsageClientAuth)
+		cli2Cert := issueFor(ca2Cert, ca2Key, cli2Key, "cli2", 5, x509.ExtKeyUsageClientAuth)
+
+		for p, b := range map[string][]byte{certPath: srvCert1, keyPath: keyPEM(srvKey), caPath: ca1PEM} {
+			if err := os.WriteFile(p, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ln, err := Listen("127.0.0.1:0", Ingress{Certificate: certPath, Key: keyPath, ClientCA: caPath})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+
+		dial := func(cliCert, cliKey []byte) (string, error) {
+			return dialIngress(t, ln, ca1PEM, cliCert, cliKey)
+		}
+
+		waitReload := func(phase string, cliCert, cliKey []byte, want string) {
+			t.Helper()
+			synctest.Sleep(1100 * time.Millisecond)
+			if cn, err := dial(cliCert, cliKey); err != nil || cn != want {
 				t.Fatalf("%s: cn=%q err=%v, want %s", phase, cn, err, want)
 			}
-			time.Sleep(50 * time.Millisecond)
 		}
-	}
 
-	// Replace only the server certificate (key and CA unchanged).
-	if cn, err := dial(cli1Cert, keyPEM(cli1Key)); err != nil || cn != "srv-v1" {
-		t.Fatalf("initial: cn=%q err=%v", cn, err)
-	}
-	if err := os.WriteFile(certPath, srvCert2, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t1 := time.Now().Add(2 * time.Second)
-	if err := os.Chtimes(certPath, t1, t1); err != nil {
-		t.Fatal(err)
-	}
-	waitReload("cert-only reload", cli1Cert, keyPEM(cli1Key), "srv-v2")
+		// Replace only the server certificate (key and CA unchanged).
+		if cn, err := dial(cli1Cert, keyPEM(cli1Key)); err != nil || cn != "srv-v1" {
+			t.Fatalf("initial: cn=%q err=%v", cn, err)
+		}
+		if err := os.WriteFile(certPath, srvCert2, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t1 := time.Now().Add(2 * time.Second)
+		if err := os.Chtimes(certPath, t1, t1); err != nil {
+			t.Fatal(err)
+		}
+		waitReload("cert-only reload", cli1Cert, keyPEM(cli1Key), "srv-v2")
 
-	// Replace only the client CA (server cert and key unchanged).
-	if err := os.WriteFile(caPath, ca2PEM, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t2 := time.Now().Add(4 * time.Second)
-	if err := os.Chtimes(caPath, t2, t2); err != nil {
-		t.Fatal(err)
-	}
-	waitReload("ca-only reload with new client", cli2Cert, keyPEM(cli2Key), "srv-v2")
-	if _, err := dial(cli1Cert, keyPEM(cli1Key)); err == nil {
-		t.Fatal("ca-only reload still accepted old client cert")
-	}
+		// Replace only the client CA (server cert and key unchanged).
+		if err := os.WriteFile(caPath, ca2PEM, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t2 := time.Now().Add(4 * time.Second)
+		if err := os.Chtimes(caPath, t2, t2); err != nil {
+			t.Fatal(err)
+		}
+		waitReload("ca-only reload with new client", cli2Cert, keyPEM(cli2Key), "srv-v2")
+		if _, err := dial(cli1Cert, keyPEM(cli1Key)); err == nil {
+			t.Fatal("ca-only reload still accepted old client cert")
+		}
+	})
 }

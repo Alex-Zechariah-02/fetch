@@ -114,6 +114,7 @@ func TestServiceBodyLimitsAndResetIsolation(t *testing.T) {
 // retries the release without any request arriving.
 func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	released := make(chan struct{}, 1)
 	var fail atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if fail.Load() && r.Method == "DELETE" {
@@ -121,6 +122,12 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 			return
 		}
 		inventory.ServeHTTP(w, r)
+		if r.Method == http.MethodDelete {
+			select {
+			case released <- struct{}{}:
+			default:
+			}
+		}
 	}))
 	defer server.Close()
 	service := ordersService(t, server.URL)
@@ -141,7 +148,7 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 		t.Fatalf("refunded wallet: %d %s", w.Code, w.Body)
 	}
 	fail.Store(false)
-	body := awaitReleased(t, inventory)
+	body := awaitReleased(t, inventory, released)
 	var stock struct {
 		Reserved int `json:"reserved"`
 	}

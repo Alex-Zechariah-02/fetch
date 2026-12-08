@@ -37,16 +37,14 @@ const unusedOrders = "http://127.0.0.1:9"
 
 // awaitReleased waits up to ten seconds for the compensation worker to
 // release ITM-501's reservations at inventory and returns its stock answer.
-func awaitReleased(t *testing.T, inventory *Service) string {
+func awaitReleased(t *testing.T, inventory *Service, released <-chan struct{}) string {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		w := serviceRequest(inventory, fixture{method: "GET", path: "/inventory/stock/ITM-501", subject: "ops-01", roles: "OPERATIONS"})
-		if strings.Contains(w.Body.String(), `"reserved":0`) || time.Now().After(deadline) {
-			return w.Body.String()
-		}
-		time.Sleep(50 * time.Millisecond)
+	select {
+	case <-released:
+	case <-time.After(10 * time.Second):
 	}
+	w := serviceRequest(inventory, fixture{method: "GET", path: "/inventory/stock/ITM-501", subject: "ops-01", roles: "OPERATIONS"})
+	return w.Body.String()
 }
 
 // supportWith is a Support API that checks order references with orders.
