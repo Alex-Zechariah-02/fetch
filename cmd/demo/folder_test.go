@@ -11,7 +11,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -48,7 +47,8 @@ func TestCheckIssuedNamesTheHost(t *testing.T) {
 	if err := checkIssued(fetch, serverCertFile, x509.ExtKeyUsageServerAuth, "127.0.0.1"); err != nil {
 		t.Fatalf("the server certificate for its own address: %v", err)
 	}
-	if err := checkIssued(fetch, serverCertFile, x509.ExtKeyUsageServerAuth, "127.0.0.3"); err == nil || !strings.Contains(err.Error(), "127.0.0.3") {
+	var hostErr x509.HostnameError
+	if err := checkIssued(fetch, serverCertFile, x509.ExtKeyUsageServerAuth, "127.0.0.3"); !errors.As(err, &hostErr) || hostErr.Host != "127.0.0.3" {
 		t.Fatalf("another -bind: %v", err)
 	}
 	if err := checkIssued(gateway, clientCertFile, x509.ExtKeyUsageClientAuth, ""); err != nil {

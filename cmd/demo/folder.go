@@ -112,7 +112,7 @@ func checkIssued(folder, name string, usage x509.ExtKeyUsage, host string) error
 		return nil
 	}
 	if err := leaf.VerifyHostname(host); err != nil {
-		return fmt.Errorf("%s names %v %v, not %s: pass the folder demo certs made for this address", filepath.Join(folder, name), leaf.IPAddresses, leaf.DNSNames, host)
+		return fmt.Errorf("%s names %v %v, not %s: pass the folder demo certs made for this address: %w", filepath.Join(folder, name), leaf.IPAddresses, leaf.DNSNames, host, err)
 	}
 	return nil
 }
