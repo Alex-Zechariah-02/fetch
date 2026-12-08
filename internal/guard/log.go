@@ -92,6 +92,8 @@ type securityLog struct {
 	mu         sync.RWMutex  // orders queueing against close
 	closed     bool
 	done       chan struct{}
+	// closeError is the final flush's error, set before done closes.
+	closeError error
 
 	// spaceFails counts writes refused for want of space; the archiver evicts
 	// one file on the log disk for each.

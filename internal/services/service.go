@@ -101,6 +101,7 @@ type Service struct {
 	callers        map[string][]byte // keys of the services that may call this one, by name
 	data           resource
 	closing        sync.Once // close runs once: Run and a test's cleanup may both call it
+	closeError     error
 	// records guards the receipts and counts, which every request writes.
 	records sync.Mutex
 	recent  ring // receipts of API requests

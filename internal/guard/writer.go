@@ -62,6 +62,7 @@ finish:
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "security log close failed: %v\n", err)
 	}
+	l.closeError = err
 }
 
 // take adds e to batch unless its commit withdrew it, and releases the slot

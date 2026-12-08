@@ -115,7 +115,7 @@ func TestGuardTrustsForwardedForOnlyFromProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(trusted.Close)
+	t.Cleanup(func() { trusted.Close() })
 	handler = trusted.Wrap(http.HandlerFunc(ok))
 	for range 2 {
 		if code := send("127.0.0.1:40004", ""); code != http.StatusOK {

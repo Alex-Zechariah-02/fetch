@@ -119,7 +119,7 @@ func (s *Service) close() {
 			closer.close()
 		}
 		if s.guard != nil {
-			s.guard.Close()
+			s.closeError = s.guard.Close()
 		}
 	})
 }
@@ -133,9 +133,12 @@ func checkSecret(secret []byte) error {
 }
 
 // Run serves s on the listeners of b until ctx ends, then shuts them down
-// together; it closes b in every case.
-func Run(ctx context.Context, s *Service, b *Bound, secret []byte) error {
-	defer s.close()
+// together. It closes b in every case and reports any security log flush error.
+func Run(ctx context.Context, s *Service, b *Bound, secret []byte) (result error) {
+	defer func() {
+		s.close()
+		result = errors.Join(result, s.closeError)
+	}()
 	if err := checkSecret(secret); err != nil {
 		return errors.Join(err, b.Close())
 	}
@@ -166,7 +169,6 @@ func Run(ctx context.Context, s *Service, b *Bound, secret []byte) error {
 	for i, server := range servers {
 		go func() { errs <- server.Serve(listeners[i]) }()
 	}
-	var result error
 	select {
 	case <-ctx.Done():
 	case result = <-errs:

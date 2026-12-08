@@ -76,12 +76,13 @@ type Guard struct {
 	ids         identifiers
 	// refusals counts the refusals no control decides; summarising writes
 	// them once a minute until stop closes.
-	refusals summary
-	stop     chan struct{}
-	stopped  chan struct{}
-	closing  sync.Once
-	requests sync.RWMutex
-	inFlight atomic.Int64
+	refusals   summary
+	stop       chan struct{}
+	stopped    chan struct{}
+	closing    sync.Once
+	closeError error
+	requests   sync.RWMutex
+	inFlight   atomic.Int64
 	// overloads and capacity count refusals past maxInFlight and past a
 	// full rate table, for the control listener.
 	overloads, capacity atomic.Uint64
@@ -118,15 +119,18 @@ func New(cfg Config) (*Guard, error) {
 	return g, nil
 }
 
-// Close waits for guarded requests to finish, then flushes and closes the log.
-func (g *Guard) Close() {
+// Close waits for guarded requests to finish, then closes the log and
+// returns the error of the final flush.
+func (g *Guard) Close() error {
 	g.closing.Do(func() {
 		g.requests.Lock()
 		close(g.stop)
 		g.requests.Unlock()
 		<-g.stopped
 		g.log.close()
+		g.closeError = g.log.closeError
 	})
+	return g.closeError
 }
 
 // Wrap returns next behind every check. /internal/ calls between services
