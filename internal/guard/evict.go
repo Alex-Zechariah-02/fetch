@@ -97,14 +97,23 @@ func oldestOver(files []logFile, dir string, bound int64) int {
 // whatever its free space reads (a quota or inode limit).
 func (r *archiver) underPressure(files []logFile, seen uint64) eviction {
 	fails := r.log.spaceFails.Load()
-	for _, dir := range []string{r.live, r.dir} {
-		d, err := diskOf(dir)
-		full := dir == r.live && r.log.currentHealth() == healthNoSpace && fails != seen
-		if err != nil || !full && !d.below(r.minFree) {
+	liveDisk, liveErr := diskOf(r.live)
+	archiveDisk, archiveErr := diskOf(r.dir)
+	shared := liveErr == nil && archiveErr == nil && liveDisk.id == archiveDisk.id
+	for _, root := range []struct {
+		dir  string
+		disk disk
+		err  error
+	}{
+		{r.live, liveDisk, liveErr},
+		{r.dir, archiveDisk, archiveErr},
+	} {
+		full := root.dir == r.live && r.log.currentHealth() == healthNoSpace && fails != seen
+		if root.err != nil || !full && !root.disk.below(r.minFree) {
 			continue
 		}
 		for i, f := range files {
-			if same, err := diskOf(f.dir); err == nil && same.id == d.id {
+			if shared || f.dir == root.dir {
 				if full {
 					return eviction{at: i, seen: fails}
 				}

@@ -31,7 +31,11 @@ func TestPanicRecordsOutcome(t *testing.T) {
 	g := &Guard{api: "orders", log: log, table: table, limiter: newLimiter()}
 	panicking := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("handler failure") })
 	func() {
-		defer func() { _ = recover() }()
+		defer func() {
+			if got := recover(); got != "handler failure" {
+				t.Fatalf("panic %v, want handler failure", got)
+			}
+		}()
 		g.Wrap(panicking).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/ping", nil))
 	}()
 	log.close()

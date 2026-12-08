@@ -60,15 +60,16 @@ func (g *Guard) limit(c *check, rule *rule) bool {
 	}
 	verdict, wait := g.limiter.admit(counterKey{rule.ID, key}, rule.Count, rule.Window, g.limiter.now())
 	switch verdict {
+	case admitted:
+		return true
 	case exceeded:
 		c.w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
 		c.refuse(stageRate, http.StatusTooManyRequests, codeRateLimited, "quota_exceeded")
 		return false
-	case full:
+	default:
 		g.capacity.Add(1)
-		c.w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
+		c.w.Header().Set("Retry-After", strconv.FormatInt(max(wait, 1), 10))
 		c.refuse(stageRate, http.StatusServiceUnavailable, codeUnavailable, "rate_capacity")
 		return false
 	}
-	return true
 }
