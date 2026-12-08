@@ -85,8 +85,7 @@ func (c *children) start(name, binary string, args ...string) (int64, error) {
 	newProcessGroup(cmd)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
-		logFile.Close()
-		return 0, fmt.Errorf("starting %s: %w", name, err)
+		return 0, errors.Join(fmt.Errorf("starting %s: %w", name, err), logFile.Close())
 	}
 	c.processes = append(c.processes, cmd)
 	c.names = append(c.names, name)
@@ -94,7 +93,7 @@ func (c *children) start(name, binary string, args ...string) (int64, error) {
 	go func() {
 		defer c.reapers.Done()
 		err := cmd.Wait()
-		logFile.Close()
+		err = errors.Join(err, logFile.Close())
 		c.exited <- processExit{name: name, err: err}
 	}()
 	return info.Size(), nil

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,7 +42,7 @@ func TestRetireReportsFailedFileRemoval(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
-	if _, err := changeKeys(dir, admin, "retire", "old"); err == nil || !strings.Contains(err.Error(), "could not delete") {
+	if _, err := changeKeys(dir, admin, "retire", "old"); err == nil || !errors.Is(err, errLeftover) {
 		t.Fatalf("retirement reported complete after the retired file could not be removed: %v", err)
 	}
 }

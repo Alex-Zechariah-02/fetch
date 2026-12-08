@@ -91,6 +91,8 @@ func replaceFolder(target string, fill func(staged string) error) (err error) {
 				return err
 			}
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 
 	// Clear a staging folder an interrupted run left, then build into it.
@@ -110,6 +112,8 @@ func replaceFolder(target string, fill func(staged string) error) (err error) {
 			return errors.Join(err, os.RemoveAll(staging))
 		}
 		moved = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return errors.Join(err, os.RemoveAll(staging))
 	}
 	if err := os.Rename(staging, target); err != nil {
 		if moved {

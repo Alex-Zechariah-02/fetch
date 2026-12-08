@@ -9,11 +9,11 @@ import (
 	"bytes"
 	"errors"
 	"flag"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -82,6 +82,13 @@ func TestChildAwaitsInterrupt(t *testing.T) {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)
 	os.Stdout.WriteString("ready\n")
+	connection, err := net.Dial("tcp", flag.Arg(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := connection.Close(); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-interrupts:
 	case <-time.After(30 * time.Second):
@@ -99,22 +106,33 @@ func TestStopLetsAnInterruptedChildExit(t *testing.T) {
 	}
 	dir := t.TempDir()
 	c := newChildren(dir, 1)
-	if _, err := c.start("waiter", binary, "-test.run=^TestChildAwaitsInterrupt$", "--", "await-interrupt"); err != nil {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(20 * time.Second)
-	for {
+	defer listener.Close()
+	if _, err := c.start("waiter", binary, "-test.run=^TestChildAwaitsInterrupt$", "--", "await-interrupt", listener.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan error, 1)
+	go func() {
+		connection, err := listener.Accept()
+		if connection != nil {
+			connection.Close()
+		}
+		ready <- err
+	}()
+	select {
+	case err := <-ready:
+		if err != nil {
+			t.Fatalf("the child's readiness connection: %v", err)
+		}
+	case <-time.After(20 * time.Second):
 		output, err := os.ReadFile(filepath.Join(dir, "waiter.log"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(output), "ready") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the child never became ready: %q", output)
-		}
-		time.Sleep(20 * time.Millisecond)
+		t.Fatalf("the child never became ready: %q", output)
 	}
 	if err := c.stop(); err != nil {
 		t.Fatalf("stop after a clean interrupt: %v", err)

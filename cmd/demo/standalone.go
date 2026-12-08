@@ -101,7 +101,7 @@ func serveFetch(ctx context.Context, dir string, listener net.Listener, handler 
 			}
 			return nil
 		case err := <-served:
-			return fmt.Errorf("the shop server stopped (%v)", err)
+			return fmt.Errorf("the shop server stopped (%w)", err)
 		case result := <-running.exited:
 			fmt.Printf("service %s stopped (%v); its requests now fail\n", result.name, result.err)
 		}
@@ -257,6 +257,8 @@ func prepareFolder(dir string, files map[string][]byte) (*os.File, error) {
 				return nil, errors.Join(fmt.Errorf("not replacing %s: it is not a folder this command made", dir), lock.Close())
 			}
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.Join(err, lock.Close())
 	}
 	if err := replaceFolder(dir, func(staged string) error {
 		for name, content := range files {

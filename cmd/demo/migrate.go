@@ -22,7 +22,7 @@ import (
 // new file for an administrator to stage, review and confirm in the
 // Dashboard. The import takes no roles or rate limits from a description:
 // the administrator sets them before confirming.
-func migrate(args []string) error {
+func migrate(args []string) (err error) {
 	set := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	apiward := set.String("apiward", "", "APIWard checkout that builds the gateway (default: ../apiward beside this repository)")
 	out := set.String("out", "", "new policy file to write")
@@ -58,7 +58,11 @@ func migrate(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(work)
+	defer func() {
+		if removeErr := os.RemoveAll(work); removeErr != nil {
+			err = errors.Join(err, removeErr)
+		}
+	}()
 	gateway := filepath.Join(work, executable("apiward"))
 	build := exec.Command("go", "build", "-o", gateway, "./cmd/apiward")
 	build.Dir = source.apiward
@@ -102,7 +106,7 @@ func importDescriptions(gateway, specs string, baseline map[string]any, work str
 		// 0: every operation mapped; 2: written with widened targets, which
 		// the baseline's wildcard targets are. Any refusal fails below.
 		if cmd.ProcessState == nil || !slices.Contains([]int{0, 2}, cmd.ProcessState.ExitCode()) {
-			return "", fmt.Errorf("importing %s: %v", service.name, err)
+			return "", fmt.Errorf("importing %s: %w", service.name, err)
 		}
 		if err := checkNoneRefused(report); err != nil {
 			return "", fmt.Errorf("importing %s: %w", service.name, err)

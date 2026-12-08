@@ -16,6 +16,7 @@ import (
 const pendingFile = "keys.pending"
 
 var errReloadUnconfirmed = errors.New("settings written; key reload was not confirmed, Accounts signing is unchanged; inspect /admin/keys before continuing")
+var errLeftover = errors.New("could not delete its files")
 
 // pending is the state needed to finish an interrupted key change.
 type pending struct {
@@ -97,7 +98,7 @@ func finishPending(dir string, admin *adminClient, operation pending) error {
 		}
 	case "retire":
 		if err := removeRetired(dir, operation.Kid, operation.Public); err != nil {
-			return fmt.Errorf("gateway reloaded without key %s, but could not delete its files: %w", operation.Kid, err)
+			return fmt.Errorf("gateway reloaded without key %s, but %w: %w", operation.Kid, errLeftover, err)
 		}
 	default:
 		return errors.New("unknown key action")

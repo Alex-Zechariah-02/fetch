@@ -169,7 +169,10 @@ func (c *children) runGateway(ctx context.Context, gateway string, addresses []s
 		}
 		select {
 		case result := <-c.exited:
-			return fmt.Errorf("%s exited before admission status (%v); see its log in %s", result.name, result.err, c.dir)
+			if result.err != nil {
+				return fmt.Errorf("%s exited before admission status (%w); see its log in %s", result.name, result.err, c.dir)
+			}
+			return fmt.Errorf("%s exited before admission status; see its log in %s", result.name, c.dir)
 		case <-ctx.Done():
 			return nil
 		// Reads the new part of the gateway's log every 50 ms, often enough to notice admission without spinning.
@@ -271,7 +274,7 @@ func checkFree(addresses []string) error {
 	for _, address := range addresses {
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
-			return fmt.Errorf("%s cannot be bound (%v); refusing to start a second demonstration", address, err)
+			return fmt.Errorf("%s cannot be bound (%w); refusing to start a second demonstration", address, err)
 		}
 		listener.Close()
 		if dialable(address) {
