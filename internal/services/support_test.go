@@ -200,7 +200,10 @@ func TestSupportTicketUnreadableOrdersAnswer(t *testing.T) {
 func TestSupportTicketResetDuringOrderCheck(t *testing.T) {
 	_, orders := newCommerce(t)
 	s := supportWith(t, orders)
-	d := s.data.(*support)
+	d, ok := s.data.(*support)
+	if !ok {
+		t.Fatalf("support data is %T", s.data)
+	}
 	started := make(chan struct{})
 	release, unblock := context.WithCancel(context.Background())
 	defer unblock()

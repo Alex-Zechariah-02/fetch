@@ -168,7 +168,10 @@ func TestCancelAcceptRace(t *testing.T) {
 		if !(statuses[0] == http.StatusOK && statuses[1] == http.StatusConflict || statuses[0] == http.StatusConflict && statuses[1] == http.StatusOK) {
 			t.Fatalf("cancel/accept race: %v", statuses)
 		}
-		data := orderService.data.(*orders)
+		data, ok := orderService.data.(*orders)
+		if !ok {
+			t.Fatalf("orders data is %T", orderService.data)
+		}
 		order := data.find("ORD-1005")
 		if statuses[0] == http.StatusOK {
 			if order.Status != "cancelled" || data.wallets["cust-003"] != walletSeed {

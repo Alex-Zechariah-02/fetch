@@ -18,7 +18,10 @@ import (
 func riderOrders(t *testing.T, count int) (*Service, *orders) {
 	t.Helper()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
-	d := s.data.(*orders)
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
 	d.locked(func() {
 		for range count {
 			id := fmt.Sprintf("ORD-%04d", d.next)

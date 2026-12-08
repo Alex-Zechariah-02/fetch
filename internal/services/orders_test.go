@@ -194,7 +194,10 @@ func TestOrderRoutesAndErrors(t *testing.T) {
 
 	// A customer's page equals the one cut from the whole list sorted newest
 	// first, for every cursor, also another customer's order as the cursor.
-	data := service.data.(*orders)
+	data, ok := service.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", service.data)
+	}
 	all := slices.Clone(data.list)
 	slices.SortFunc(all, func(a, b Order) int {
 		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {

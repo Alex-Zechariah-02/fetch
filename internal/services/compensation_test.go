@@ -29,7 +29,10 @@ func TestCompensationReachesEveryPendingRelease(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
-	d := s.data.(*orders)
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
 	d.locked(func() {
 		// "waiting" sorts after every refused key, past the first sorted turn.
 		for i := range retryBatch {

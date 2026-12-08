@@ -22,7 +22,7 @@ func TestResetTriesEveryService(t *testing.T) {
 	var reached atomic.Int32
 	answering := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reached.Add(1)
-		fmt.Fprintf(w, `{"service":"second","sha256":"%s"}`, strings.Repeat("ab", 32))
+		writeAnswer(t, w, fmt.Sprintf(`{"service":"second","sha256":"%s"}`, strings.Repeat("ab", 32)))
 	}))
 	defer answering.Close()
 	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
@@ -74,7 +74,9 @@ func TestSignInFailureNamesTheCheck(t *testing.T) {
 		`{"token":`: errUnreadableReply,
 		`{"token":"","expires_at":"2026-11-19T00:00:00Z"}`: errIncompleteReply,
 	} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(body)) }))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeAnswer(t, w, body)
+		}))
 		_, _, err := loginWithClient(server.Client(), server.URL, "a@fetch.test", "")
 		server.Close()
 		if !errors.Is(err, want) {

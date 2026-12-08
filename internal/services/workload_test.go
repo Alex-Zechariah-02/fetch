@@ -79,7 +79,10 @@ func TestTableDecidesRoutes(t *testing.T) {
 // once its wait ends, and the lock is free meanwhile.
 func TestSignInBusyRefused(t *testing.T) {
 	s, _, _ := accountService(t)
-	d := s.data.(*accounts)
+	d, ok := s.data.(*accounts)
+	if !ok {
+		t.Fatalf("accounts data is %T", s.data)
+	}
 	for range cap(d.hashing) {
 		d.hashing <- struct{}{}
 	}

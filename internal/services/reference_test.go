@@ -12,7 +12,10 @@ import (
 func TestTicketOrderReference(t *testing.T) {
 	t.Parallel()
 	ordersAPI := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
-	d := ordersAPI.data.(*orders)
+	d, ok := ordersAPI.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", ordersAPI.data)
+	}
 	d.locked(func() {
 		d.list = append(d.list, Order{ID: "ORD-10000", Customer: "cust-001", Status: "placed"})
 		d.index["ORD-10000"] = len(d.list) - 1

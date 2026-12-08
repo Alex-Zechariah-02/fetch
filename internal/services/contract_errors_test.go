@@ -95,7 +95,10 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 // checkout rather than forget one a client may still retry.
 func TestCheckoutRefusesWhenKeysFull(t *testing.T) {
 	_, orderService := newCommerce(t)
-	d := orderService.data.(*orders)
+	d, ok := orderService.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", orderService.data)
+	}
 	d.recent.limit = 1
 	cash := strings.Replace(checkoutBody, `"wallet"`, `"cash"`, 1)
 	var first, last string
@@ -138,7 +141,10 @@ func TestCheckoutRefusesWhenKeysFull(t *testing.T) {
 
 func TestAccountsSigningReloadAndCredentialWork(t *testing.T) {
 	s, _, file := accountService(t)
-	d := s.data.(*accounts)
+	d, ok := s.data.(*accounts)
+	if !ok {
+		t.Fatalf("accounts data is %T", s.data)
+	}
 	slots := d.hashing
 	derived := make(chan struct{})
 	d.hashing = derived

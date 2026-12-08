@@ -29,6 +29,8 @@ import (
 	"github.com/go-jose/go-jose/v4"
 )
 
+const readHeaderTimeout = 5 * time.Second
+
 func TestCertsAdmitOnlyGateway(t *testing.T) {
 	dir := writeDeployment(t, "first")
 	other := writeDeployment(t, "other")
@@ -39,7 +41,7 @@ func TestCertsAdmitOnlyGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }), ReadHeaderTimeout: readHeaderTimeout}
 	served := make(chan error, 1)
 	go func() {
 		served <- server.Serve(listener)

@@ -152,7 +152,9 @@ func TestIngressCertificateReload(t *testing.T) {
 	writeFiles(srvCert2, srvKey2, ca2)
 	future := time.Now().Add(2 * time.Second)
 	for _, p := range []string{certPath, keyPath, caPath} {
-		_ = os.Chtimes(p, future, future)
+		if err := os.Chtimes(p, future, future); err != nil {
+			t.Fatal(err)
+		}
 	}
 	time.Sleep(1100 * time.Millisecond)
 

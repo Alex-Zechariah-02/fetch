@@ -166,7 +166,10 @@ func TestMeasurementRefusesAWalletThatChangesBetweenRounds(t *testing.T) {
 		if !strings.HasPrefix(r.URL.Path, "/direct") {
 			w.Header().Set("X-Request-Id", "synthetic-reference")
 		}
-		fmt.Fprintf(w, `{"balance_sen":%d}`, 10000+round)
+		if _, err := fmt.Fprintf(w, `{"balance_sen":%d}`, 10000+round); err != nil {
+			t.Error(err)
+			return
+		}
 	}))
 	defer server.Close()
 	if _, err := measure(server.Client(), pair(server.URL), "cust-001", 2); err == nil {

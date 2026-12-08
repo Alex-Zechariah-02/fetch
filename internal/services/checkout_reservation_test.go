@@ -36,7 +36,9 @@ func tamperedInventory(t *testing.T, change func(*reservationResult)) (string, *
 		}
 		change(&reserved)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(reserved)
+		if err := json.NewEncoder(w).Encode(reserved); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(server.Close)
 	return server.URL, &releases

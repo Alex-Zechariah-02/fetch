@@ -11,7 +11,10 @@ import (
 func TestDroppedOrdersReleaseHeldStock(t *testing.T) {
 	t.Parallel()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders, Measure: true})
-	d := s.data.(*orders)
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
 	statuses := []string{"placed", "accepted", "ready", "picked_up", "delivered", "cancelled"}
 	d.locked(func() {
 		for i := range 2 * measureOrders {

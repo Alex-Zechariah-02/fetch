@@ -43,7 +43,10 @@ func TestResetReleasesOwnReservations(t *testing.T) {
 	t.Parallel()
 	url, released := inventoryReleases(t, http.StatusOK)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
-	d := s.data.(*orders)
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
 	d.locked(func() {
 		for id, status := range map[string]string{"ORD-9001": "placed", "ORD-9002": "picked_up", "ORD-9003": "delivered", "ORD-9004": "cancelled"} {
 			d.list = append(d.list, Order{ID: id, Status: status})

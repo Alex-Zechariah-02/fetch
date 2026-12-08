@@ -12,7 +12,10 @@ import (
 
 func TestResetClearsDataAndReceiptsTogether(t *testing.T) {
 	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
-	d := s.data.(*support)
+	d, ok := s.data.(*support)
+	if !ok {
+		t.Fatalf("support data is %T", s.data)
+	}
 	control := s.Control(testSecret)
 	for round := range 3000 {
 		var wg sync.WaitGroup

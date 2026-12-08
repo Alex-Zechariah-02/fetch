@@ -59,13 +59,17 @@ func TestSigningCacheFollowsReplacedKey(t *testing.T) {
 	for trial := range 300 {
 		var cache signerCache
 		var wg sync.WaitGroup
-		wg.Go(func() { _, _ = cache.current(settings) })
+		var cause error
+		wg.Go(func() { _, cause = cache.current(settings) })
 		// A key parse takes milliseconds, so some replacements land between read and stamp.
 		time.Sleep(time.Duration(mrand.Int64N(int64(3 * time.Millisecond))))
 		if install(1 - current) {
 			current = 1 - current
 		}
 		wg.Wait()
+		if cause != nil {
+			t.Fatal(cause)
+		}
 		held, err := cache.current(settings)
 		if err != nil {
 			t.Fatal(err)
