@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -68,16 +69,15 @@ func TestCompensationTurnWithNothingPending(t *testing.T) {
 
 func TestCompensationDrainsMultipleBatchesWithoutBackoff(t *testing.T) {
 	t.Parallel()
-	total := 2*retryBatch + 5
+	total := int64(2*retryBatch + 5)
 	done := make(chan struct{})
-	var count int
+	var count atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		count++
-		if count == total {
+		if count.Add(1) == total {
 			close(done)
 		}
 		w.WriteHeader(http.StatusOK)
@@ -89,7 +89,7 @@ func TestCompensationDrainsMultipleBatchesWithoutBackoff(t *testing.T) {
 		t.Fatalf("orders data is %T", s.data)
 	}
 	d.locked(func() {
-		for i := range total {
+		for i := range int(total) {
 			d.pendingRelease[fmt.Sprintf("key-%03d", i)] = true
 		}
 		d.retrying = true
@@ -99,6 +99,6 @@ func TestCompensationDrainsMultipleBatchesWithoutBackoff(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(1500 * time.Millisecond):
-		t.Fatalf("drained only %d of %d successful releases in %v; successful batches must not wait", count, total, time.Since(started))
+		t.Fatalf("drained only %d of %d successful releases in %v; successful batches must not wait", count.Load(), total, time.Since(started))
 	}
 }

@@ -134,12 +134,13 @@ func (r *archiver) pass() {
 	}
 }
 
-// listed returns rotated files from the live folder and, while the archive
-// folder is usable, the archive folder. An unreadable archive disables
-// archiving without stopping live compression, eviction or reserve work.
+// listed returns rotated files from the live folder and, whenever the archive
+// folder can be listed, the archive folder (even when write probes fail on a
+// full disk, so eviction can still free space). An unreadable archive falls
+// back to live files without stopping local compression, eviction or reserve.
 func (r *archiver) listed() ([]logFile, error) {
 	archive := r.dir
-	if !r.usable.Load() || archive == r.live {
+	if archive == r.live {
 		archive = ""
 	}
 	files, err := rotatedFiles(r.log.path, archive)

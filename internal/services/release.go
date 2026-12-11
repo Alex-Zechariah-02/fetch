@@ -112,22 +112,31 @@ func (d *orders) pend(key string) {
 }
 
 // retry gives pending releases each a turn, draining successful batches
-// without delay and backing off only after a failed batch, stopping when no
-// keys remain or Orders closes.
+// without delay and backing off after a failed or already-in-flight turn,
+// stopping when no keys remain or Orders closes.
 func (d *orders) retry() {
 	delay := time.Second
 	for {
 		if d.stopped() {
 			return
 		}
-		settled, pending := true, false
+		settled, tried, pending := true, false, false
 		d.locked(func() {
+			epoch := d.epoch
 			turn := d.turn()
 			for _, key := range turn {
 				if d.stopped() {
+					d.retrying = false
 					return
 				}
-				if !d.releasing[key] && !d.release(context.Background(), key, time.Now().Add(cleanupTimeout)) {
+				if d.epoch != epoch {
+					break
+				}
+				if d.releasing[key] {
+					continue
+				}
+				tried = true
+				if !d.release(context.Background(), key, time.Now().Add(cleanupTimeout)) {
 					settled = false
 				}
 			}
@@ -137,7 +146,7 @@ func (d *orders) retry() {
 		if !pending {
 			return
 		}
-		if settled {
+		if settled && tried {
 			delay = time.Second
 			continue
 		}
@@ -146,7 +155,9 @@ func (d *orders) retry() {
 			return
 		case <-time.After(delay):
 		}
-		delay = min(2*delay, maxReleaseDelay)
+		if !settled {
+			delay = min(2*delay, maxReleaseDelay)
+		}
 	}
 }
 

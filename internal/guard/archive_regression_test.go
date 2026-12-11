@@ -86,14 +86,17 @@ func TestUnreadableArchiveKeepsLocalMaintenance(t *testing.T) {
 	if err := os.WriteFile(blocked, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := logSettings(Storage{Archive: blocked, Reserve: 4096})
+	// Open without a background archiver so only this test's manual pass runs.
+	cfg := logSettings(Storage{Reserve: 4096})
 	l, err := openLog(path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.close()
 	writeRotation(t, dir, "orders-security.log.1")
-	r := newArchiver(l, cfg.storage, cfg.pause)
+	s := cfg.storage
+	s.Archive = blocked
+	r := newArchiver(l, s, cfg.pause)
 	defer r.cancel()
 	r.pass()
 	if r.usable.Load() {
