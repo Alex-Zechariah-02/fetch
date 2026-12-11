@@ -3,7 +3,7 @@ module github.com/Alex-Zechariah-02/fetch
 // An older toolchain refuses the module rather than build it with older semantics.
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 // The shop has no Go code.
 ignore ./client
