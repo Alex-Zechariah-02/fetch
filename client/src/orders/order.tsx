@@ -1,6 +1,6 @@
 // Order detail page: live order progress, receipt, address and cancellation.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { CheckCircle, ChefHat, Lifebuoy, MapPin, Moped, Package, Printer, Receipt, XCircle } from '@phosphor-icons/react'
 import { outcomeOfWrite } from '../lib/api'
 import { orderPath, orderPollMs, useOrderDetail } from '../lib/endpoints'
@@ -56,14 +56,13 @@ function OrderView({ order, justPlaced, onChanged, refresh }: { order: Order; ju
   const cancelled = order.status === 'cancelled'
   // A status that changes while the page is open is announced politely; the
   // first status read is not, and focus never moves.
-  const seen = useRef(order.status)
+  const [seenStatus, setSeenStatus] = useState(order.status)
   const [update, setUpdate] = useState('')
-  useEffect(() => {
-    if (seen.current === order.status) return
-    seen.current = order.status
+  if (seenStatus !== order.status) {
+    setSeenStatus(order.status)
     const at = reached.get(order.status)
     setUpdate(`Update: ${order.status === 'cancelled' ? 'Order cancelled' : statusNames[order.status]}${at ? ` at ${time(at)}` : ''}.`)
-  }, [order.status])
+  }
 
   const cancel = async () => {
     setConfirming(false)
