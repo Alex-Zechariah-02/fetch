@@ -111,15 +111,14 @@ func (d *orders) pend(key string) {
 	}
 }
 
-// retry gives pending releases each a turn, backing off if Inventory still
-// refuses them and stopping when no keys remain or Orders closes.
+// retry gives pending releases each a turn, draining successful batches
+// without delay and backing off only after a failed batch, stopping when no
+// keys remain or Orders closes.
 func (d *orders) retry() {
 	delay := time.Second
 	for {
-		select {
-		case <-d.stop:
+		if d.stopped() {
 			return
-		case <-time.After(delay):
 		}
 		settled, pending := true, false
 		d.locked(func() {
@@ -140,9 +139,14 @@ func (d *orders) retry() {
 		}
 		if settled {
 			delay = time.Second
-		} else {
-			delay = min(2*delay, maxReleaseDelay)
+			continue
 		}
+		select {
+		case <-d.stop:
+			return
+		case <-time.After(delay):
+		}
+		delay = min(2*delay, maxReleaseDelay)
 	}
 }
 

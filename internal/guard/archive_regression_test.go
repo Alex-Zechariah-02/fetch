@@ -77,3 +77,36 @@ func writeRotation(t *testing.T, dir, name string) {
 		t.Fatal(err)
 	}
 }
+
+func TestUnreadableArchiveKeepsLocalMaintenance(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, LogFile("orders"))
+	blocked := filepath.Join(dir, "archive-file")
+	if err := os.WriteFile(blocked, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := logSettings(Storage{Archive: blocked, Reserve: 4096})
+	l, err := openLog(path, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.close()
+	writeRotation(t, dir, "orders-security.log.1")
+	r := newArchiver(l, cfg.storage, cfg.pause)
+	defer r.cancel()
+	r.pass()
+	if r.usable.Load() {
+		t.Fatal("unreadable archive still marked usable")
+	}
+	files, err := listRotated(dir, filepath.Base(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || !files[0].packed {
+		t.Fatalf("live rotations after pass = %+v, want one packed local file", files)
+	}
+	if r.held.Load() <= 0 {
+		t.Fatalf("reserve bytes held = %d, want > 0", r.held.Load())
+	}
+}

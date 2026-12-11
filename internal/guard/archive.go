@@ -105,7 +105,7 @@ func (r *archiver) halt() {
 // pass archives what waits, then evicts and keeps the reserve.
 func (r *archiver) pass() {
 	r.note(r.probe())
-	files, err := rotatedFiles(r.log.path, r.dir)
+	files, err := r.listed()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "security log files not listed yet: %v\n", err)
 		return
@@ -132,6 +132,27 @@ func (r *archiver) pass() {
 		fmt.Fprintf(os.Stderr, "security log backlog not listed yet: %v\n", err)
 		return
 	}
+}
+
+// listed returns rotated files from the live folder and, while the archive
+// folder is usable, the archive folder. An unreadable archive disables
+// archiving without stopping live compression, eviction or reserve work.
+func (r *archiver) listed() ([]logFile, error) {
+	archive := r.dir
+	if !r.usable.Load() || archive == r.live {
+		archive = ""
+	}
+	files, err := rotatedFiles(r.log.path, archive)
+	if err == nil || archive == "" {
+		return files, err
+	}
+	live, liveErr := rotatedFiles(r.log.path, "")
+	if liveErr != nil {
+		return nil, liveErr
+	}
+	r.note(false)
+	fmt.Fprintf(os.Stderr, "security log archive %s not listed yet: %v\n", archive, err)
+	return live, nil
 }
 
 // archive compresses or moves one rotated file of the log folder, records

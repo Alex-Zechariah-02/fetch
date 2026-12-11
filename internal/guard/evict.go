@@ -31,7 +31,7 @@ func (r *archiver) trim() error {
 	if rotation%2 != 0 {
 		return nil
 	}
-	files, err := rotatedFiles(r.log.path, r.dir)
+	files, err := r.listed()
 	active := r.log.written.Load()
 	if err != nil {
 		return err
