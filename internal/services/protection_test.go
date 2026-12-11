@@ -29,10 +29,12 @@ type protectedStack struct {
 	accounts, orders *Service
 	key              *rsa.PrivateKey
 	dir              string
+	secrets          secretSet
 }
 
 func newProtectedStack(t *testing.T) protectedStack {
 	t.Helper()
+	secrets := newSecrets()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -65,16 +67,16 @@ func newProtectedStack(t *testing.T) protectedStack {
 			t.Fatal(err)
 		}
 	}
-	accounts, err := New(Config{Name: "accounts", Keys: testKeys("accounts"), SigningSettingsFile: filepath.Join(dir, "accounts.json"), Protection: dir})
+	accounts, err := New(Config{Name: "accounts", Keys: secrets.keys("accounts"), SigningSettingsFile: filepath.Join(dir, "accounts.json"), Protection: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	orders, err := New(Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: "http://127.0.0.1:1", Protection: dir})
+	orders, err := New(Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: "http://127.0.0.1:1", Protection: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { accounts.guard.Close(); orders.guard.Close() })
-	return protectedStack{accounts, orders, key, dir}
+	return protectedStack{accounts, orders, key, dir, secrets}
 }
 
 // call sends one request to s's API handler, optionally with a bearer token.
@@ -208,10 +210,10 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 		t.Fatalf("admission not synced before the answer: %d", w.Code)
 	}
 
-	control := p.orders.Control(testSecret)
+	control := p.orders.Control(p.secrets.control)
 	setBlocked := func(list string) {
 		r := httptest.NewRequest("PUT", "/blocked", strings.NewReader(list))
-		r.Header.Set("Authorization", "Bearer "+string(testSecret))
+		r.Header.Set("Authorization", "Bearer "+string(p.secrets.control))
 		rec := httptest.NewRecorder()
 		control.ServeHTTP(rec, r)
 		if rec.Code != http.StatusNoContent {
@@ -226,7 +228,7 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 	// A list above its size bound (10,000 IDs of 128 bytes) is refused by
 	// size, not as malformed.
 	large := httptest.NewRequest("PUT", "/blocked", strings.NewReader(`["`+strings.Repeat("x", 2<<20)+`"]`))
-	large.Header.Set("Authorization", "Bearer "+string(testSecret))
+	large.Header.Set("Authorization", "Bearer "+string(p.secrets.control))
 	rec := httptest.NewRecorder()
 	control.ServeHTTP(rec, large)
 	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "payload_too_large") {

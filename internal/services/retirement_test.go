@@ -32,10 +32,11 @@ func almostRetained(t *testing.T, s *Service) {
 
 func measuredCommerce(t *testing.T) (*Service, *Service) {
 	t.Helper()
-	stock := newService(t, Config{Name: "inventory", Keys: testKeys("inventory"), Measure: true})
+	secrets := newSecrets()
+	stock := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory"), Measure: true})
 	server := httptest.NewServer(stock)
 	t.Cleanup(server.Close)
-	return stock, newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL, Measure: true})
+	return stock, newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL, Measure: true})
 }
 
 func TestRetentionRefundsExpiredWalletOrder(t *testing.T) {
@@ -73,7 +74,7 @@ func TestRetentionInvalidatesReportPageEpoch(t *testing.T) {
 	read := func(after string) page {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, "/internal/orders?limit=1&after="+after, nil)
-		r.Header.Set("X-Service-Key", string(testKeyset["reports"]))
+		r.Header.Set("X-Service-Key", string(orders.callers["reports"]))
 		w := httptest.NewRecorder()
 		orders.ServeHTTP(w, r)
 		var got page

@@ -30,7 +30,7 @@ const testOwner = "0123456789abcdef0123456789abcdef"
 
 func reserveRequest(s *Service, method, path, body, key string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	r.Header.Set("X-Service-Key", string(testKeyset["orders"]))
+	r.Header.Set("X-Service-Key", string(s.callers["orders"]))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Idempotency-Key", key)
 	r.Header.Set(ownerHeader, testOwner)
@@ -40,7 +40,8 @@ func reserveRequest(s *Service, method, path, body, key string) *httptest.Respon
 }
 
 func TestReservationConcurrencyAndLatePrepare(t *testing.T) {
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	d := inventoryData(t, s)
 	body := `{"merchant":"MER-005","items":[{"item":"ITM-502","quantity":4},{"item":"ITM-502","quantity":4}]}`
 	statuses := make([]int, 2)

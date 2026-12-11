@@ -59,7 +59,7 @@ func TestServiceSecuritySettings(t *testing.T) {
 	})
 
 	t.Run("internal_client_timeout", func(t *testing.T) {
-		client, err := newServiceClient("http://127.0.0.1:9101", testSecret)
+		client, err := newServiceClient("http://127.0.0.1:9101", newSecrets().control)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +74,7 @@ func TestServiceSecuritySettings(t *testing.T) {
 	})
 
 	t.Run("receipt_authorization_flag", func(t *testing.T) {
-		s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+		s := newService(t, Config{Name: "inventory", Keys: newSecrets().keys("inventory")})
 		r1 := httptest.NewRequest(http.MethodGet, "/inventory/categories", nil)
 		w1 := httptest.NewRecorder()
 		s.ServeHTTP(w1, r1)

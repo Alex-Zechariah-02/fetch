@@ -15,7 +15,8 @@ import (
 
 func TestConcurrentCheckoutRespectsKeyCapacity(t *testing.T) {
 	t.Parallel()
-	stock := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	stock := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	var calls atomic.Int32
 	entered := make(chan struct{})
 	reply := make(chan struct{})
@@ -31,7 +32,7 @@ func TestConcurrentCheckoutRespectsKeyCapacity(t *testing.T) {
 		stock.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	service := ordersService(t, server.URL)
+	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 	data, ok := service.data.(*orders)
 	if !ok {
 		t.Fatalf("orders data is %T", service.data)

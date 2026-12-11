@@ -15,8 +15,8 @@ import (
 
 // tamperedInventory is a real Inventory whose reservation answers pass
 // through change; it counts the releases asked of it.
-func tamperedInventory(t *testing.T, change func(*reservationResult)) (string, *atomic.Int32) {
-	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+func tamperedInventory(t *testing.T, secrets secretSet, change func(*reservationResult)) (string, *atomic.Int32) {
+	inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	var releases atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "DELETE" {
@@ -51,8 +51,9 @@ func TestCheckoutRefusesAMismatchedReservation(t *testing.T) {
 		"negative price":   func(r *reservationResult) { r.Items[0].UnitPrice = -r.Items[0].UnitPrice },
 		"price past bound": func(r *reservationResult) { r.Items[0].UnitPrice = maxPrice + 1 },
 	} {
-		url, releases := tamperedInventory(t, change)
-		service := ordersService(t, url)
+		secrets := newSecrets()
+		url, releases := tamperedInventory(t, secrets, change)
+		service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: url})
 		w := serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "mismatch-checkout-01"})
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
@@ -68,8 +69,9 @@ func TestCheckoutRefusesAMismatchedReservation(t *testing.T) {
 }
 
 func TestCheckoutChargesThePricedLines(t *testing.T) {
-	url, _ := tamperedInventory(t, func(r *reservationResult) { r.Subtotal = 1 })
-	service := ordersService(t, url)
+	secrets := newSecrets()
+	url, _ := tamperedInventory(t, secrets, func(r *reservationResult) { r.Subtotal = 1 })
+	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: url})
 	w := serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "priced-checkout-001"})
 	var created struct {
 		Order Order `json:"order"`

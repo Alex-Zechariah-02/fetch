@@ -18,12 +18,11 @@ func TestServiceLogsResetAndSigningFailure(t *testing.T) {
 	t.Parallel()
 	var record bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&record, nil))
-	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, Log: log})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders, Log: log})
 	serviceRequest(s, fixture{method: "GET", path: "/support/mine", subject: "cust-002", roles: "CUSTOMER"})
-	reset := httptest.NewRequest("POST", "/reset", nil)
-	reset.Header.Set("Authorization", "Bearer "+string(testSecret))
 	w := httptest.NewRecorder()
-	s.Control(testSecret).ServeHTTP(w, reset)
+	s.Control(secrets.control).ServeHTTP(w, controlRequestWith(secrets.control, "POST", "/reset"))
 	var entry struct {
 		Answers int `json:"answers"`
 	}
@@ -35,7 +34,7 @@ func TestServiceLogsResetAndSigningFailure(t *testing.T) {
 	}
 
 	_, _, settings := accountService(t)
-	accounts := newService(t, Config{Name: "accounts", Keys: testKeys("accounts"), SigningSettingsFile: settings, Log: log})
+	accounts := newService(t, Config{Name: "accounts", Keys: secrets.keys("accounts"), SigningSettingsFile: settings, Log: log})
 	if err := os.Remove(settings); err != nil {
 		t.Fatal(err)
 	}

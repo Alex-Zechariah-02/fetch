@@ -17,12 +17,13 @@ import (
 )
 
 func TestServiceCommandValidation(t *testing.T) {
+	secrets := newSecrets()
 	dir := t.TempDir()
 	secretFile := filepath.Join(dir, "control.secret")
-	if err := os.WriteFile(secretFile, testSecret, 0600); err != nil {
+	if err := os.WriteFile(secretFile, secrets.control, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "orders.key"), testKeyset["orders"], 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "orders.key"), secrets.caller("orders"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	valid := []string{"-control-secret", secretFile, "-keys", dir}
@@ -56,12 +57,13 @@ func TestServiceCommandValidation(t *testing.T) {
 // A control secret of the wrong length is refused before the service binds,
 // so no starting line names addresses that never serve.
 func TestServiceCommandRefusesAShortSecretBeforeStarting(t *testing.T) {
+	secrets := newSecrets()
 	dir := t.TempDir()
 	secretFile := filepath.Join(dir, "control.secret")
-	if err := os.WriteFile(secretFile, testSecret[:minSecret-1], 0600); err != nil {
+	if err := os.WriteFile(secretFile, secrets.control[:minSecret-1], 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "orders.key"), testKeyset["orders"], 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "orders.key"), secrets.caller("orders"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("EAT_PORT_OFFSET", "")
@@ -90,12 +92,13 @@ func startAddresses(t *testing.T, line string) (api, control string) {
 }
 
 func TestServiceCommandLifecycle(t *testing.T) {
+	secrets := newSecrets()
 	dir := t.TempDir()
 	secretFile := filepath.Join(dir, "control.secret")
-	if err := os.WriteFile(secretFile, testSecret, 0600); err != nil {
+	if err := os.WriteFile(secretFile, secrets.control, 0600); err != nil {
 		t.Fatal(err)
 	}
-	for name, key := range testKeyset {
+	for name, key := range secrets.callers {
 		if err := os.WriteFile(filepath.Join(dir, name+".key"), key, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +152,7 @@ func TestServiceCommandLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request.Header.Set("Authorization", "Bearer "+string(testSecret))
+		request.Header.Set("Authorization", "Bearer "+string(secrets.control))
 		response, err := client.Do(request)
 		if err != nil {
 			t.Fatalf("%s control: %v", name, err)

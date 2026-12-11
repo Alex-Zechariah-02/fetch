@@ -46,11 +46,12 @@ func TestEachAPIBodyLimit(t *testing.T) {
 	}
 	// Inventory accepts an internal reservation of orderBody (4096) bytes,
 	// larger than its own public itemBody (512), and refuses one byte past it.
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	call := func(body, key string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/internal/reservations", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Service-Key", string(testKeyset["orders"]))
+		r.Header.Set("X-Service-Key", string(secrets.caller("orders")))
 		r.Header.Set("Idempotency-Key", key)
 		r.Header.Set(ownerHeader, testOwner)
 		w := httptest.NewRecorder()

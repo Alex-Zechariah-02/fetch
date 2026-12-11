@@ -14,7 +14,8 @@ import (
 )
 
 func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
-	orders, err := New(Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: "http://127.0.0.1:9", Measure: true})
+	secrets := newSecrets()
+	orders, err := New(Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: "http://127.0.0.1:9", Measure: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,18 +26,18 @@ func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
 	}
 	serviceRequest(orders, fixture{method: "GET", path: "/nowhere"})
 	w := httptest.NewRecorder()
-	orders.Control(testSecret).ServeHTTP(w, controlRequest("GET", "/receipts"))
+	orders.Control(secrets.control).ServeHTTP(w, controlRequestWith(secrets.control, "GET", "/receipts"))
 	var got counts
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Mode != "count" || got.Total != maxReceipts+2 || got.ByStatus[http.StatusOK] != maxReceipts+1 || got.ByStatus[http.StatusNotFound] != 1 {
 		t.Fatalf("receipt counts: %s", w.Body)
 	}
 	reset := httptest.NewRecorder()
-	orders.Control(testSecret).ServeHTTP(reset, controlRequest("POST", "/reset"))
+	orders.Control(secrets.control).ServeHTTP(reset, controlRequestWith(secrets.control, "POST", "/reset"))
 	if reset.Code != http.StatusOK {
 		t.Fatalf("reset: %d %s", reset.Code, reset.Body)
 	}
 	w = httptest.NewRecorder()
-	orders.Control(testSecret).ServeHTTP(w, controlRequest("GET", "/receipts"))
+	orders.Control(secrets.control).ServeHTTP(w, controlRequestWith(secrets.control, "GET", "/receipts"))
 	got = counts{}
 	if json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Total != 0 || len(got.ByStatus) != 0 {
 		t.Fatalf("counts after reset: %s", w.Body)
@@ -47,7 +48,8 @@ func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
 // it holds the newest ones in order, numbered from the reset, and reports how
 // many older ones it let go.
 func TestReceiptsKeepNewest(t *testing.T) {
-	support, err := New(Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
+	secrets := newSecrets()
+	support, err := New(Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +64,7 @@ func TestReceiptsKeepNewest(t *testing.T) {
 		Dropped  int       `json:"dropped"`
 	}
 	w := httptest.NewRecorder()
-	support.Control(testSecret).ServeHTTP(w, controlRequest("GET", "/receipts"))
+	support.Control(secrets.control).ServeHTTP(w, controlRequestWith(secrets.control, "GET", "/receipts"))
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Receipts) != maxReceipts || got.Dropped != extra {
 		t.Fatalf("receipts held %d, dropped %d (%v)", len(got.Receipts), got.Dropped, err)
 	}
@@ -72,7 +74,7 @@ func TestReceiptsKeepNewest(t *testing.T) {
 		}
 	}
 	reset := httptest.NewRecorder()
-	support.Control(testSecret).ServeHTTP(reset, controlRequest("POST", "/reset"))
+	support.Control(secrets.control).ServeHTTP(reset, controlRequestWith(secrets.control, "POST", "/reset"))
 	if reset.Code != http.StatusOK {
 		t.Fatalf("reset: %d %s", reset.Code, reset.Body)
 	}
@@ -97,17 +99,17 @@ func TestLoadAccountsOnlyInMeasureMode(t *testing.T) {
 	}
 }
 
-// controlRequest is an authenticated request to a service's control listener.
-func controlRequest(method, path string) *http.Request {
+func controlRequestWith(secret []byte, method, path string) *http.Request {
 	r := httptest.NewRequest(method, path, nil)
-	r.Header.Set("Authorization", "Bearer "+string(testSecret))
+	r.Header.Set("Authorization", "Bearer "+string(secret))
 	return r
 }
 
 // A measurement run keeps the seed orders and the newest placed ones and
 // forgets the oldest identities; outside measurement mode nothing is dropped.
 func TestMeasureBoundsData(t *testing.T) {
-	server := httptest.NewServer(newService(t, Config{Name: "inventory", Keys: testKeys("inventory")}))
+	s := newSecrets()
+	server := httptest.NewServer(newService(t, Config{Name: "inventory", Keys: s.keys("inventory")}))
 	t.Cleanup(server.Close)
 	checkout := `{"merchant":"MER-001","items":[{"item":"ITM-001","quantity":1}],"address":{"line1":"12 Jalan Telawi 3","postcode":"59100","city":"Kuala Lumpur","state":"Wilayah Persekutuan Kuala Lumpur"},"payment":"cash"}`
 	place := func(s *Service, n int) {
@@ -139,7 +141,7 @@ func TestMeasureBoundsData(t *testing.T) {
 			after = page.Next
 		}
 	}
-	run := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL, Measure: true})
+	run := newService(t, Config{Name: "orders", Keys: s.keys("orders"), InventoryURL: server.URL, Measure: true})
 	seed := len(seedOrders())
 	next := nextNumber(seedOrders())
 	place(run, 2*measureOrders)
@@ -157,9 +159,10 @@ func TestMeasureBoundsData(t *testing.T) {
 	// Outside measurement mode the bound is larger and stays below the
 	// reports' bound.
 	// Inventory serves one Orders owner at a time, so this run has its own.
-	own := httptest.NewServer(newService(t, Config{Name: "inventory", Keys: testKeys("inventory")}))
+	s = newSecrets()
+	own := httptest.NewServer(newService(t, Config{Name: "inventory", Keys: s.keys("inventory")}))
 	t.Cleanup(own.Close)
-	plain := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: own.URL})
+	plain := newService(t, Config{Name: "orders", Keys: s.keys("orders"), InventoryURL: own.URL})
 	place(plain, 2*measureOrders)
 	ids = listed(plain)
 	if len(ids) != seed+2*measureOrders {

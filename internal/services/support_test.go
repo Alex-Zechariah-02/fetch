@@ -71,7 +71,8 @@ func TestSupportContract(t *testing.T) {
 // The ticket lists page, newest first, and give summaries: a preview of the
 // last message, never the messages themselves.
 func TestSupportListsPage(t *testing.T) {
-	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders})
 	for i := range 3 {
 		body := fmt.Sprintf(`{"subject":"Question %d","message":"%s"}`, i, strings.Repeat("é", 200))
 		if w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: body, subject: "cust-001", roles: "CUSTOMER"}); w.Code != http.StatusCreated {
@@ -101,7 +102,8 @@ func TestSupportListsPage(t *testing.T) {
 // maxMessages messages in one ticket.
 func TestSupportBounds(t *testing.T) {
 	t.Parallel()
-	s, err := New(Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
+	secrets := newSecrets()
+	s, err := New(Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,6 +180,7 @@ func TestSupportContractDeclaresStatus(t *testing.T) {
 // wrong order.
 func TestSupportTicketUnreadableOrdersAnswer(t *testing.T) {
 	t.Parallel()
+	secrets := newSecrets()
 	for _, answer := range []string{"not json", "{}", `{"order":{}}`} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
@@ -187,7 +190,7 @@ func TestSupportTicketUnreadableOrdersAnswer(t *testing.T) {
 			}
 		}))
 		t.Cleanup(server.Close)
-		s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: server.URL})
+		s := newService(t, Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: server.URL})
 		w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1001"}`, subject: "cust-001", roles: "CUSTOMER"})
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "orders_unavailable") {
 			t.Errorf("Orders answering %s: %d %s", answer, w.Code, w.Body)
@@ -200,6 +203,7 @@ func TestSupportTicketUnreadableOrdersAnswer(t *testing.T) {
 func TestSupportTicketResetDuringOrderCheck(t *testing.T) {
 	_, orders := newCommerce(t)
 	s := supportWith(t, orders)
+	secrets := newSecrets()
 	d, ok := s.data.(*support)
 	if !ok {
 		t.Fatalf("support data is %T", s.data)
@@ -225,7 +229,7 @@ func TestSupportTicketResetDuringOrderCheck(t *testing.T) {
 		t.Fatal("the order check never waited outside the lock")
 	}
 	w := httptest.NewRecorder()
-	s.Control(testSecret).ServeHTTP(w, controlRequest("POST", "/reset"))
+	s.Control(secrets.control).ServeHTTP(w, controlRequestWith(secrets.control, "POST", "/reset"))
 	if w.Code != http.StatusOK {
 		t.Fatalf("reset: %d %s", w.Code, w.Body)
 	}

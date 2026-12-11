@@ -22,7 +22,7 @@ import (
 
 // Two reads run at once: a read waits for no other read.
 func TestReadsShareTheLock(t *testing.T) {
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	s := newService(t, Config{Name: "inventory", Keys: newSecrets().keys("inventory")})
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	done := make(chan int, 1)
@@ -49,7 +49,7 @@ func (b failingBody) Read([]byte) (int, error) {
 
 // A GET with a body is refused without reading it.
 func TestBodyNotReadWhereNoneIsTaken(t *testing.T) {
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	s := newService(t, Config{Name: "inventory", Keys: newSecrets().keys("inventory")})
 	r := httptest.NewRequest("GET", "/inventory/categories", io.NopCloser(failingBody{t}))
 	r.ContentLength = 10
 	w := httptest.NewRecorder()
@@ -62,12 +62,13 @@ func TestBodyNotReadWhereNoneIsTaken(t *testing.T) {
 // A path the service's table does not name is not found, though a handler
 // would serve it; the gateway-facing TLS listener serves no internal path.
 func TestTableDecidesRoutes(t *testing.T) {
-	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: unusedOrders})
 	if w := serviceRequest(s, fixture{method: "HEAD", path: "/orders/wallet", subject: "cust-001", roles: "CUSTOMER"}); w.Code != http.StatusNotFound {
 		t.Fatalf("an unlisted method was served: %d", w.Code)
 	}
 	r := httptest.NewRequest("GET", "/internal/orders", nil)
-	r.Header.Set("X-Service-Key", string(testKeyset["reports"]))
+	r.Header.Set("X-Service-Key", string(secrets.caller("reports")))
 	w := httptest.NewRecorder()
 	s.external(s.api()).ServeHTTP(w, r)
 	if w.Code != http.StatusNotFound {
@@ -142,7 +143,7 @@ func TestSignInCancelledSkipsHashing(t *testing.T) {
 // A merchant's board pages: 50 orders by default, newest first, then the
 // rest after the cursor.
 func TestMerchantOrdersPage(t *testing.T) {
-	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+	s := newService(t, Config{Name: "orders", Keys: newSecrets().keys("orders"), InventoryURL: unusedOrders})
 	var page struct {
 		Items []Order `json:"items"`
 		Next  string  `json:"next"`
@@ -187,7 +188,7 @@ func TestMerchantOrdersPage(t *testing.T) {
 // Internal calls keep receipts of their own, so many of them never push out
 // an API receipt.
 func TestInternalReceiptsKeptApart(t *testing.T) {
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	s := newService(t, Config{Name: "inventory", Keys: newSecrets().keys("inventory")})
 	serviceRequest(s, fixture{method: "GET", path: "/inventory/categories"})
 	for range maxReceipts + 1 {
 		reserveRequest(s, "GET", "/internal/merchants/MER-001", "", "")
@@ -281,7 +282,7 @@ func TestReportRefusesMixedOrBadPages(t *testing.T) {
 			}
 			served++
 		}))
-		reports := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
+		reports := newService(t, Config{Name: "reports", Keys: newSecrets().keys("reports"), OrdersURL: server.URL})
 		w := serviceRequest(reports, fixture{method: "GET", path: "/reports/summary", subject: "ops-01", roles: "OPERATIONS"})
 		server.Close()
 		if w.Code != tc.status {

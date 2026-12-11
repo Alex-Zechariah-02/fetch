@@ -14,12 +14,13 @@ import (
 )
 
 func TestServiceRunReportsSecurityLogFlushFailure(t *testing.T) {
+	secrets := newSecrets()
 	stack := newProtectedStack(t)
 	t.Cleanup(stack.orders.close)
 	fullLog(t, filepath.Join(stack.dir, guard.LogFile("inventory")))
 	s := newService(t, Config{
 		Name:       "inventory",
-		Keys:       testKeys("inventory"),
+		Keys:       secrets.keys("inventory"),
 		Protection: stack.dir,
 		Storage:    guard.Storage{Archive: stack.dir, Refuse: true, Reserve: 1},
 	})
@@ -33,7 +34,7 @@ func TestServiceRunReportsSecurityLogFlushFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := Run(ctx, s, bound, testSecret); err == nil || err.Error() != "security log unavailable" {
+	if err := Run(ctx, s, bound, secrets.control); err == nil || err.Error() != "security log unavailable" {
 		t.Fatalf("Run after a failed security log flush returned %v, want security log unavailable", err)
 	}
 }

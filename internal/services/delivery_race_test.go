@@ -28,7 +28,8 @@ func TestDeliveryCommittedBeforeRetentionStillSucceeds(t *testing.T) {
 
 func testDeliveryRetirement(t *testing.T, retire func(*Service) *httptest.ResponseRecorder, want int) {
 	t.Helper()
-	stock := newService(t, Config{Name: "inventory", Keys: testKeys("inventory"), Measure: true})
+	secrets := newSecrets()
+	stock := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory"), Measure: true})
 	committed := make(chan struct{})
 	reply := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +54,7 @@ func testDeliveryRetirement(t *testing.T, retire func(*Service) *httptest.Respon
 		}
 	}))
 	t.Cleanup(server.Close)
-	orders := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL, Measure: true})
+	orders := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL, Measure: true})
 	pickedUp(t, orders)
 	almostRetained(t, orders)
 	delivery := make(chan *httptest.ResponseRecorder, 1)
@@ -99,7 +100,8 @@ func TestRetentionSettlesUnknownWalletDelivery(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			stock := newService(t, Config{Name: "inventory", Keys: testKeys("inventory"), Measure: true})
+			secrets := newSecrets()
+			stock := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory"), Measure: true})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if !strings.HasSuffix(r.URL.Path, "/commit") {
 					stock.ServeHTTP(w, r)
@@ -115,7 +117,7 @@ func TestRetentionSettlesUnknownWalletDelivery(t *testing.T) {
 				w.WriteHeader(http.StatusServiceUnavailable)
 			}))
 			t.Cleanup(server.Close)
-			orders := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL, Measure: true})
+			orders := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL, Measure: true})
 			pickedUp(t, orders)
 			if w := orderAction(orders, "deliver", "rider-01", "RIDER"); w.Code != http.StatusServiceUnavailable {
 				t.Fatalf("delivery with an unknown outcome: %d %s", w.Code, w.Body)

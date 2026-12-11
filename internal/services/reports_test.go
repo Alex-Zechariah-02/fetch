@@ -24,7 +24,7 @@ func TestReportsContractAndLiveOrders(t *testing.T) {
 	_, orderService := newCommerce(t)
 	server := httptest.NewServer(orderService)
 	defer server.Close()
-	reportService := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
+	reportService := newService(t, Config{Name: "reports", Keys: reportsKeys(orderService), OrdersURL: server.URL})
 	for _, tc := range []struct{ path, subject, roles string }{
 		{"/reports/merchant?" + seedWindow(), "merchant-001", "MERCHANT"},
 		{"/reports/summary?" + seedWindow(), "ops-01", "OPERATIONS"},
@@ -74,7 +74,7 @@ func TestReportsContractAndLiveOrders(t *testing.T) {
 func TestReportsRecordCallerCancellation(t *testing.T) {
 	_, orderService := newCommerce(t)
 	server := httptest.NewServer(orderService)
-	reportService := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
+	reportService := newService(t, Config{Name: "reports", Keys: reportsKeys(orderService), OrdersURL: server.URL})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	request := httptest.NewRequest("GET", "/reports/summary", nil).WithContext(ctx)
@@ -103,7 +103,7 @@ func TestPlatformReportsHonorGatewayPermission(t *testing.T) {
 	_, orderService := newCommerce(t)
 	server := httptest.NewServer(orderService)
 	defer server.Close()
-	reportService := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
+	reportService := newService(t, Config{Name: "reports", Keys: reportsKeys(orderService), OrdersURL: server.URL})
 	for _, caller := range []struct{ subject, roles string }{{"cust-001", "CUSTOMER"}, {"rider-01", "RIDER"}, {"merchant-001", "MERCHANT"}, {"support-01", "SUPPORT"}, {"ops-01", "OPERATIONS"}} {
 		for _, path := range []string{"/reports/summary", "/reports/sales", "/reports/top-items"} {
 			response := serviceRequest(reportService, fixture{method: "GET", path: path, subject: caller.subject, roles: caller.roles})

@@ -20,7 +20,7 @@ const (
 
 func ownerRequest(s *Service, method, path, body, key, owner string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	r.Header.Set("X-Service-Key", string(testKeyset["orders"]))
+	r.Header.Set("X-Service-Key", string(s.callers["orders"]))
 	r.Header.Set("Content-Type", "application/json")
 	if key != "" {
 		r.Header.Set("Idempotency-Key", key)
@@ -58,7 +58,8 @@ func releasedCount(t *testing.T, w *httptest.ResponseRecorder) int {
 
 func TestHeldReservationSurvivesCountEviction(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	d := inventoryData(t, s)
 	d.recent.limit = 1
 	d.recent.life = 0
@@ -80,7 +81,8 @@ func TestHeldReservationSurvivesCountEviction(t *testing.T) {
 
 func TestReleasedIdentityWaitsOutReleaseWindow(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	d := inventoryData(t, s)
 	d.recent.limit = 1
 	body := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
@@ -110,7 +112,8 @@ func TestReleasedIdentityWaitsOutReleaseWindow(t *testing.T) {
 
 func TestHeldReservationCapRefusesNew(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	d := inventoryData(t, s)
 	d.limit = 1
 	body := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
@@ -134,7 +137,8 @@ func TestHeldReservationCapRefusesNew(t *testing.T) {
 
 func TestReconcileReleasesOtherOwners(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	d := inventoryData(t, s)
 	firstBody := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":2}]}`
 	secondBody := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":3}]}`
@@ -171,7 +175,8 @@ func TestReconcileReleasesOtherOwners(t *testing.T) {
 
 func TestReplacedOwnerCannotReserve(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	body := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
 	key := "replaced-owner-key-001"
 	if w := ownerRequest(s, "POST", "/internal/reservations", body, key, firstOwner); w.Code != http.StatusOK {
@@ -189,7 +194,8 @@ func TestReplacedOwnerCannotReserve(t *testing.T) {
 
 func TestReservationOwnerHeaderRequired(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	body := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
 	for _, tc := range []struct {
 		name  string

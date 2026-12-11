@@ -15,7 +15,8 @@ import (
 
 func TestOrdersResetKeepsPostResetCheckoutReceipt(t *testing.T) {
 	t.Parallel()
-	stock := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	stock := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	entered := make(chan struct{})
 	resume := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +31,7 @@ func TestOrdersResetKeepsPostResetCheckoutReceipt(t *testing.T) {
 		stock.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	orders := ordersService(t, server.URL)
+	orders := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 	if w := testCheckout(orders, checkoutBody); w.Code != http.StatusCreated {
 		t.Fatalf("checkout before reset: %d %s", w.Code, w.Body)
 	}
@@ -70,7 +71,7 @@ func (b waitingBody) Read(p []byte) (int, error) {
 
 func TestRefusalAfterBodyReadBelongsToArrivalReset(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory"), Measure: true})
+	s := newService(t, Config{Name: "inventory", Keys: newSecrets().keys("inventory"), Measure: true})
 	reader, writer := io.Pipe()
 	t.Cleanup(func() {
 		if err := reader.Close(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
@@ -116,7 +117,8 @@ func TestRefusalAfterBodyReadBelongsToArrivalReset(t *testing.T) {
 
 func controlAnswer(s *Service, method, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	s.Control(testSecret).ServeHTTP(w, controlRequest(method, path))
+	secrets := newSecrets()
+	s.Control(secrets.control).ServeHTTP(w, controlRequestWith(secrets.control, method, path))
 	return w
 }
 

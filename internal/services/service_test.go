@@ -30,7 +30,8 @@ func answers(address string) bool {
 }
 
 func TestInventoryPublicContract(t *testing.T) {
-	s, err := New(Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s, err := New(Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +49,8 @@ func TestInventoryPublicContract(t *testing.T) {
 }
 
 func TestInventoryStateResetAndLimits(t *testing.T) {
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	before := stateSum(t, s)
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -91,11 +93,9 @@ func TestInventoryStateResetAndLimits(t *testing.T) {
 	if got != strings.Repeat("X", 32) {
 		t.Fatalf("receipt method %q", got)
 	}
-	control := s.Control(testSecret)
-	r := httptest.NewRequest("POST", "/reset", nil)
-	r.Header.Set("Authorization", "Bearer "+string(testSecret))
+	control := s.Control(secrets.control)
 	w := httptest.NewRecorder()
-	control.ServeHTTP(w, r)
+	control.ServeHTTP(w, controlRequestWith(secrets.control, "POST", "/reset"))
 	if w.Code != http.StatusOK || w.Header().Get("X-Service") != "inventory" || stateSum(t, s) != before || len(s.recent.receipts) != 0 {
 		t.Fatalf("reset: %d %s", w.Code, w.Body)
 	}
@@ -115,8 +115,9 @@ func TestInventoryStateResetAndLimits(t *testing.T) {
 }
 
 func TestInventoryReservationTransactions(t *testing.T) {
-	secret := testKeyset["orders"]
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	secret := secrets.caller("orders")
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	d := inventoryData(t, s)
 	call := func(method, path, body, key string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -162,7 +163,8 @@ func TestInventoryReservationTransactions(t *testing.T) {
 func TestServiceRunStopsOwnedListeners(t *testing.T) {
 	// Real listener lifecycle, with addresses allocated independently of the
 	// frontend's fixed ports.
-	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	bound, err := Bind(s, "127.0.0.1:0", "127.0.0.1:0", Ingress{})
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +172,7 @@ func TestServiceRunStopsOwnedListeners(t *testing.T) {
 	listen, control := bound.API(), bound.Control()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, s, bound, testSecret) }()
+	go func() { done <- Run(ctx, s, bound, secrets.control) }()
 	for _, address := range []string{listen, control} {
 		if !answers(address) {
 			cancel()
@@ -234,7 +236,8 @@ func networkAddress(t *testing.T) string {
 }
 
 func TestInventoryRefusalsAndOwnership(t *testing.T) {
-	s, err := New(Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s, err := New(Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +273,8 @@ func TestInventoryRefusalsAndOwnership(t *testing.T) {
 }
 
 func TestInventoryStockHonorsGatewayPermissionAndMerchantOwnership(t *testing.T) {
-	s, err := New(Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	s, err := New(Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	if err != nil {
 		t.Fatal(err)
 	}

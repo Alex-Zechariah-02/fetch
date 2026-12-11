@@ -29,7 +29,8 @@ func ownerHex(value string) bool {
 
 func TestOrdersSendsOwnerOnInventoryCalls(t *testing.T) {
 	t.Parallel()
-	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	type call struct {
 		method string
 		path   string
@@ -49,7 +50,7 @@ func TestOrdersSendsOwnerOnInventoryCalls(t *testing.T) {
 		inventory.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	service := ordersService(t, server.URL)
+	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 	w := serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "owner-checkout-0001"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("checkout: %d %s", w.Code, w.Body)
@@ -93,6 +94,7 @@ func TestOrdersSendsOwnerOnInventoryCalls(t *testing.T) {
 
 func TestOrdersReconcilesInventoryAtStart(t *testing.T) {
 	t.Parallel()
+	secrets := newSecrets()
 	type call struct {
 		method string
 		path   string
@@ -115,7 +117,7 @@ func TestOrdersReconcilesInventoryAtStart(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(server.Close)
-	service := ordersService(t, server.URL)
+	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 	var got call
 	select {
 	case got = <-seen:
@@ -141,6 +143,7 @@ func TestOrdersReconcilesInventoryAtStart(t *testing.T) {
 
 func TestOrdersReconcileRetriesUntilOK(t *testing.T) {
 	t.Parallel()
+	secrets := newSecrets()
 	var calls atomic.Int32
 	called := make(chan struct{}, 8)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +163,7 @@ func TestOrdersReconcileRetriesUntilOK(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(server.Close)
-	ordersService(t, server.URL)
+	newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 	timeout := time.After(10 * time.Second)
 	for range 3 {
 		select {
@@ -189,7 +192,7 @@ func TestOrdersCloseStopsReconciliation(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(server.Close)
-	service, err := New(Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL, Log: slog.New(slog.DiscardHandler)})
+	service, err := New(Config{Name: "orders", Keys: newSecrets().keys("orders"), InventoryURL: server.URL, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}

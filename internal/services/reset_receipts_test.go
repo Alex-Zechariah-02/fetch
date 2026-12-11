@@ -11,12 +11,13 @@ import (
 )
 
 func TestResetClearsDataAndReceiptsTogether(t *testing.T) {
-	s := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders})
 	d, ok := s.data.(*support)
 	if !ok {
 		t.Fatalf("support data is %T", s.data)
 	}
-	control := s.Control(testSecret)
+	control := s.Control(secrets.control)
 	for round := range 3000 {
 		var wg sync.WaitGroup
 		wg.Go(func() {
@@ -24,7 +25,7 @@ func TestResetClearsDataAndReceiptsTogether(t *testing.T) {
 		})
 		recorder := httptest.NewRecorder()
 		wg.Go(func() {
-			control.ServeHTTP(recorder, controlRequest("POST", "/reset"))
+			control.ServeHTTP(recorder, controlRequestWith(secrets.control, "POST", "/reset"))
 		})
 		wg.Wait()
 		if recorder.Code != http.StatusOK {

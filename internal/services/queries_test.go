@@ -31,7 +31,7 @@ func TestContractsDeclareQueries(t *testing.T) {
 	inventory, orders := newCommerce(t)
 	server := httptest.NewServer(orders)
 	t.Cleanup(server.Close)
-	reports, err := New(Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: server.URL})
+	reports, err := New(Config{Name: "reports", Keys: reportsKeys(orders), OrdersURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}

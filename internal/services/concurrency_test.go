@@ -16,12 +16,13 @@ import (
 
 func TestReservationTimeoutCompensation(t *testing.T) {
 	t.Parallel()
-	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	released := make(chan struct{}, 1)
 	var refuseRelease, prompt atomic.Bool
 	refuseRelease.Store(true)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Service-Key") != string(testKeyset["orders"]) || r.Header.Get("Authorization") != "" {
+		if r.Header.Get("X-Service-Key") != string(secrets.caller("orders")) || r.Header.Get("Authorization") != "" {
 			t.Error("internal identity was not the Orders key")
 		}
 		if r.Method == "DELETE" && refuseRelease.Load() {
@@ -49,7 +50,7 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	orderService := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
+	orderService := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 	w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "checkout-timeout-01"})
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
 		t.Fatalf("timeout: %d %s", w.Code, w.Body)
@@ -97,7 +98,8 @@ func together(calls ...func()) {
 // have arrived, so n checkouts all reserve before any reads the wallet.
 func overlapped(t *testing.T, n int) (*Service, *Service) {
 	t.Helper()
-	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	var arrived atomic.Int32
 	all := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +116,7 @@ func overlapped(t *testing.T, n int) (*Service, *Service) {
 		inventory.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	return inventory, newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
+	return inventory, newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 }
 
 func TestConcurrentWalletAndRiderClaims(t *testing.T) {

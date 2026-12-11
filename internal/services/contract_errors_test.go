@@ -59,7 +59,8 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "merchant_closed") {
 		t.Fatalf("closed merchant: %d %s", w.Code, w.Body)
 	}
-	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	var down atomic.Bool
 	down.Store(true)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +71,7 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 		inventory.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	service := ordersService(t, server.URL)
+	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 	w = serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "inventory-offline-key"})
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
 		t.Fatalf("unavailable Inventory: %d %s", w.Code, w.Body)

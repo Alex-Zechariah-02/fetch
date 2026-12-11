@@ -60,6 +60,7 @@ func TestServiceWriteQueryAndMediaBoundaries(t *testing.T) {
 }
 
 func TestServiceBodyLimitsAndResetIsolation(t *testing.T) {
+	secrets := newSecrets()
 	inventory, orders := newCommerce(t)
 	support := supportWith(t, orders)
 	for _, tc := range []struct {
@@ -98,9 +99,9 @@ func TestServiceBodyLimitsAndResetIsolation(t *testing.T) {
 		t.Fatalf("stock change: %d %s", w.Code, w.Body)
 	}
 	reset := httptest.NewRequest("POST", "/reset", nil)
-	reset.Header.Set("Authorization", "Bearer "+string(testSecret))
+	reset.Header.Set("Authorization", "Bearer "+string(secrets.control))
 	response := httptest.NewRecorder()
-	inventory.Control(testSecret).ServeHTTP(response, reset)
+	inventory.Control(secrets.control).ServeHTTP(response, reset)
 	if response.Code != http.StatusOK || stateSum(t, inventory) != seed {
 		t.Fatalf("reset: %d %s", response.Code, response.Body)
 	}
@@ -113,7 +114,8 @@ func TestServiceBodyLimitsAndResetIsolation(t *testing.T) {
 // is cancelled and refunded, the answer says so, and the compensation worker
 // retries the release without any request arriving.
 func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
-	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	released := make(chan struct{}, 1)
 	var fail atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +132,7 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	service := ordersService(t, server.URL)
+	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 	if w := serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "cancel-uncertain-key"}); w.Code != http.StatusCreated {
 		t.Fatalf("checkout: %d %s", w.Code, w.Body)
 	}
@@ -172,10 +174,11 @@ func TestServiceControlKeyBound(t *testing.T) {
 }
 
 func TestEveryServiceResetReproducesSeed(t *testing.T) {
+	secrets := newSecrets()
 	stockService, orderService := newCommerce(t)
 	orderServer := httptest.NewServer(orderService)
 	t.Cleanup(orderServer.Close)
-	reportService := newService(t, Config{Name: "reports", Keys: testKeys("reports"), OrdersURL: orderServer.URL})
+	reportService := newService(t, Config{Name: "reports", Keys: reportsKeys(orderService), OrdersURL: orderServer.URL})
 	supportService := newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	accountsService, _, _ := accountService(t)
 	services := []*Service{stockService, orderService, reportService, supportService, accountsService}
@@ -209,18 +212,11 @@ func TestEveryServiceResetReproducesSeed(t *testing.T) {
 			t.Fatalf("%s arrival was not recorded", service.name)
 		}
 		request := httptest.NewRequest("POST", "/reset", nil)
-		request.Header.Set("Authorization", "Bearer "+string(testSecret))
+		request.Header.Set("Authorization", "Bearer "+string(secrets.control))
 		response := httptest.NewRecorder()
-		service.Control(testSecret).ServeHTTP(response, request)
+		service.Control(secrets.control).ServeHTTP(response, request)
 		if response.Code != http.StatusOK || stateSum(t, service) != before[i] || len(service.recent.receipts)+len(service.calls.receipts) != 0 {
 			t.Fatalf("%s did not reproduce its seed and clear receipts", service.name)
 		}
 	}
-}
-
-// ordersService is an Orders service at url, closed when the test ends.
-func ordersService(t *testing.T, url string) *Service {
-	t.Helper()
-	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
-	return s
 }

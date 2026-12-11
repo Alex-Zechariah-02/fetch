@@ -14,19 +14,41 @@ import (
 	"time"
 )
 
-// testSecret is this run's control secret, made fresh so no key is committed.
-var testSecret = []byte(randomID() + randomID())
-
-// testKeyset holds this run's internal call key of each calling service.
-var testKeyset = map[string][]byte{"orders": []byte(randomID() + randomID()), "reports": []byte(randomID() + randomID()), "support": []byte(randomID() + randomID())}
-
 // testKeys are the internal call keys service name holds in a test.
 func testKeys(name string) map[string][]byte {
+	return newSecrets().keys(name)
+}
+
+type secretSet struct {
+	control []byte
+	callers map[string][]byte
+}
+
+func newSecrets() secretSet {
+	return secretSet{
+		control: []byte(randomID() + randomID()),
+		callers: map[string][]byte{
+			"orders":  []byte(randomID() + randomID()),
+			"reports": []byte(randomID() + randomID()),
+			"support": []byte(randomID() + randomID()),
+		},
+	}
+}
+
+func (s secretSet) keys(name string) map[string][]byte {
 	keys := map[string][]byte{}
 	for _, key := range needs(name) {
-		keys[key] = testKeyset[key]
+		keys[key] = s.caller(key)
 	}
 	return keys
+}
+
+func (s secretSet) caller(name string) []byte {
+	return slices.Clone(s.callers[name])
+}
+
+func reportsKeys(orders *Service) map[string][]byte {
+	return map[string][]byte{"reports": slices.Clone(orders.callers["reports"])}
 }
 
 // newService is New for a test: a failure stops the test, and the
@@ -52,7 +74,7 @@ func supportWith(t *testing.T, orders *Service) *Service {
 	t.Helper()
 	server := httptest.NewServer(orders)
 	t.Cleanup(server.Close)
-	return newService(t, Config{Name: "support", Keys: testKeys("support"), OrdersURL: server.URL})
+	return newService(t, Config{Name: "support", Keys: map[string][]byte{"support": slices.Clone(orders.callers["support"])}, OrdersURL: server.URL})
 }
 
 // mustState is the service's state, failing the test when it cannot be encoded.
@@ -85,10 +107,11 @@ const checkoutBody = `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity
 
 func newCommerce(t *testing.T) (*Service, *Service) {
 	t.Helper()
-	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	s := newSecrets()
+	inventory := newService(t, Config{Name: "inventory", Keys: s.keys("inventory")})
 	server := httptest.NewServer(inventory)
 	t.Cleanup(server.Close)
-	orders := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
+	orders := newService(t, Config{Name: "orders", Keys: s.keys("orders"), InventoryURL: server.URL})
 	return inventory, orders
 }
 

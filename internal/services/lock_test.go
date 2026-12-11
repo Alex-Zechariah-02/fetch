@@ -18,7 +18,8 @@ import (
 // request with the waiting checkout's key makes no second reservation; it
 // waits and replays the first answer, and one order is placed.
 func TestServiceCallsReleaseLock(t *testing.T) {
-	inventory := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
+	secrets := newSecrets()
+	inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	held := make(chan struct{})
 	var heldOnce sync.Once
 	release := func() { heldOnce.Do(func() { close(held) }) }
@@ -34,7 +35,7 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	t.Cleanup(release)
-	orderService := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
+	orderService := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 	reached := func(what string) {
 		t.Helper()
 		select {
