@@ -25,16 +25,17 @@ import (
 
 // describe reads a plain file once: its size, SHA-256 and the times of its
 // first and last records.
-func describe(path string) (record, error) {
+func describe(path string) (r record, err error) {
 	// #nosec G304 -- a file in the configured security log folder
 	file, err := os.Open(path)
 	if err != nil {
 		return record{}, err
 	}
-	defer file.Close()
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
 	sum := sha256.New()
 	reader := bufio.NewReaderSize(io.TeeReader(file, sum), 64<<10)
-	var r record
 	for {
 		line, err := reader.ReadSlice('\n')
 		r.Bytes += int64(len(line))
@@ -93,20 +94,25 @@ func pack(src, dir string, room int64) (record, error) {
 }
 
 // writePacked writes src compressed to temporary, synced, and returns its size.
-func writePacked(src, temporary string, r record) (int64, error) {
+func writePacked(src, temporary string, r record) (size int64, err error) {
 	// #nosec G304 -- a file in the configured security log folder
 	in, err := os.Open(src)
 	if err != nil {
 		return 0, err
 	}
-	defer in.Close()
+	defer func() {
+		err = errors.Join(err, in.Close())
+	}()
 	// 0600 keeps an archived file readable only by this user.
 	// #nosec G304 -- a temporary in the configured security log folders
 	out, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, err
 	}
-	zw := gzip.NewWriter(out)
+	zw, err := gzip.NewWriterLevel(out, gzip.DefaultCompression)
+	if err != nil {
+		return 0, errors.Join(err, out.Close())
+	}
 	zw.Name, zw.Comment, zw.ModTime = filepath.Base(src), packedComment(r), r.Last
 	_, err = io.Copy(zw, in)
 	if err == nil {
@@ -115,7 +121,6 @@ func writePacked(src, temporary string, r record) (int64, error) {
 	if err == nil {
 		err = out.Sync()
 	}
-	var size int64
 	if err == nil {
 		var info os.FileInfo
 		info, err = out.Stat()
@@ -138,11 +143,11 @@ func packedComment(r record) string {
 
 // stored describes a file as it is stored: a compressed file from its
 // header, with Bytes its stored size and Digest the SHA-256 of the stored bytes.
-func stored(f logFile) (record, error) {
+func stored(f logFile) (r record, err error) {
 	if !f.packed {
 		return describe(f.path())
 	}
-	r, err := header(f.path())
+	r, err = header(f.path())
 	if err != nil {
 		return record{}, err
 	}
@@ -150,7 +155,9 @@ func stored(f logFile) (record, error) {
 	if err != nil {
 		return record{}, err
 	}
-	defer file.Close()
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
 	sum := sha256.New()
 	if _, err := io.Copy(sum, file); err != nil {
 		return record{}, err
@@ -161,19 +168,22 @@ func stored(f logFile) (record, error) {
 
 // header reads the description pack wrote in a compressed file's gzip header
 // comment: the original file's size, SHA-256 and first and last record times.
-func header(path string) (record, error) {
+func header(path string) (r record, err error) {
 	// #nosec G304 -- a file in the configured security log folders
 	file, err := os.Open(path)
 	if err != nil {
 		return record{}, err
 	}
-	defer file.Close()
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
 	zr, err := gzip.NewReader(file)
 	if err != nil {
 		return record{}, err
 	}
-	defer zr.Close()
-	var r record
+	defer func() {
+		err = errors.Join(err, zr.Close())
+	}()
 	sized := false
 	for field := range strings.FieldsSeq(zr.Comment) {
 		key, value, _ := strings.Cut(field, "=")

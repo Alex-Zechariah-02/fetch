@@ -100,8 +100,11 @@ func TestReusedDeploymentMatchesThisRun(t *testing.T) {
 
 func TestDefaultHomeIsADataFolder(t *testing.T) {
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-		cache, _ := os.UserCacheDir()
-		config, _ := os.UserConfigDir()
+		cache, cacheErr := os.UserCacheDir()
+		config, configErr := os.UserConfigDir()
+		if cacheErr != nil || configErr != nil {
+			t.Fatalf("user directories: %v %v", cacheErr, configErr)
+		}
 		want := map[string]string{"windows": cache, "darwin": config}[runtime.GOOS]
 		if data, err := dataFolder(); err != nil || data != want {
 			t.Fatalf("data folder %q, want %q: %v", data, want, err)

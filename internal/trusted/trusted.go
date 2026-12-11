@@ -55,14 +55,16 @@ func ReadBounded(path string, limit int64, check func(os.FileInfo) error) ([]byt
 
 // ReadInfo is ReadBounded that also returns the opened file's information,
 // so a caller can stamp the bytes with the version they were read from.
-func ReadInfo(path string, limit int64, check func(os.FileInfo) error) ([]byte, os.FileInfo, error) {
+func ReadInfo(path string, limit int64, check func(os.FileInfo) error) (data []byte, info os.FileInfo, err error) {
 	// Opened first, then checked: a FIFO cannot block the open (openRead).
 	file, err := openRead(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer file.Close()
-	info, err := file.Stat()
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
+	info, err = file.Stat()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -74,7 +76,7 @@ func ReadInfo(path string, limit int64, check func(os.FileInfo) error) ([]byte, 
 			return nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	data, err = io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, nil, err
 	}

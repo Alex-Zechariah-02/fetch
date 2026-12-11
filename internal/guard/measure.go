@@ -14,7 +14,7 @@ func (r *archiver) measure(readDisk func(string) (disk, error)) error {
 	for path, fields := range targets {
 		d, err := readDisk(path)
 		if err != nil {
-			d.free = -1
+			d = disk{free: -1}
 		}
 		for _, field := range fields {
 			field.Store(d.free)

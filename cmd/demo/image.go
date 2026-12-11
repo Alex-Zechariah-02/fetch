@@ -142,7 +142,9 @@ func answers(client *http.Client, service demoService) error {
 	if err != nil {
 		return err
 	}
-	response.Body.Close()
+	if err := response.Body.Close(); err != nil {
+		return err
+	}
 	if response.StatusCode != http.StatusUnauthorized || response.Header.Get("X-Service") != service.name {
 		return fmt.Errorf("status %d from %q", response.StatusCode, response.Header.Get("X-Service"))
 	}

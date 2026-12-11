@@ -71,7 +71,7 @@ func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBina
 	if err != nil {
 		return fmt.Errorf("the website address: %w", err)
 	}
-	siteCtx, stopSite := context.WithCancel(context.Background())
+	siteCtx, stopSite := context.WithCancel(context.WithoutCancel(ctx))
 	served := &stopped{done: make(chan struct{})}
 	go func() {
 		served.err = serveWebsite(siteCtx, siteListener, site)
@@ -107,8 +107,8 @@ func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBina
 // the APIs.
 func keySetFor(dir string, direct bool, out io.Writer) (string, error) {
 	if direct {
-		fmt.Fprintln(out, "standalone (unprotected): the APIs answer direct requests without the gateway's assertion")
-		return "", nil
+		_, err := fmt.Fprintln(out, "standalone (unprotected): the APIs answer direct requests without the gateway's assertion")
+		return "", err
 	}
 	path := filepath.Join(dir, assertionSetFile)
 	if _, err := os.Stat(path); err != nil {
@@ -276,7 +276,9 @@ func checkFree(addresses []string) error {
 		if err != nil {
 			return fmt.Errorf("%s cannot be bound (%w); refusing to start a second demonstration", address, err)
 		}
-		listener.Close()
+		if err := listener.Close(); err != nil {
+			return err
+		}
 		if dialable(address) {
 			return fmt.Errorf("%s is already in use; refusing to start a second demonstration", address)
 		}

@@ -217,14 +217,24 @@ type sharedLock struct{}
 // hold up every other request to this service. What the caller read before
 // may have changed when outside returns: it checks again.
 func (s *Service) outside(ctx context.Context, call func()) {
-	if shared, _ := ctx.Value(sharedLock{}).(bool); shared {
+	s.outsideCtx(ctx, func(context.Context) { call() })
+}
+
+// outsideCtx is outside for a call that takes the caller's context.
+func (s *Service) outsideCtx(ctx context.Context, call func(context.Context)) {
+	defer s.unlock(ctx)()
+	call(ctx)
+}
+
+// unlock releases the service lock the way ctx says (read or write) and
+// returns the relock for when the outside call ends.
+func (s *Service) unlock(ctx context.Context) func() {
+	if shared, ok := ctx.Value(sharedLock{}).(bool); ok && shared {
 		s.mu.RUnlock()
-		defer s.mu.RLock()
-	} else {
-		s.mu.Unlock()
-		defer s.mu.Lock()
+		return s.mu.RLock
 	}
-	call()
+	s.mu.Unlock()
+	return s.mu.Lock
 }
 
 // locked runs call holding the write lock, for work that is no request's.

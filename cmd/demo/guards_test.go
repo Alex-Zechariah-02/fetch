@@ -104,7 +104,7 @@ func (failing) RoundTrip(*http.Request) (*http.Response, error) {
 func TestSignOutFailureReported(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	(&adminClient{client: &http.Client{Transport: failing{}}}).signOut(&out)
+	(&adminClient{client: &http.Client{Transport: failing{}, Timeout: time.Second}}).signOut(&out)
 	if !strings.Contains(out.String(), "sign-out failed") || !strings.Contains(out.String(), "connection refused") {
 		t.Fatalf("sign-out failure report %q", out.String())
 	}
@@ -120,7 +120,7 @@ func TestRemoveFailedNamesDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("the half-written directory was kept")
+		t.Fatalf("the half-written directory was kept: %v", err)
 	}
 	if err := removeFailed("bad\x00name"); err == nil || !errors.Is(err, errCleanup) {
 		t.Fatalf("failed removal: %v", err)

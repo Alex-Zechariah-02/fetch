@@ -41,7 +41,9 @@ func TestGuardEvictionReserveRecoversFullDisk(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "orders-security.reserve")); err != nil && !os.IsNotExist(err) {
 		t.Fatalf("removing the reserve: %v", err)
 	}
-	l.fail(&os.PathError{Op: "write", Err: fullDisk()})
+	if err := l.fail(&os.PathError{Op: "write", Err: fullDisk()}); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
 
 	if err := admit(l, "GET"); err == nil {
 		t.Fatal("admission succeeded while noSpace was set")
@@ -93,7 +95,9 @@ func TestGuardNoSpaceEvictsOneFile(t *testing.T) {
 		return len(archivedFiles) >= 3 && err == nil
 	})
 
-	l.fail(&os.PathError{Op: "write", Err: fullDisk()})
+	if err := l.fail(&os.PathError{Op: "write", Err: fullDisk()}); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
 	waitUntil(t, "an eviction under noSpace", func() bool {
 		return l.archive.evictions.Load() >= 1
 	})

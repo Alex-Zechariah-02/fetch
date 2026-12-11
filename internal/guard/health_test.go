@@ -24,7 +24,9 @@ func TestLogHealthStaysUnavailableDuringFailedRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.file.Close()
-	l.fail(fullDisk())
+	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
 	if l.currentHealth() != healthNoSpace {
 		t.Fatal("a full disk did not move the log to healthNoSpace")
 	}
@@ -189,14 +191,18 @@ func TestLogHealthRecoveryAndRotation(t *testing.T) {
 	}
 
 	// healthNoSpace recovery resumes writing without incrementing recoveries.
-	l.fail(fullDisk())
+	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
 	l.tried = time.Time{}
 	if !l.ready() || l.currentHealth() != healthWriting || l.recoveries.Load() != 0 {
 		t.Fatalf("after no-space recovery: health=%d recoveries=%d", l.currentHealth(), l.recoveries.Load())
 	}
 
 	// healthDown recovery replaces the file and increments recoveries.
-	l.fail(errors.New("sync failed"))
+	if err := l.fail(errors.New("sync failed")); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
 	l.tried = time.Time{}
 	if !l.ready() || l.currentHealth() != healthWriting || l.recoveries.Load() != 1 {
 		t.Fatalf("after down recovery: health=%d recoveries=%d", l.currentHealth(), l.recoveries.Load())

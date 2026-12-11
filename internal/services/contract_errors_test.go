@@ -36,7 +36,7 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 		t.Fatalf("short checkout key: %d %s", probe.Code, probe.Body)
 	}
 	var minimum, maximum int
-	if n, _ := fmt.Sscanf(refusal.Message, "Use an idempotency key of %d to %d", &minimum, &maximum); n != 2 {
+	if n, err := fmt.Sscanf(refusal.Message, "Use an idempotency key of %d to %d", &minimum, &maximum); err != nil || n != 2 {
 		t.Fatalf("the refusal does not name the key limits: %q", refusal.Message)
 	}
 	for _, key := range []string{strings.Repeat("x", minimum-1), strings.Repeat("x", maximum+1), "this key has invalid spaces"} {

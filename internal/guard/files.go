@@ -54,16 +54,18 @@ func (f logFile) plain() string { return strings.TrimSuffix(f.name, packedSuffix
 // rotatedFiles lists the rotated files of active in its folder and in
 // archive ("" for none), oldest first, one per plain name (the original
 // while both copies exist). Live copies win ties so an interrupted move
-// can finish. An unreadable archive adds nothing.
+// can finish. A missing archive adds nothing.
 func rotatedFiles(active, archive string) ([]logFile, error) {
 	files, err := listRotated(filepath.Dir(active), filepath.Base(active))
 	if err != nil {
 		return nil, err
 	}
 	if archive != "" {
-		if archived, err := listRotated(archive, filepath.Base(active)); err == nil {
-			files = append(files, archived...)
+		archived, err := listRotated(archive, filepath.Base(active))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
 		}
+		files = append(files, archived...)
 	}
 	slices.SortStableFunc(files, func(a, b logFile) int {
 		packed := func(f logFile) int {

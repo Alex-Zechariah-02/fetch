@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 )
 
 // migrate imports every <service>.openapi.yaml in openapi/ with the gateway's
@@ -105,7 +104,7 @@ func importDescriptions(gateway, specs string, baseline map[string]any, work str
 		fmt.Print(string(output))
 		// 0: every operation mapped; 2: written with widened targets, which
 		// the baseline's wildcard targets are. Any refusal fails below.
-		if cmd.ProcessState == nil || !slices.Contains([]int{0, 2}, cmd.ProcessState.ExitCode()) {
+		if code := cmd.ProcessState.ExitCode(); code != 0 && code != 2 {
 			return "", fmt.Errorf("importing %s: %w", service.name, err)
 		}
 		if err := checkNoneRefused(report); err != nil {
@@ -120,7 +119,8 @@ func importDescriptions(gateway, specs string, baseline map[string]any, work str
 // the roles and the shop's public pages stay, so the shop loads before any
 // API is imported.
 func migrationBase(baseline map[string]any) map[string]any {
-	base := maps.Clone(baseline)
+	base := make(map[string]any, len(baseline))
+	maps.Copy(base, baseline)
 	var apis []map[string]any
 	for _, api := range mapSlice(baseline, "apis") {
 		if api["id"] == "web" {

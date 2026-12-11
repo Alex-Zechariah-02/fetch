@@ -174,7 +174,8 @@ func Run(ctx context.Context, s *Service, b *Bound, secret []byte) (result error
 	case result = <-errs:
 	}
 	// Five seconds for open connections to drain before Close ends them.
-	stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	const shutdownTimeout = 5 * time.Second
+	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	for _, server := range servers {
 		if err := server.Shutdown(stop); err != nil {

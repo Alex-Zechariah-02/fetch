@@ -51,8 +51,9 @@ const (
 var errKeySet = errors.New("the file is not a JSON Web Key Set with at least one key")
 
 type assertionSet struct {
-	keys  map[string]crypto.PublicKey // by key ID: ed25519.PublicKey or *ecdsa.PublicKey (P-256)
-	stamp stamp
+	keys    map[string]crypto.PublicKey // by key ID: ed25519.PublicKey or *ecdsa.PublicKey (P-256)
+	stamp   stamp
+	checked time.Time // last stat check
 }
 
 // assertions verifies the gateway's assertions for one service.
@@ -62,7 +63,6 @@ type assertions struct {
 	log      *slog.Logger
 
 	held     atomic.Pointer[assertionSet]
-	checked  atomic.Pointer[time.Time] // last stat check
 	reloadMu sync.Mutex
 
 	mu      sync.Mutex // guards the refusal record below
@@ -84,9 +84,7 @@ func loadAssertions(path, audience string, log *slog.Logger) (*assertions, error
 		return nil, err
 	}
 	a := &assertions{path: path, audience: audience, log: log}
-	a.held.Store(&assertionSet{keys: keys, stamp: st})
-	now := time.Now()
-	a.checked.Store(&now)
+	a.held.Store(&assertionSet{keys: keys, stamp: st, checked: time.Now()})
 	return a, nil
 }
 
@@ -114,32 +112,29 @@ func loadAssertionKeys(path string) (map[string]crypto.PublicKey, error) {
 // failed reload keeps the previous keys and logs the error.
 func (a *assertions) currentKeys() map[string]crypto.PublicKey {
 	held := a.held.Load()
-	if time.Since(*a.checked.Load()) < time.Second {
+	if time.Since(held.checked) < time.Second {
 		return held.keys
 	}
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
 	held = a.held.Load()
-	if time.Since(*a.checked.Load()) < time.Second {
+	if time.Since(held.checked) < time.Second {
 		return held.keys
 	}
-	now := time.Now()
-	a.checked.Store(&now)
+	next := &assertionSet{keys: held.keys, stamp: held.stamp, checked: time.Now()}
 	st, err := stampOf(a.path)
+	if err == nil && st != held.stamp {
+		var keys map[string]crypto.PublicKey
+		keys, err = loadAssertionKeys(a.path)
+		if err == nil {
+			next.keys, next.stamp = keys, st
+		}
+	}
 	if err != nil {
 		a.log.Error("reloading gateway assertion keys", "path", a.path, "error", err)
-		return held.keys
 	}
-	if st == held.stamp {
-		return held.keys
-	}
-	keys, err := loadAssertionKeys(a.path)
-	if err != nil {
-		a.log.Error("reloading gateway assertion keys", "path", a.path, "error", err)
-		return held.keys
-	}
-	a.held.Store(&assertionSet{keys: keys, stamp: st})
-	return keys
+	a.held.Store(next)
+	return next.keys
 }
 
 // algorithmOf is the one JWS algorithm a key verifies: EdDSA for Ed25519,

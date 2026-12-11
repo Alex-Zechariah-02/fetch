@@ -64,7 +64,7 @@ const (
 
 type reservation struct {
 	digest   [32]byte
-	counts   map[string]int
+	stocked  []stockedLine
 	response reservationResult
 	state    reservationState
 	owner    string
@@ -80,6 +80,14 @@ func validOwner(owner string) bool {
 		}
 	}
 	return true
+}
+
+// stockedLine pairs a matched stock item with the quantity a line reserves,
+// so the item is found once and its Reserved rises after every line passes.
+type stockedLine struct {
+	stock     *stockItem
+	available *int
+	quantity  int
 }
 
 func (d *inventory) reserve(r *http.Request, body []byte) result {
@@ -122,6 +130,7 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 	}
 	response := reservationResult{Merchant: merchant, Items: []PricedLine{}}
 	counts := map[string]int{}
+	stocked := []stockedLine{}
 	for i, line := range request.Items {
 		field := fmt.Sprintf("items[%d].item", i)
 		stock := d.item(line.Item)
@@ -136,18 +145,19 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 			return failure(http.StatusUnprocessableEntity, "invalid_change", fmt.Sprintf("Choose a quantity from 1 to %d.", maxQuantity), fmt.Sprintf("items[%d].quantity", i))
 		}
 		counts[line.Item] += line.Quantity
-		if stock.Stock != nil && counts[line.Item] > *stock.Stock-stock.Reserved {
-			return failure(http.StatusConflict, "out_of_stock", stock.Item.Name+" is out of stock.", field)
+		if stock.Stock != nil {
+			if counts[line.Item] > *stock.Stock-stock.Reserved {
+				return failure(http.StatusConflict, "out_of_stock", stock.Item.Name+" is out of stock.", field)
+			}
+			stocked = append(stocked, stockedLine{stock, stock.Stock, line.Quantity})
 		}
 		response.Items = append(response.Items, PricedLine{line.Item, stock.Item.Name, line.Quantity, stock.Item.Price})
 		response.Subtotal += int64(line.Quantity) * stock.Item.Price
 	}
-	for id, quantity := range counts {
-		if stock := d.item(id); stock.Stock != nil {
-			stock.Reserved += quantity
-		}
+	for _, entry := range stocked {
+		entry.stock.Reserved += entry.quantity
 	}
-	d.reservations[key] = reservation{digest: digest, counts: counts, response: response, owner: owner}
+	d.reservations[key] = reservation{digest: digest, stocked: stocked, response: response, owner: owner}
 	d.held++
 	return result{status: http.StatusOK, body: response, effect: "reserved stock"}
 }
@@ -172,10 +182,8 @@ func (d *inventory) release(key string) result {
 	}
 	wasHeld := found && entry.state == reservationHeld
 	if wasHeld {
-		for id, quantity := range entry.counts {
-			if stock := d.item(id); stock.Stock != nil {
-				stock.Reserved -= quantity
-			}
+		for _, line := range entry.stocked {
+			line.stock.Reserved -= line.quantity
 		}
 	}
 	// A release may arrive before a timed-out prepare. Keep a tombstone so
@@ -213,10 +221,8 @@ func (d *inventory) reconcile(body []byte) result {
 		if entry.state != reservationHeld || entry.owner == request.Owner {
 			continue
 		}
-		for id, quantity := range entry.counts {
-			if stock := d.item(id); stock.Stock != nil {
-				stock.Reserved -= quantity
-			}
+		for _, line := range entry.stocked {
+			line.stock.Reserved -= line.quantity
 		}
 		entry.state = reservationReleased
 		d.reservations[key] = entry
@@ -233,11 +239,9 @@ func (d *inventory) commit(key string) result {
 		return notFound()
 	}
 	if entry.state == reservationHeld {
-		for id, quantity := range entry.counts {
-			if stock := d.item(id); stock.Stock != nil {
-				*stock.Stock -= quantity
-				stock.Reserved -= quantity
-			}
+		for _, line := range entry.stocked {
+			*line.available -= line.quantity
+			line.stock.Reserved -= line.quantity
 		}
 		entry.state = reservationCommitted
 		d.reservations[key] = entry

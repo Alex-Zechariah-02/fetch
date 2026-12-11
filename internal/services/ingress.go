@@ -64,13 +64,13 @@ func Listen(address string, ingress Ingress) (net.Listener, error) {
 type ingressState struct {
 	cfg           *tls.Config
 	cert, key, ca stamp
+	checked       int64 // ns since start of the last stat check
 }
 
 type ingressReloader struct {
 	ingress Ingress
 	start   time.Time
 	held    atomic.Pointer[ingressState]
-	checked atomic.Int64 // ns since start of the last stat check
 	mu      sync.Mutex
 }
 
@@ -82,8 +82,8 @@ func (i Ingress) config() (*tls.Config, error) {
 		return nil, err
 	}
 	r := &ingressReloader{ingress: i, start: time.Now()}
+	state.checked = int64(time.Since(r.start))
 	r.held.Store(state)
-	r.checked.Store(int64(time.Since(r.start)))
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS12,
 		NextProtos:         []string{"http/1.1"},
@@ -94,29 +94,30 @@ func (i Ingress) config() (*tls.Config, error) {
 func (r *ingressReloader) configForClient(*tls.ClientHelloInfo) (*tls.Config, error) {
 	held := r.held.Load()
 	elapsed := int64(time.Since(r.start))
-	if elapsed-r.checked.Load() < int64(time.Second) {
+	if elapsed-held.checked < int64(time.Second) {
 		return held.cfg, nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	held = r.held.Load()
-	if elapsed-r.checked.Load() < int64(time.Second) {
+	if elapsed-held.checked < int64(time.Second) {
 		return held.cfg, nil
 	}
-	r.checked.Store(elapsed)
+	next := &ingressState{cfg: held.cfg, cert: held.cert, key: held.key, ca: held.ca, checked: elapsed}
 	cs, err1 := stampOf(r.ingress.Certificate)
 	ks, err2 := stampOf(r.ingress.Key)
 	cas, err3 := stampOf(r.ingress.ClientCA)
-	if err := errors.Join(err1, err2, err3); err != nil {
-		slog.Error("reloading API TLS files", "error", err)
-		return held.cfg, nil
+	err := errors.Join(err1, err2, err3)
+	if err == nil && (cs != held.cert || ks != held.key || cas != held.ca) {
+		var loaded *ingressState
+		if loaded, err = loadIngressState(r.ingress); err == nil {
+			loaded.checked = elapsed
+			next = loaded
+		}
 	}
-	if cs == held.cert && ks == held.key && cas == held.ca {
-		return held.cfg, nil
-	}
-	next, err := loadIngressState(r.ingress)
 	if err != nil {
 		slog.Error("reloading API TLS files", "error", err)
+		r.held.Store(next)
 		return held.cfg, nil
 	}
 	r.held.Store(next)

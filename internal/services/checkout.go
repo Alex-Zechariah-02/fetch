@@ -4,6 +4,7 @@
 package services
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -116,6 +117,11 @@ func (d *orders) remember(keyed checkout, res result) result {
 	return res
 }
 
+// outsideCtx is outside for a call that takes the caller's context.
+func (d *orders) outsideCtx(ctx context.Context, call func(context.Context)) {
+	d.outside(ctx, func() { call(ctx) })
+}
+
 func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 	var request orderRequest
 	if rejected := decodeBody(r, body, orderBody, &request); rejected != nil {
@@ -138,8 +144,8 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 	var status int
 	var reply []byte
 	epoch := d.epoch
-	d.outside(r.Context(), func() {
-		status, reply, err = d.inventory.call(r.Context(), "POST", "/internal/reservations", data, reservationKey)
+	d.outsideCtx(r.Context(), func(ctx context.Context) {
+		status, reply, err = d.inventory.call(ctx, "POST", "/internal/reservations", data, reservationKey)
 	})
 	// Everything below reads the wallet, the orders and the next order
 	// number as they are now. After a reset the order is not placed.

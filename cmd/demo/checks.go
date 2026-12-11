@@ -100,6 +100,7 @@ func hostBanner(checks hostChecks, first, last, site, bind string) string {
 		return standaloneWarning + "\nFetch admits only the gateway's client certificate; its APIs check nothing else:\n" + addresses + "Press Ctrl+C to stop."
 	case builtinChecks:
 		return "BUILT-IN PROTECTION: no gateway; Fetch admits only the gateway's client certificate, and each API checks every request itself:\n" + addresses + "Press Ctrl+C to stop."
+	case gatewayChecks:
 	}
 	addresses += fmt.Sprintf("  shop:              https://%s/ (for the gateway)\n", site)
 	return "Fetch admits only the gateway's client certificate, and its four APIs only requests the gateway signed:\n" + addresses +

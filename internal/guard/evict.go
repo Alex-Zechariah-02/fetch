@@ -200,6 +200,9 @@ func (r *archiver) keepReserve() {
 		if info, err := os.Stat(item.path); err == nil {
 			held += info.Size()
 			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(os.Stderr, "security log reserve %s not checked: %v\n", item.path, err)
+			continue
 		}
 		if at := item.released.Load(); at != nil && time.Since(*at) < r.pause {
 			continue

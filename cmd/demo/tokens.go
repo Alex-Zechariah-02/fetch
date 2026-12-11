@@ -153,7 +153,13 @@ func signAll(client *http.Client, origin string, everyone []*signer) (time.Time,
 				if stop {
 					continue
 				}
-				visitor := netip.AddrFrom4([4]byte{198, 18, byte(n >> 8), byte(n)}).String()
+				if n < 0 || n > 0xffff {
+					mutex.Lock()
+					failed = errors.Join(failed, fmt.Errorf("visitor index %d out of range", n))
+					mutex.Unlock()
+					continue
+				}
+				visitor := netip.AddrFrom4([4]byte{198, 18, byte(n >> 8), byte(n & 0xff)}).String()
 				token, expires, err := loginWithClient(client, origin, everyone[n].email, visitor)
 				mutex.Lock()
 				if err != nil {

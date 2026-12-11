@@ -30,10 +30,10 @@ const (
 // demoIdentity binds state-changing demonstration operations to the exact
 // directory and files setup created. It grants no policy or admin authority.
 type demoIdentity struct {
-	Format    string `json:"format"`
-	Directory string `json:"directory"`
-	Config    string `json:"config_sha256"`
-	Secret    string `json:"service_secret_sha256"`
+	Format       string `json:"format"`
+	Directory    string `json:"directory"`
+	Config       string `json:"config_sha256"`
+	SecretDigest string `json:"service_secret_sha256"`
 }
 
 func demoDigest(path string) (string, error) {
@@ -66,7 +66,7 @@ func identifyDemo(dir string) error {
 	if err != nil {
 		return err
 	}
-	identity := demoIdentity{Format: identityFormat, Directory: dir, Config: config, Secret: secret}
+	identity := demoIdentity{Format: identityFormat, Directory: dir, Config: config, SecretDigest: secret}
 	// The identity names the directory and both digests; it is created readable by its owner only.
 	return replaceFile(filepath.Join(dir, identityFile), indented(identity))
 }
@@ -111,7 +111,7 @@ func checkDemo(dir string) error {
 		return fmt.Errorf("%s was made for %s, not this directory; refusing the operation", identityFile, identity.Directory)
 	case identity.Config != config:
 		return &rebindable{cause: classify(errConfigChanged, fmt.Errorf("%s changed since setup or the last demo key change", configFile)), dir: dir}
-	case identity.Secret != secret:
+	case identity.SecretDigest != secret:
 		return &rebindable{cause: errSecretChanged, dir: dir}
 	}
 	return nil
@@ -143,12 +143,12 @@ const maxIdentityBytes = 4096
 
 // decodeIdentity reads the identity file at path into identity: one object of
 // known members, nothing after it, and no more than maxIdentityBytes in all.
-func decodeIdentity(path string, identity any) error {
+func decodeIdentity(path string, identity any) (err error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 	data, err := io.ReadAll(io.LimitReader(file, maxIdentityBytes+1))
 	if err != nil {
 		return err
@@ -192,7 +192,7 @@ var errNotRebinding = errors.New("demonstration directory identity differs")
 // the directory, after an operator changed them by hand or a key change
 // stopped between its two writes. Only a directory setup made for this path
 // is rebound; the old and new digests are printed.
-func rebind(args []string) error {
+func rebind(args []string) (err error) {
 	dir, err := parse(flag.NewFlagSet("rebind", flag.ContinueOnError), args)
 	if err != nil {
 		return err
@@ -204,7 +204,7 @@ func rebind(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer func() { err = errors.Join(err, lock.Close()) }()
 	identity, err := readIdentity(dir)
 	if err != nil {
 		return err
@@ -219,7 +219,7 @@ func rebind(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s: %s -> %s\n%s: %s -> %s\n", configFile, identity.Config, now.Config, secretFile, identity.Secret, now.Secret)
+	fmt.Printf("%s: %s -> %s\n%s: %s -> %s\n", configFile, identity.Config, now.Config, secretFile, identity.SecretDigest, now.SecretDigest)
 	return nil
 }
 

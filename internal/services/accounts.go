@@ -181,6 +181,11 @@ func (d *accounts) handle(r *http.Request, body []byte) result {
 	return notFound()
 }
 
+// outsideCtx is outside for a call that takes the caller's context.
+func (d *accounts) outsideCtx(ctx context.Context, call func(context.Context)) {
+	d.outside(ctx, func() { call(ctx) })
+}
+
 // login checks the password outside the service lock, in a bounded number
 // of hashing slots, so sign-ins use every processor and never hold up other
 // requests.
@@ -204,8 +209,8 @@ func (d *accounts) login(r *http.Request, body []byte) result {
 	// Every credential attempt performs the identical password operation,
 	// whether or not the email names any account.
 	var res result
-	d.outside(r.Context(), func() {
-		valid, err := d.checkPassword(r.Context(), request.Password)
+	d.outsideCtx(r.Context(), func(ctx context.Context) {
+		valid, err := d.checkPassword(ctx, request.Password)
 		switch {
 		case errors.Is(err, errBusy):
 			res = failure(http.StatusServiceUnavailable, "accounts_busy", "Sign-in is busy. Try again in a moment.", "")

@@ -3,6 +3,7 @@
 package guard
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -187,10 +188,15 @@ func TestLogRecovers(t *testing.T) {
 				t.Fatal(err)
 			}
 			if fault == "sync_failed" {
-				l.file.Close() // the file fails under the writer
+				// The file fails under the writer.
+				if err := l.file.Close(); err != nil {
+					t.Fatalf("fault setup closing log file: %v", err)
+				}
 			} else {
 				// Only the writer touches the trouble state; nothing else runs now.
-				l.fail(&os.PathError{Op: "write", Err: fullDisk()})
+				if err := l.fail(&os.PathError{Op: "write", Err: fullDisk()}); !errors.Is(err, errLogFailed) {
+					t.Fatalf("log failure response: %v", err)
+				}
 			}
 			if err := admit(l, "GET"); err == nil {
 				t.Fatal("a record admitted while the log could not write")

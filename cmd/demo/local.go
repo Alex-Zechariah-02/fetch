@@ -171,7 +171,7 @@ func putBlocked(apis []demoService, list []byte, secret string) error {
 }
 
 // putList sends one blocked list to one control address.
-func putList(client *http.Client, address string, list []byte, secret string) error {
+func putList(client *http.Client, address string, list []byte, secret string) (err error) {
 	request, err := http.NewRequest(http.MethodPut, address, bytes.NewReader(list))
 	if err != nil {
 		return err
@@ -181,7 +181,9 @@ func putList(client *http.Client, address string, list []byte, secret string) er
 	if err != nil {
 		return fmt.Errorf("no answer: %w", err)
 	}
-	response.Body.Close()
+	defer func() {
+		err = errors.Join(err, response.Body.Close())
+	}()
 	if response.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("refused (status %d)", response.StatusCode)
 	}

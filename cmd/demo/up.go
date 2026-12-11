@@ -126,12 +126,23 @@ func homeFolder(home string) (string, error) {
 		return "", fmt.Errorf("no folder for the demonstration's state (%w): pass -home", err)
 	}
 	home = filepath.Join(data, "EAT40005-demo")
-	if cache, err := os.UserCacheDir(); err == nil && filepath.Join(cache, "EAT40005-demo") != home {
-		if _, err := os.Stat(filepath.Join(cache, "EAT40005-demo")); err == nil {
-			fmt.Printf("An earlier demonstration is in %s; pass -home with that folder to use it.\n", filepath.Join(cache, "EAT40005-demo"))
+	warnEarlierDemo(home)
+	return home, nil
+}
+
+func warnEarlierDemo(home string) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "finding the user cache folder: %v\n", err)
+		return
+	}
+	if earlier := filepath.Join(cache, "EAT40005-demo"); earlier != home {
+		if _, err := os.Stat(earlier); err == nil {
+			fmt.Printf("An earlier demonstration is in %s; pass -home with that folder to use it.\n", earlier)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(os.Stderr, "checking %s: %v\n", earlier, err)
 		}
 	}
-	return home, nil
 }
 
 // dataFolder is where the user's application data lives: %LocalAppData% on

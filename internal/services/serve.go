@@ -19,6 +19,10 @@ import (
 // serviceHeader names the answering service on every answer.
 const serviceHeader = "X-Service"
 
+// internalErrorJSON is the encoded internal_error answer, for when encode
+// itself fails.
+const internalErrorJSON = `{"error":"internal_error","message":"The service could not form its answer."}`
+
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	arrival := s.resets.Load()
 	w.Header().Set(serviceHeader, s.name)
@@ -32,7 +36,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("answer not encoded", "path", r.URL.Path, "error", err)
 		res = failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
-		encoded, _ = res.encode()
+		encoded = []byte(internalErrorJSON)
 	}
 	s.note(r, res, len(admitted.body), trust.internal, resets)
 	write(w, res, encoded)
@@ -173,7 +177,7 @@ func writeJSON(w http.ResponseWriter, res result) {
 	encoded, err := res.encode()
 	if err != nil {
 		res = failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
-		encoded, _ = res.encode()
+		encoded = []byte(internalErrorJSON)
 	}
 	write(w, res, encoded)
 }

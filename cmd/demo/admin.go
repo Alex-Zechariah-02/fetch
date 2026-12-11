@@ -55,7 +55,7 @@ func newAdminClientAt(address string) *adminClient {
 
 // send makes one request and requires the wanted status. It never resends: a
 // request without an answer may still have been applied.
-func (a *adminClient) send(method, path string, body []byte, headers map[string]string, wanted int) (http.Header, []byte, error) {
+func (a *adminClient) send(method, path string, body []byte, headers map[string]string, wanted int) (head http.Header, reply []byte, err error) {
 	request, err := http.NewRequest(method, a.origin+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
@@ -77,9 +77,11 @@ func (a *adminClient) send(method, path string, body []byte, headers map[string]
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s %s: no answer from the gateway, so it may or may not have been applied; check the Dashboard: %w", method, path, err)
 	}
-	defer response.Body.Close()
+	defer func() {
+		err = errors.Join(err, response.Body.Close())
+	}()
 	const maxAdminBody = 1 << 20
-	reply, err := io.ReadAll(io.LimitReader(response.Body, maxAdminBody))
+	reply, err = io.ReadAll(io.LimitReader(response.Body, maxAdminBody))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -235,13 +237,15 @@ const genesisRevision = `"r0"`
 
 // compactFile reads the policy file at path, at most maxPolicyFile bytes, and
 // returns it compacted.
-func compactFile(path string) ([]byte, error) {
+func compactFile(path string) (data []byte, err error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxPolicyFile+1))
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
+	data, err = io.ReadAll(io.LimitReader(file, maxPolicyFile+1))
 	if err != nil {
 		return nil, err
 	}

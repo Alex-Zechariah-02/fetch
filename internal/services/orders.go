@@ -279,8 +279,8 @@ func (d *orders) quote(r *http.Request, subject string) result {
 	var body []byte
 	var err error
 	epoch := d.epoch
-	d.outside(r.Context(), func() {
-		status, body, err = d.inventory.call(r.Context(), http.MethodGet, "/internal/merchants/"+url.PathEscape(q.Get("merchant")), nil, "")
+	d.outsideCtx(r.Context(), func(ctx context.Context) {
+		status, body, err = d.inventory.call(ctx, http.MethodGet, "/internal/merchants/"+url.PathEscape(q.Get("merchant")), nil, "")
 	})
 	// The fee below is read from the orders as they are now.
 	if err != nil || status >= http.StatusInternalServerError || d.epoch != epoch {

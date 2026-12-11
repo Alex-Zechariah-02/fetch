@@ -49,13 +49,19 @@ type trouble struct {
 // fail refuses the batch whose write failed with err: for want of space the
 // log waits for space, any other failure replaces the active file.
 func (l *securityLog) fail(err error) error {
+	l.recordFailure(err)
+	return errLogFailed
+}
+
+// recordFailure records the write failure err and reports the health change.
+func (l *securityLog) recordFailure(err error) {
 	l.tried = time.Now()
 	from := l.currentHealth()
 	if errors.Is(err, errFolderFull) {
 		if l.moveHealth(from, healthFull) {
 			fmt.Fprintf(os.Stderr, "security log folder full; admission refused until rotated files are moved away: %v\n", err)
 		}
-		return errLogFailed
+		return
 	}
 	to := healthDown
 	if spaceError(err) {
@@ -74,7 +80,6 @@ func (l *securityLog) fail(err error) error {
 		l.spaceFails.Add(1)
 		l.archive.signal()
 	}
-	return errLogFailed
 }
 
 // ready reports whether the log can take a batch, trying again at most once
@@ -111,8 +116,7 @@ func (l *securityLog) ready() bool {
 			Lost: lost, DurationMS: float64(time.Since(l.since)) / float64(time.Millisecond)}
 		if err := l.persist(appendRecord(nil, &r)); err != nil {
 			l.lost.Add(lost)
-			// #nosec G104 -- fail records the failure and always returns errLogFailed
-			l.fail(err)
+			l.recordFailure(err)
 			return false
 		}
 		l.written.Store(l.size)

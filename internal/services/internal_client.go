@@ -48,7 +48,7 @@ func newServiceClient(base string, key []byte) (*serviceClient, error) {
 	transport := &http.Transport{Proxy: nil, ResponseHeaderTimeout: internalTimeout, MaxIdleConns: idleCalls, MaxIdleConnsPerHost: idleCalls}
 	return &serviceClient{base: base, key: string(key), http: &http.Client{Timeout: internalTimeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
-func (c *serviceClient) call(ctx context.Context, method, path string, body []byte, key string) (int, []byte, error) {
+func (c *serviceClient) call(ctx context.Context, method, path string, body []byte, key string) (status int, data []byte, result error) {
 	request, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body)) // #nosec G704 -- c.base is a validated loopback origin (newServiceClient)
 	if err != nil {
 		return 0, nil, err
@@ -67,8 +67,8 @@ func (c *serviceClient) call(ctx context.Context, method, path string, body []by
 	if err != nil {
 		return 0, nil, err
 	}
-	defer response.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxInternalReply+1))
+	defer func() { result = errors.Join(result, response.Body.Close()) }()
+	data, err = io.ReadAll(io.LimitReader(response.Body, maxInternalReply+1))
 	if err != nil {
 		return 0, nil, err
 	}

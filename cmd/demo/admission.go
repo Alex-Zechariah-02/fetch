@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -37,12 +38,14 @@ type logEvent struct {
 
 // next returns the complete records written since the last call. A partial
 // last line is left for the next call.
-func (g *gatewayLog) next() ([]logEvent, error) {
+func (g *gatewayLog) next() (events []logEvent, err error) {
 	file, err := os.Open(g.path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
 	if _, err := file.Seek(g.offset, io.SeekStart); err != nil {
 		return nil, err
 	}
@@ -50,7 +53,6 @@ func (g *gatewayLog) next() ([]logEvent, error) {
 	if err != nil {
 		return nil, err
 	}
-	var events []logEvent
 	for {
 		end := bytes.IndexByte(data, '\n')
 		if end < 0 {
@@ -67,7 +69,10 @@ func (g *gatewayLog) next() ([]logEvent, error) {
 			continue
 		}
 		var event logEvent
-		if json.Unmarshal(line, &event) == nil && event.Message != "" {
+		if err := json.Unmarshal(line, &event); err != nil {
+			continue
+		}
+		if event.Message != "" {
 			events = append(events, event)
 		}
 	}

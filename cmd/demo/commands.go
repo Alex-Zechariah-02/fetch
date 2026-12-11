@@ -152,13 +152,15 @@ func resetService(client *http.Client, service demoService, secret string) (stri
 	}
 	var state services.State
 	// A reset answer is a small state object, so maxControlBody bounds the read from a broken listener.
-	decodeErr := json.NewDecoder(io.LimitReader(response.Body, maxControlBody)).Decode(&state)
-	response.Body.Close()
+	dec := json.NewDecoder(io.LimitReader(response.Body, maxControlBody))
+	dec.DisallowUnknownFields()
+	decodeErr := dec.Decode(&state)
+	closeErr := response.Body.Close()
 	hash, hashErr := hex.DecodeString(state.SHA256)
 	if response.StatusCode != http.StatusOK || decodeErr != nil || state.Service != service.name || hashErr != nil || len(hash) != sha256.Size {
-		return "", fmt.Errorf("invalid reset answer, status %d", response.StatusCode)
+		return "", errors.Join(fmt.Errorf("invalid reset answer, status %d", response.StatusCode), closeErr)
 	}
-	return state.SHA256, nil
+	return state.SHA256, closeErr
 }
 
 // auditLines splits the audit file into lines. On Linux the gateway fills its
@@ -218,10 +220,11 @@ func (e event) line() string {
 	var fields []string
 	for _, field := range values {
 		raw := field.raw
-		value := string(raw)
-		var text string
-		if json.Unmarshal(raw, &text) == nil {
+		var text, value string
+		if len(raw) >= 2 && raw[0] == '"' && json.Unmarshal(raw, &text) == nil {
 			value = text
+		} else {
+			value = string(raw)
 		}
 		if len(raw) == 0 || value == "" {
 			continue
@@ -234,7 +237,7 @@ func (e event) line() string {
 // events prints the gateway's request events from the audit file to out,
 // oldest first: every event of one request, or the last N; notes on what was
 // searched go to diagnostics.
-func events(args []string, out, diagnostics io.Writer) error {
+func events(args []string, out, diagnostics io.Writer) (err error) {
 	set := flag.NewFlagSet("events", flag.ContinueOnError)
 	requestID := set.String("request", "", "request id shown by the website")
 	// Twenty fills a screen of events; the range check below keeps the value to maxLast.
@@ -250,7 +253,7 @@ func events(args []string, out, diagnostics io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 
 	// Without -request only the last N matching events are kept, in a ring,
 	// so the memory used does not grow with the audit file.
@@ -279,15 +282,19 @@ func events(args []string, out, diagnostics io.Writer) error {
 	if err := scanner.Err(); err != nil {
 		return err
 	}
-	for i := range matched {
-		fmt.Fprintln(out, matched[(next+i)%len(matched)].line())
+	write := func(w io.Writer, s string) {
+		_, writeErr := fmt.Fprintln(w, s)
+		err = errors.Join(err, writeErr)
 	}
-	fmt.Fprintln(diagnostics, "events: searched only the active audit file; retained rotated files were not searched")
+	for i := range matched {
+		write(out, matched[(next+i)%len(matched)].line())
+	}
+	write(diagnostics, "events: searched only the active audit file; retained rotated files were not searched")
 	if malformed > 0 {
-		fmt.Fprintf(diagnostics, "events: skipped %d malformed or partial records\n", malformed)
+		write(diagnostics, fmt.Sprintf("events: skipped %d malformed or partial records", malformed))
 	}
 	if len(matched) == 0 {
-		fmt.Fprintln(diagnostics, "events: no matching records in the active file; this does not establish non-arrival")
+		write(diagnostics, "events: no matching records in the active file; this does not establish non-arrival")
 	}
-	return nil
+	return err
 }

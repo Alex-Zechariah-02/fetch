@@ -78,8 +78,7 @@ func (c *children) start(name, binary string, args ...string) (int64, error) {
 	}
 	info, err := logFile.Stat()
 	if err != nil {
-		logFile.Close()
-		return 0, err
+		return 0, errors.Join(err, logFile.Close())
 	}
 	cmd := exec.Command(binary, args...)
 	newProcessGroup(cmd)

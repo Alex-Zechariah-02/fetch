@@ -86,7 +86,7 @@ func TestFreshKeepsStateWhenAFileIsInUse(t *testing.T) {
 	err = removeState(dir)
 	if err == nil {
 		if _, statErr := os.Stat(dir); !errors.Is(statErr, os.ErrNotExist) {
-			t.Error("the state folder exists after removeState")
+			t.Errorf("the state folder exists after removeState: %v", statErr)
 		}
 	} else if _, statErr := os.Stat(filepath.Join(dir, identityFile)); statErr != nil {
 		t.Errorf("the failed removal already deleted %s: %v", identityFile, statErr)
@@ -98,7 +98,7 @@ func TestFreshKeepsStateWhenAFileIsInUse(t *testing.T) {
 		t.Fatalf("removeState after the file was released: %v", err)
 	}
 	if _, statErr := os.Stat(dir); !errors.Is(statErr, os.ErrNotExist) {
-		t.Error("the state folder exists after removeState")
+		t.Errorf("the state folder exists after removeState: %v", statErr)
 	}
 }
 

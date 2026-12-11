@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"syscall"
@@ -49,7 +50,11 @@ func newProcessGroup(cmd *exec.Cmd) {
 }
 
 func interruptProcess(cmd *exec.Cmd) error {
-	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(cmd.Process.Pid))
+	pid := cmd.Process.Pid
+	if pid <= 0 || uint64(pid) > math.MaxUint32 {
+		return fmt.Errorf("process id %d out of range", pid)
+	}
+	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(pid))
 }
 
 func lockEarlierDemoFile(path string) (*os.File, error) {
@@ -59,8 +64,7 @@ func lockEarlierDemoFile(path string) (*os.File, error) {
 	}
 	// Exclusive and non-blocking: another process holding it is refused at once, not waited for.
 	if err := windows.LockFileEx(windows.Handle(file.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{}); err != nil {
-		file.Close()
-		return nil, err
+		return nil, errors.Join(err, file.Close())
 	}
 	return file, nil
 }

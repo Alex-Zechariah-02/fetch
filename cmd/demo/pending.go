@@ -36,7 +36,7 @@ func checkBinding(dir string, identity demoIdentity) error {
 	switch {
 	case identity.Format != identityFormat || identity.Directory != dir:
 		return fmt.Errorf("%s was made for %s, not this directory; refusing the operation", identityFile, identity.Directory)
-	case identity.Secret != secret:
+	case identity.SecretDigest != secret:
 		return &rebindable{cause: errSecretChanged, dir: dir}
 	}
 	return nil

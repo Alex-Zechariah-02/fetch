@@ -47,7 +47,7 @@ func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLa
 
 // loginWithClient signs email in at the Accounts at origin; visitor, when
 // not empty, is the client address X-Forwarded-For names.
-func loginWithClient(client *http.Client, origin, email, visitor string) (string, time.Time, error) {
+func loginWithClient(client *http.Client, origin, email, visitor string) (token string, expires time.Time, err error) {
 	request, err := http.NewRequest(http.MethodPost, origin+"/accounts/login", bytes.NewReader(marshal(map[string]string{"email": email, "password": "FetchDemo2026!"})))
 	if err != nil {
 		return "", time.Time{}, err
@@ -61,7 +61,7 @@ func loginWithClient(client *http.Client, origin, email, visitor string) (string
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("Accounts did not answer: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() { err = errors.Join(err, response.Body.Close()) }()
 	var reply struct {
 		Token   string    `json:"token"`
 		Expires time.Time `json:"expires_at"`
@@ -167,9 +167,8 @@ func runAttack(args []string, defaultOrigin string) error {
 		}
 		// The drain stops at 1 MiB, so a huge answer is not read past that; its status counts.
 		_, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, drainLimit))
-		response.Body.Close()
-		if readErr != nil {
-			return readErr
+		if err := errors.Join(readErr, response.Body.Close()); err != nil {
+			return err
 		}
 		counts[response.StatusCode]++
 	}

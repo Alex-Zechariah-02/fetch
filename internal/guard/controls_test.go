@@ -169,7 +169,11 @@ func TestBlockedListSurvivesRestart(t *testing.T) {
 	if !(*restarted.blocked.Load())["cust-002"] {
 		t.Fatal("the blocked list did not survive a restart")
 	}
-	if entries, _ := os.ReadDir(filepath.Dir(g.blockedPath)); len(entries) != 2 {
+	entries, err := os.ReadDir(filepath.Dir(g.blockedPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
 		t.Fatalf("temporary files left: %v", entries)
 	}
 }

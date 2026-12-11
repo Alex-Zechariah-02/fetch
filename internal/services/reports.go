@@ -99,6 +99,11 @@ type reportCount struct {
 	Revenue int64 `json:"revenue_sen"`
 }
 
+// outsideCtx is outside for a call that takes the caller's context.
+func (d *reports) outsideCtx(ctx context.Context, call func(context.Context)) {
+	d.outside(ctx, func() { call(ctx) })
+}
+
 func (d *reports) handle(r *http.Request, body []byte) result {
 	if r.Method != http.MethodGet {
 		return notFound()
@@ -145,7 +150,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 		return order.Status != "cancelled" && !order.CreatedAt.Before(from) && order.CreatedAt.Before(to.AddDate(0, 0, 1)) && (merchantID == "" || order.Merchant == merchantID)
 	}
 	var selected []Order
-	d.outside(r.Context(), func() { selected, err = d.load(r.Context(), keep) })
+	d.outsideCtx(r.Context(), func(ctx context.Context) { selected, err = d.load(ctx, keep) })
 	if err != nil {
 		// A caller that went away is not an Orders outage; the receipt says which.
 		if r.Context().Err() != nil {
@@ -177,18 +182,20 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 			Date string `json:"date"`
 			reportCount
 		}
-		days := map[string]*day{}
+		days := map[string]day{}
 		for _, order := range selected {
 			date := order.CreatedAt.Format(time.DateOnly)
-			if days[date] == nil {
-				days[date] = &day{Date: date}
+			entry, found := days[date]
+			if !found {
+				entry = day{Date: date}
 			}
-			days[date].Orders++
-			days[date].Revenue += order.Total
+			entry.Orders++
+			entry.Revenue += order.Total
+			days[date] = entry
 		}
 		byDay := []day{}
 		for _, date := range slices.Sorted(maps.Keys(days)) {
-			byDay = append(byDay, *days[date])
+			byDay = append(byDay, days[date])
 		}
 		return result{status: http.StatusOK, body: map[string]any{"merchant": merchantID, "from": from.Format(time.DateOnly), "to": to.Format(time.DateOnly), "orders": summary.Orders, "revenue_sen": summary.Revenue, "by_day": byDay}}
 	case "/reports/sales":
@@ -197,7 +204,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 			Section string `json:"section"`
 			reportCount
 		}
-		months := map[string]*month{}
+		months := map[string]month{}
 		sections := map[string]string{}
 		for _, merchant := range seedMerchants() {
 			sections[merchant.ID] = merchant.Section
@@ -206,15 +213,17 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 			date := order.CreatedAt.Format("2006-01")
 			section := sections[order.Merchant]
 			key := date + ":" + section
-			if months[key] == nil {
-				months[key] = &month{Month: date, Section: section}
+			entry, found := months[key]
+			if !found {
+				entry = month{Month: date, Section: section}
 			}
-			months[key].Orders++
-			months[key].Revenue += order.Total
+			entry.Orders++
+			entry.Revenue += order.Total
+			months[key] = entry
 		}
 		items := []month{}
 		for _, key := range slices.Sorted(maps.Keys(months)) {
-			items = append(items, *months[key])
+			items = append(items, months[key])
 		}
 		return result{status: http.StatusOK, body: map[string]any{"months": items}}
 	case "/reports/top-items":

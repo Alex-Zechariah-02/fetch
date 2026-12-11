@@ -177,7 +177,10 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 		service.close()
 		return err
 	}
-	fmt.Fprintf(output, "starting %s; api %s (%s); control %s\n", name, bound.API(), transport, bound.Control())
+	if _, err := fmt.Fprintf(output, "starting %s; api %s (%s); control %s\n", name, bound.API(), transport, bound.Control()); err != nil {
+		service.close()
+		return errors.Join(err, bound.Close(), service.closeError)
+	}
 	return Run(ctx, service, bound, secret)
 }
 

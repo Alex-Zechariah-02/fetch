@@ -174,13 +174,12 @@ func TestRecordDurationsInMilliseconds(t *testing.T) {
 	g.log.close()
 	handled, rejected := 0, 0
 	for _, r := range records(t, filepath.Dir(path)) {
-		switch r.Kind {
-		case "request.handled":
+		if r.Kind == "request.handled" {
 			handled++
 			if r.DurationMS < 20 || r.DurationMS > elapsed {
 				t.Fatalf("outcome duration %.3f ms, want 20 to %.3f", r.DurationMS, elapsed)
 			}
-		case "request.rejected":
+		} else if r.Kind == "request.rejected" {
 			rejected++
 			if r.DurationMS > elapsed {
 				t.Fatalf("refusal duration %.3f ms, want at most %.3f", r.DurationMS, elapsed)

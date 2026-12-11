@@ -53,8 +53,7 @@ func runStandalone(ctx context.Context, dir string, shop fs.FS, serviceBinary, a
 	}
 	site, err := loadWebsite(shop)
 	if err != nil {
-		listener.Close()
-		return err
+		return errors.Join(err, listener.Close())
 	}
 	banner := fmt.Sprintf("%s\n\nShop: http://%s/  (unprotected)\nPress Ctrl+C to stop.", standaloneWarning, dataListen)
 	return serveFetch(ctx, dir, listener, apiRouter(site, copyIdentity), serviceBinary, accountsBinary, nil, false, banner)
@@ -72,7 +71,7 @@ func serveFetch(ctx context.Context, dir string, listener net.Listener, handler 
 	go func() { served <- server.Serve(listener) }()
 	defer func() {
 		// Five seconds let in-flight answers finish before the demo gives up and exits.
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		runErr = errors.Join(runErr, server.Shutdown(shutdown))
 	}()

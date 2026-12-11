@@ -258,10 +258,12 @@ func gatewaySettings(files gatewayFiles, keys gatewayKeys, data map[string]any, 
 
 // denyAll is the baseline with every operation denied and no permits.
 func denyAll(baseline map[string]any) map[string]any {
-	policy := maps.Clone(baseline)
+	policy := make(map[string]any, len(baseline))
+	maps.Copy(policy, baseline)
 	var operations []map[string]any
 	for _, op := range mapSlice(baseline, "operations") {
-		denied := maps.Clone(op)
+		denied := make(map[string]any, len(op))
+		maps.Copy(denied, op)
 		denied["access"] = "deny"
 		operations = append(operations, denied)
 	}

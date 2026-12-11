@@ -60,7 +60,8 @@ func (c *signerCache) current(file string) (*signingKey, error) {
 		return nil, err
 	}
 	if held := c.held.Load(); held != nil && held.settings == settingsStamp {
-		if keyStamp, err := stampOf(held.path); err == nil && keyStamp == held.key {
+		keyStamp, err := stampOf(held.path)
+		if err == nil && keyStamp == held.key {
 			return held, nil
 		}
 	}

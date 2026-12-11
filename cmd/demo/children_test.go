@@ -81,7 +81,9 @@ func TestChildAwaitsInterrupt(t *testing.T) {
 	}
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)
-	os.Stdout.WriteString("ready\n")
+	if _, err := os.Stdout.WriteString("ready\n"); err != nil {
+		t.Fatal(err)
+	}
 	connection, err := net.Dial("tcp", flag.Arg(1))
 	if err != nil {
 		t.Fatal(err)

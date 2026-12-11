@@ -40,7 +40,10 @@ func TestContractsDeclareQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	services := map[string]*Service{"inventory": inventory, "orders": orders, "reports": reports, "support": support}
-	dates, _ := url.ParseQuery(seedWindow())
+	dates, err := url.ParseQuery(seedWindow())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []queryCase{
 		{"inventory", "/inventory/merchants", "", "", url.Values{"section": {"food"}, "category": {"nasi-lemak"}, "limit": {"5"}, "after": {"MER-001"}}, nil},
 		{"inventory", "/inventory/search", "", "", url.Values{"q": {"nasi"}, "section": {"food"}}, []string{"q"}},

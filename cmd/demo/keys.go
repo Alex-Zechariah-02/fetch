@@ -76,7 +76,7 @@ func keys(args []string) error {
 // changeKeys rotates or retires an Accounts key under dir's operator lock.
 // A retired key's files that rotate made are deleted once the gateway's
 // reload is confirmed.
-func changeKeys(dir string, admin *adminClient, action, kid string) (string, error) {
+func changeKeys(dir string, admin *adminClient, action, kid string) (selected string, err error) {
 	if err := checkFiles(dir); err != nil {
 		return "", err
 	}
@@ -84,7 +84,7 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (string, err
 	if err != nil {
 		return "", err
 	}
-	defer lock.Close()
+	defer func() { err = errors.Join(err, lock.Close()) }()
 	pendingPath := filepath.Join(dir, pendingFile)
 	var operation pending
 	if _, err := os.Lstat(pendingPath); err == nil {
