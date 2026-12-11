@@ -116,7 +116,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 	if subject == "" {
 		return notFound()
 	}
-	if r.URL.Path == "/support/tickets" && r.Method == "POST" {
+	if r.URL.Path == "/support/tickets" && r.Method == http.MethodPost {
 		if !hasRole(r, "CUSTOMER") {
 			return notFound()
 		}
@@ -154,10 +154,10 @@ func (d *support) handle(r *http.Request, body []byte) result {
 		d.tickets = append(d.tickets, ticket)
 		return result{status: http.StatusCreated, body: map[string]any{"ticket": ticket}, effect: "created " + ticket.ID}
 	}
-	if (r.URL.Path == "/support/mine" || r.URL.Path == "/support/queue") && r.Method == "GET" {
+	if (r.URL.Path == "/support/mine" || r.URL.Path == "/support/queue") && r.Method == http.MethodGet {
 		return d.list(r, subject)
 	}
-	if id, ok := oneID(r.URL.Path, "/support/ticket/"); ok && r.Method == "GET" {
+	if id, ok := oneID(r.URL.Path, "/support/ticket/"); ok && r.Method == http.MethodGet {
 		if _, ok := query(r); !ok {
 			return invalidQuery()
 		}
@@ -167,7 +167,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 		}
 		return result{status: http.StatusOK, body: map[string]any{"ticket": *ticket}}
 	}
-	if id, ok := oneID(r.URL.Path, "/support/reply/"); ok && r.Method == "POST" {
+	if id, ok := oneID(r.URL.Path, "/support/reply/"); ok && r.Method == http.MethodPost {
 		ticket := d.find(id)
 		if ticket == nil || !seesTicket(r, *ticket) {
 			return notFound()
@@ -196,7 +196,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 		ticket.Messages = append(ticket.Messages, newMessage(from, subject, request.Message, time.Now().UTC()))
 		return result{status: http.StatusOK, body: map[string]any{"ticket": *ticket}, effect: "replied " + id}
 	}
-	if id, ok := oneID(r.URL.Path, "/support/resolve/"); ok && r.Method == "POST" {
+	if id, ok := oneID(r.URL.Path, "/support/resolve/"); ok && r.Method == http.MethodPost {
 		ticket := d.find(id)
 		if ticket == nil || !hasRole(r, "SUPPORT") {
 			return notFound()

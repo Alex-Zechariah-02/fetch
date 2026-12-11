@@ -77,7 +77,7 @@ func TestReportsRecordCallerCancellation(t *testing.T) {
 	reportService := newService(t, Config{Name: "reports", Keys: reportsKeys(orderService), OrdersURL: server.URL})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	request := httptest.NewRequest("GET", "/reports/summary", nil).WithContext(ctx)
+	request := httptest.NewRequest(http.MethodGet, "/reports/summary", nil).WithContext(ctx)
 	request.Header.Set("X-Gateway-Subject", "ops-01")
 	request.Header.Set("X-Gateway-Roles", "OPERATIONS")
 	recorder := httptest.NewRecorder()

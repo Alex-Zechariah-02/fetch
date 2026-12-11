@@ -96,7 +96,7 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 	} {
 		// The plain headers claim support staff, to whom a customer's own
 		// ticket list does not exist; the assertion names a customer.
-		r := httptest.NewRequest("GET", "/support/mine", nil)
+		r := httptest.NewRequest(http.MethodGet, "/support/mine", nil)
 		r.Header.Set("X-Gateway-Subject", "sup-001")
 		r.Header.Set("X-Gateway-Roles", "SUPPORT")
 		for _, assertion := range tc.assertions {
@@ -116,7 +116,7 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 	// refusal a second later counts itself and the eight not logged.
 	refusals.Reset()
 	start := time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
-	r := httptest.NewRequest("GET", "/support/mine", nil)
+	r := httptest.NewRequest(http.MethodGet, "/support/mine", nil)
 	for i := 0; i < 9; i++ {
 		if s.gateway.check(r, start.Add(time.Duration(i)*time.Millisecond)) {
 			t.Fatal("an unasserted request was admitted")
@@ -152,14 +152,14 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	me := httptest.NewRequest("GET", "/accounts/me", nil)
+	me := httptest.NewRequest(http.MethodGet, "/accounts/me", nil)
 	me.Header.Set("X-Gateway-Subject", "cust-001")
 	w := httptest.NewRecorder()
 	accounts.ServeHTTP(w, me)
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("me without an assertion: %d %s", w.Code, w.Body)
 	}
-	login := httptest.NewRequest("POST", "/accounts/login", strings.NewReader(`{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`))
+	login := httptest.NewRequest(http.MethodPost, "/accounts/login", strings.NewReader(`{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`))
 	login.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	accounts.ServeHTTP(w, login)

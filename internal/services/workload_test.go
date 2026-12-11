@@ -50,7 +50,7 @@ func (b failingBody) Read([]byte) (int, error) {
 // A GET with a body is refused without reading it.
 func TestBodyNotReadWhereNoneIsTaken(t *testing.T) {
 	s := newService(t, Config{Name: "inventory", Keys: newSecrets().keys("inventory")})
-	r := httptest.NewRequest("GET", "/inventory/categories", io.NopCloser(failingBody{t}))
+	r := httptest.NewRequest(http.MethodGet, "/inventory/categories", io.NopCloser(failingBody{t}))
 	r.ContentLength = 10
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
@@ -67,7 +67,7 @@ func TestTableDecidesRoutes(t *testing.T) {
 	if w := serviceRequest(s, fixture{method: "HEAD", path: "/orders/wallet", subject: "cust-001", roles: "CUSTOMER"}); w.Code != http.StatusNotFound {
 		t.Fatalf("an unlisted method was served: %d", w.Code)
 	}
-	r := httptest.NewRequest("GET", "/internal/orders", nil)
+	r := httptest.NewRequest(http.MethodGet, "/internal/orders", nil)
 	r.Header.Set("X-Service-Key", string(secrets.caller("reports")))
 	w := httptest.NewRecorder()
 	s.external(s.api()).ServeHTTP(w, r)
@@ -130,7 +130,7 @@ func TestSignInCancelledSkipsHashing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for range 20 {
-		r := httptest.NewRequest("POST", "/accounts/login", strings.NewReader(`{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`)).WithContext(ctx)
+		r := httptest.NewRequest(http.MethodPost, "/accounts/login", strings.NewReader(`{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)

@@ -34,7 +34,7 @@ func TestResetClearsDataAndReceiptsTogether(t *testing.T) {
 		receipts, _ := s.kept()
 		created := 0
 		for _, receipt := range receipts {
-			if receipt.Method == "POST" && receipt.Status == http.StatusCreated {
+			if receipt.Method == http.MethodPost && receipt.Status == http.StatusCreated {
 				created++
 			}
 		}

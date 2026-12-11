@@ -45,7 +45,7 @@ func TestServiceWriteQueryAndMediaBoundaries(t *testing.T) {
 		t.Errorf("write query accepted: %d", w.Code)
 	}
 	for _, types := range [][]string{{"application/json", "text/plain"}, {"application/json; charset=latin1"}, {"application/json; unknown=x"}} {
-		r := httptest.NewRequest("POST", "/support/tickets", strings.NewReader(body))
+		r := httptest.NewRequest(http.MethodPost, "/support/tickets", strings.NewReader(body))
 		r.Header.Set("X-Gateway-Subject", "cust-001")
 		r.Header.Set("X-Gateway-Roles", "CUSTOMER")
 		for _, kind := range types {
@@ -98,7 +98,7 @@ func TestServiceBodyLimitsAndResetIsolation(t *testing.T) {
 	if w.Code != http.StatusOK || stateSum(t, inventory) == seed {
 		t.Fatalf("stock change: %d %s", w.Code, w.Body)
 	}
-	reset := httptest.NewRequest("POST", "/reset", nil)
+	reset := httptest.NewRequest(http.MethodPost, "/reset", nil)
 	reset.Header.Set("Authorization", "Bearer "+string(secrets.control))
 	response := httptest.NewRecorder()
 	inventory.Control(secrets.control).ServeHTTP(response, reset)
@@ -119,7 +119,7 @@ func TestCancellationReportsUnconfirmedStockRelease(t *testing.T) {
 	released := make(chan struct{}, 1)
 	var fail atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if fail.Load() && r.Method == "DELETE" {
+		if fail.Load() && r.Method == http.MethodDelete {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -211,7 +211,7 @@ func TestEveryServiceResetReproducesSeed(t *testing.T) {
 		if len(service.recent.receipts)+len(service.calls.receipts) == 0 {
 			t.Fatalf("%s arrival was not recorded", service.name)
 		}
-		request := httptest.NewRequest("POST", "/reset", nil)
+		request := httptest.NewRequest(http.MethodPost, "/reset", nil)
 		request.Header.Set("Authorization", "Bearer "+string(secrets.control))
 		response := httptest.NewRecorder()
 		service.Control(secrets.control).ServeHTTP(response, request)

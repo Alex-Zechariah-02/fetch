@@ -37,7 +37,7 @@ func TestInventoryPublicContract(t *testing.T) {
 	}
 	for _, path := range []string{"/inventory/categories", "/inventory/merchants", "/inventory/merchants/MER-001", "/inventory/search?q=nasi", "/inventory/items/ITM-001"} {
 		response := httptest.NewRecorder()
-		s.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+		s.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK || response.Header().Get("X-Service") != "inventory" {
 			t.Fatalf("%s: %d %s", path, response.Code, response.Body)
 		}

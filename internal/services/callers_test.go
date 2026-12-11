@@ -63,7 +63,7 @@ func TestInternalCallers(t *testing.T) {
 		}
 	}
 	// A service key opens no control listener.
-	r := httptest.NewRequest("GET", "/state", nil)
+	r := httptest.NewRequest(http.MethodGet, "/state", nil)
 	r.Header.Set("Authorization", "Bearer "+string(secrets.caller("reports")))
 	w := httptest.NewRecorder()
 	orders.Control(secrets.control).ServeHTTP(w, r)

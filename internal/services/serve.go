@@ -84,7 +84,7 @@ func (s *Service) classify(r *http.Request) classification {
 // its declared body without reading it.
 func (s *Service) admitBody(w http.ResponseWriter, r *http.Request, trust classification) admission {
 	admitted := admission{
-		takesBody: r.Method == "POST" || r.Method == "PATCH" || r.Method == "PUT",
+		takesBody: r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodPut,
 		declared:  r.ContentLength != 0 || len(r.TransferEncoding) > 0,
 	}
 	if trust.refusal != refusalNone || !admitted.takesBody {
@@ -115,7 +115,7 @@ func (s *Service) decide(r *http.Request, trust classification, admitted admissi
 		return failure(http.StatusBadRequest, "invalid_request", "The request body could not be read.", ""), arrival
 	case !admitted.takesBody && admitted.declared:
 		return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", ""), arrival
-	case r.Method != "GET" && r.Method != "HEAD" && r.URL.RawQuery != "":
+	case r.Method != http.MethodGet && r.Method != http.MethodHead && r.URL.RawQuery != "":
 		return invalidQuery(), arrival
 	case !trust.internal && !routed(s.name, r.Method, r.URL.Path):
 		return notFound(), arrival
@@ -128,7 +128,7 @@ func (s *Service) decide(r *http.Request, trust classification, admitted admissi
 // read, exclusive for a change. The reset count is read before the lock is
 // released, as a reset changes it only under the exclusive lock.
 func (s *Service) handle(r *http.Request, body []byte) (result, uint64) {
-	shared := r.Method == "GET" || r.Method == "HEAD"
+	shared := r.Method == http.MethodGet || r.Method == http.MethodHead
 	if shared {
 		s.mu.RLock()
 		defer s.mu.RUnlock()

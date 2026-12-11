@@ -54,7 +54,7 @@ func (d *reports) load(ctx context.Context, keep func(Order) bool) ([]Order, err
 		if after != "" {
 			path += "&after=" + url.QueryEscape(after)
 		}
-		status, body, err := d.orders.call(ctx, "GET", path, nil, "")
+		status, body, err := d.orders.call(ctx, http.MethodGet, path, nil, "")
 		if err != nil {
 			return nil, err
 		}
@@ -100,7 +100,7 @@ type reportCount struct {
 }
 
 func (d *reports) handle(r *http.Request, body []byte) result {
-	if r.Method != "GET" {
+	if r.Method != http.MethodGet {
 		return notFound()
 	}
 	if r.Header.Get("X-Gateway-Subject") == "" {

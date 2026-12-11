@@ -26,7 +26,7 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 	arrived := make(chan struct{}, 8)
 	var reservations atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" && r.URL.Path == "/internal/reservations" {
+		if r.Method == http.MethodPost && r.URL.Path == "/internal/reservations" {
 			reservations.Add(1)
 		}
 		arrived <- struct{}{}

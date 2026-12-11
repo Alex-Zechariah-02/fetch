@@ -212,7 +212,7 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 
 	control := p.orders.Control(p.secrets.control)
 	setBlocked := func(list string) {
-		r := httptest.NewRequest("PUT", "/blocked", strings.NewReader(list))
+		r := httptest.NewRequest(http.MethodPut, "/blocked", strings.NewReader(list))
 		r.Header.Set("Authorization", "Bearer "+string(p.secrets.control))
 		rec := httptest.NewRecorder()
 		control.ServeHTTP(rec, r)
@@ -227,7 +227,7 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 	setBlocked(`[]`)
 	// A list above its size bound (10,000 IDs of 128 bytes) is refused by
 	// size, not as malformed.
-	large := httptest.NewRequest("PUT", "/blocked", strings.NewReader(`["`+strings.Repeat("x", 2<<20)+`"]`))
+	large := httptest.NewRequest(http.MethodPut, "/blocked", strings.NewReader(`["`+strings.Repeat("x", 2<<20)+`"]`))
 	large.Header.Set("Authorization", "Bearer "+string(p.secrets.control))
 	rec := httptest.NewRecorder()
 	control.ServeHTTP(rec, large)

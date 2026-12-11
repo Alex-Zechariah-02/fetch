@@ -96,29 +96,29 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 	if path == "/internal/reservations/reconcile" && r.Method == http.MethodPost {
 		return d.reconcile(body)
 	}
-	if path == "/internal/reservations" && r.Method == "POST" {
+	if path == "/internal/reservations" && r.Method == http.MethodPost {
 		return d.reserve(r, body)
 	}
-	if id, ok := oneID(path, "/internal/merchants/"); ok && r.Method == "GET" {
+	if id, ok := oneID(path, "/internal/merchants/"); ok && r.Method == http.MethodGet {
 		merchant, found := d.merchant(id)
 		if !found {
 			return notFound()
 		}
 		return result{status: http.StatusOK, body: map[string]any{"merchant": merchant}}
 	}
-	if id, ok := oneID(path, "/internal/reservations/"); ok && r.Method == "DELETE" {
+	if id, ok := oneID(path, "/internal/reservations/"); ok && r.Method == http.MethodDelete {
 		return d.release(id)
 	}
-	if id, ok := oneID(strings.TrimSuffix(path, "/commit"), "/internal/reservations/"); ok && strings.HasSuffix(path, "/commit") && r.Method == "POST" {
+	if id, ok := oneID(strings.TrimSuffix(path, "/commit"), "/internal/reservations/"); ok && strings.HasSuffix(path, "/commit") && r.Method == http.MethodPost {
 		return d.commit(id)
 	}
-	if r.Method == "GET" && path == "/inventory/categories" {
+	if r.Method == http.MethodGet && path == "/inventory/categories" {
 		if _, ok := query(r); !ok {
 			return invalidQuery()
 		}
 		return result{status: http.StatusOK, body: map[string]any{"items": seedCategories()}}
 	}
-	if r.Method == "GET" && path == "/inventory/merchants" {
+	if r.Method == http.MethodGet && path == "/inventory/merchants" {
 		q, ok := query(r, "section", "category", "limit", "after")
 		if !ok {
 			return invalidQuery()
@@ -147,7 +147,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 		}
 		return result{status: http.StatusOK, body: response}
 	}
-	if r.Method == "GET" && path == "/inventory/search" {
+	if r.Method == http.MethodGet && path == "/inventory/search" {
 		q, ok := query(r, "q", "section")
 		// Two characters at least, so a one-letter search cannot run; 40 bounds the term.
 		if !ok || !length(q.Get("q"), minQuery, maxQuery) || !validSection(q.Get("section")) {
@@ -171,7 +171,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 		}
 		return result{status: http.StatusOK, body: map[string]any{"items": items}}
 	}
-	if id, ok := oneID(path, "/inventory/merchants/"); ok && r.Method == "GET" {
+	if id, ok := oneID(path, "/inventory/merchants/"); ok && r.Method == http.MethodGet {
 		if _, ok := query(r); !ok {
 			return invalidQuery()
 		}
@@ -203,13 +203,13 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 			return notFound()
 		}
 		switch r.Method {
-		case "GET":
+		case http.MethodGet:
 			if _, ok := query(r); !ok {
 				return invalidQuery()
 			}
 			merchant, _ := d.merchant(stock.Item.Merchant)
 			return result{status: http.StatusOK, body: map[string]any{"item": publicItem(*stock), "merchant": merchant}}
-		case "PATCH":
+		case http.MethodPatch:
 			if !ownsMerchant(r, stock.Item.Merchant) {
 				return notFound()
 			}
@@ -233,7 +233,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 			return result{status: http.StatusOK, body: map[string]any{"item": publicItem(*stock)}, effect: "updated " + id}
 		}
 	}
-	if id, ok := oneID(path, "/inventory/stock/"); ok && (r.Method == "GET" || r.Method == "PATCH") {
+	if id, ok := oneID(path, "/inventory/stock/"); ok && (r.Method == http.MethodGet || r.Method == http.MethodPatch) {
 		stock := d.item(id)
 		if stock == nil || r.Header.Get("X-Gateway-Subject") == "" {
 			return notFound()
@@ -246,7 +246,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 		if stock.Stock == nil {
 			return failure(http.StatusUnprocessableEntity, "invalid_change", "This item is made to order and has no stock count.", "item")
 		}
-		if r.Method == "PATCH" {
+		if r.Method == http.MethodPatch {
 			var change struct {
 				Delta *int `json:"delta"`
 			}

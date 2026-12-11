@@ -19,10 +19,10 @@ func tamperedInventory(t *testing.T, secrets secretSet, change func(*reservation
 	inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	var releases atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "DELETE" {
+		if r.Method == http.MethodDelete {
 			releases.Add(1)
 		}
-		if r.Method != "POST" || r.URL.Path != "/internal/reservations" {
+		if r.Method != http.MethodPost || r.URL.Path != "/internal/reservations" {
 			inventory.ServeHTTP(w, r)
 			return
 		}

@@ -159,10 +159,10 @@ func (d *accounts) handle(r *http.Request, body []byte) result {
 	if _, ok := query(r); !ok {
 		return invalidQuery()
 	}
-	if r.URL.Path == "/accounts/login" && r.Method == "POST" {
+	if r.URL.Path == "/accounts/login" && r.Method == http.MethodPost {
 		return d.login(r, body)
 	}
-	if r.URL.Path == "/accounts/refresh" && r.Method == "POST" || r.URL.Path == "/accounts/me" && r.Method == "GET" {
+	if r.URL.Path == "/accounts/refresh" && r.Method == http.MethodPost || r.URL.Path == "/accounts/me" && r.Method == http.MethodGet {
 		if len(body) != 0 {
 			return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
 		}
@@ -171,7 +171,7 @@ func (d *accounts) handle(r *http.Request, body []byte) result {
 			return failure(http.StatusUnauthorized, "unauthenticated", "A valid signed-in account is required.", "")
 		}
 		user := d.users[i]
-		if r.Method == "GET" {
+		if r.Method == http.MethodGet {
 			return result{status: http.StatusOK, body: map[string]any{"user": user}}
 		}
 		var res result

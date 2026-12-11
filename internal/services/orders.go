@@ -208,10 +208,10 @@ func (d *orders) fee(subject string, merchant Merchant) (int64, *string) {
 	return merchant.DeliveryFee, nil
 }
 func (d *orders) handle(r *http.Request, body []byte) result {
-	if r.Method == "POST" && r.URL.Path == "/orders" {
+	if r.Method == http.MethodPost && r.URL.Path == "/orders" {
 		return d.create(r, body)
 	}
-	if r.Method == "POST" {
+	if r.Method == http.MethodPost {
 		if len(body) != 0 {
 			return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
 		}
@@ -221,7 +221,7 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 			}
 		}
 	}
-	if r.Method != "GET" {
+	if r.Method != http.MethodGet {
 		return notFound()
 	}
 	path := r.URL.Path
@@ -280,7 +280,7 @@ func (d *orders) quote(r *http.Request, subject string) result {
 	var err error
 	epoch := d.epoch
 	d.outside(r.Context(), func() {
-		status, body, err = d.inventory.call(r.Context(), "GET", "/internal/merchants/"+url.PathEscape(q.Get("merchant")), nil, "")
+		status, body, err = d.inventory.call(r.Context(), http.MethodGet, "/internal/merchants/"+url.PathEscape(q.Get("merchant")), nil, "")
 	})
 	// The fee below is read from the orders as they are now.
 	if err != nil || status >= http.StatusInternalServerError || d.epoch != epoch {

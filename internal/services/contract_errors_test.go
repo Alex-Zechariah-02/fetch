@@ -20,7 +20,7 @@ import (
 
 func TestInternalKeyPrecedesUntrustedBody(t *testing.T) {
 	s := newService(t, Config{Name: "inventory", Keys: testKeys("inventory")})
-	request := httptest.NewRequest("POST", "/internal/reservations", strings.NewReader(strings.Repeat("x", 5000)))
+	request := httptest.NewRequest(http.MethodPost, "/internal/reservations", strings.NewReader(strings.Repeat("x", 5000)))
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, request)
 	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "service_key_required") {

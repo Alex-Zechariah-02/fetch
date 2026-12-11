@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -89,7 +90,7 @@ func TestAssertionKeyFixesAlgorithm(t *testing.T) {
 	}
 	for life, admitted := range map[time.Duration]bool{30 * time.Second: true, time.Hour: false} {
 		payload = claimsFor(life)
-		r := httptest.NewRequest("GET", "/orders/wallet", nil)
+		r := httptest.NewRequest(http.MethodGet, "/orders/wallet", nil)
 		r.Header.Set(assertionHeader, sign(jose.EdDSA, edPrivate, "ed"))
 		if err := a.admit(r, time.Now()); (err == nil) != admitted {
 			t.Errorf("assertion living %s: %v", life, err)

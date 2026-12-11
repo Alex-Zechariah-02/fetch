@@ -25,11 +25,11 @@ func TestReservationTimeoutCompensation(t *testing.T) {
 		if r.Header.Get("X-Service-Key") != string(secrets.caller("orders")) || r.Header.Get("Authorization") != "" {
 			t.Error("internal identity was not the Orders key")
 		}
-		if r.Method == "DELETE" && refuseRelease.Load() {
+		if r.Method == http.MethodDelete && refuseRelease.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		if r.Method == "POST" && r.URL.Path == "/internal/reservations" && !prompt.Load() {
+		if r.Method == http.MethodPost && r.URL.Path == "/internal/reservations" && !prompt.Load() {
 			// Apply a real reservation, then withhold its acknowledgement until
 			// Orders gives up on the call.
 			recorder := httptest.NewRecorder()
@@ -103,7 +103,7 @@ func overlapped(t *testing.T, n int) (*Service, *Service) {
 	var arrived atomic.Int32
 	all := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" && r.URL.Path == "/internal/reservations" {
+		if r.Method == http.MethodPost && r.URL.Path == "/internal/reservations" {
 			if arrived.Add(1) == int32(n) {
 				close(all)
 			}
