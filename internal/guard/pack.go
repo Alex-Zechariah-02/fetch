@@ -74,6 +74,9 @@ func pack(src, dir string, room int64) (record, error) {
 		return record{}, err
 	}
 	target := filepath.Join(dir, filepath.Base(src)+packedSuffix)
+	if err := vacant(target, r.Digest); err != nil {
+		return record{}, err
+	}
 	temporary := target + ".tmp"
 	if err := os.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return record{}, err

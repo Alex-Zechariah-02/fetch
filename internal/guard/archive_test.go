@@ -4,6 +4,7 @@
 package guard
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -134,6 +135,59 @@ func TestMeasureUsesOneObservationForEachDirectory(t *testing.T) {
 			}
 			if got := r.freeArchive.Load(); got != wantArchive {
 				t.Fatalf("archive free bytes %d, want %d", got, wantArchive)
+			}
+		})
+	}
+}
+
+// A rotation named like a different file already archived keeps that file:
+// store refuses to replace it, so the archive's records are not lost.
+func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
+	t.Parallel()
+	for _, packed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "plain", true: "packed"}[packed], func(t *testing.T) {
+			t.Parallel()
+			other, live, archive := t.TempDir(), t.TempDir(), t.TempDir()
+			name := "orders-security-2026-01-01T00-00-00.000.log"
+			if err := os.WriteFile(filepath.Join(other, name), []byte(`{"kind":"request.admitted","time":"2026-01-01T00:00:00Z"}`+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pack(filepath.Join(other, name), archive, unboundedArchive); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(filepath.Join(archive, name+packedSuffix))
+			if err != nil {
+				t.Fatal(err)
+			}
+			local := filepath.Join(live, name)
+			if err := os.WriteFile(local, []byte(`{"kind":"request.refused","time":"2026-01-01T00:00:01Z"}`+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			file := name
+			if packed {
+				if _, err := pack(local, live, unboundedArchive); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(local); err != nil {
+					t.Fatal(err)
+				}
+				file += packedSuffix
+			}
+			info, err := os.Stat(filepath.Join(live, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := logFile{name: file, dir: live, bytes: info.Size(), packed: packed}
+			r := newArchiver(&securityLog{path: filepath.Join(live, "orders-security.log")}, Storage{Archive: archive}, defaultReservePause)
+			if _, err := r.store(f); err == nil {
+				t.Fatal("store replaced a different archived file of the same name")
+			}
+			after, err := os.ReadFile(filepath.Join(archive, name+packedSuffix))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Fatal("archive file changed")
 			}
 		})
 	}

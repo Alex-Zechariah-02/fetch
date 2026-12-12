@@ -167,6 +167,8 @@ func (r *archiver) archive(f logFile) error {
 		switch {
 		case err == nil:
 			where = targetArchive
+		case errors.Is(err, errNameTaken):
+			fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %v\n", f.name, err)
 		case !errors.Is(err, errArchiveFull):
 			r.note(false)
 			return err

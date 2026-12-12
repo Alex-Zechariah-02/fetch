@@ -1,4 +1,4 @@
-// Archive transfers account for a replaced copy and check room before publication.
+// Archive transfers check room before publication, account for a replaced copy and never replace a different file of the same name.
 
 package guard
 
@@ -14,6 +14,8 @@ import (
 const unboundedArchive int64 = math.MaxInt64
 
 var errArchiveFull = errors.New("security log archive capacity exhausted")
+
+var errNameTaken = errors.New("security log archive holds a different file of that name")
 
 func (r *archiver) store(f logFile) (record, error) {
 	name := f.plain() + packedSuffix
@@ -42,6 +44,28 @@ func (r *archiver) store(f logFile) (record, error) {
 	return e, err
 }
 
+// vacant reports whether a copy of the original with SHA-256 digest may be published at target: the name is free, or it holds a copy of the same original.
+func vacant(target, digest string) error {
+	info, err := os.Lstat(target)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular():
+		// No file holds the name: the rename that publishes the copy fails on it.
+		return nil
+	}
+	r, err := header(target)
+	if err != nil {
+		return errors.Join(errNameTaken, err)
+	}
+	if r.Digest != digest {
+		return errNameTaken
+	}
+	return nil
+}
+
 func archiveSize(path string) (int64, error) {
 	info, err := os.Lstat(path)
 	switch {
@@ -63,6 +87,9 @@ func place(f logFile, dir string) (record, error) {
 		return record{}, err
 	}
 	target := filepath.Join(dir, f.name)
+	if err := vacant(target, e.Digest); err != nil {
+		return record{}, err
+	}
 	temporary := target + ".tmp"
 	if err := copyFile(f.path(), temporary); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))

@@ -150,6 +150,10 @@ func (l *securityLog) taken(name string) (bool, error) {
 			if err == nil {
 				return true, nil
 			}
+			// An archive folder this user cannot search hides its names; vacant keeps a different file there.
+			if dir != filepath.Dir(l.path) && errors.Is(err, fs.ErrPermission) {
+				break
+			}
 			// A folder that is missing, or is a file, holds no such name.
 			if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 				return false, err
