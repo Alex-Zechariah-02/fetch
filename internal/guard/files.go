@@ -46,6 +46,7 @@ type logFile struct {
 	number    int // set for an earlier version's <name>.<n>
 	bytes     int64
 	packed    bool
+	archived  bool // archived: listed from the archive folder
 }
 
 func (f logFile) path() string  { return filepath.Join(f.dir, f.name) }
@@ -61,8 +62,8 @@ func rotatedFiles(active, archive string) ([]logFile, error) {
 		return nil, err
 	}
 	if archive != "" {
-		archived, err := listRotated(archive, filepath.Base(active))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		archived, err := listArchived(archive, filepath.Base(active))
+		if err != nil {
 			return nil, err
 		}
 		files = append(files, archived...)
@@ -77,6 +78,31 @@ func rotatedFiles(active, archive string) ([]logFile, error) {
 		return cmp.Or(olderFirst(a, b), cmp.Compare(packed(a), packed(b)))
 	})
 	return slices.CompactFunc(files, func(a, b logFile) bool { return a.plain() == b.plain() }), nil
+}
+
+// listArchived lists the rotated files of base in the resolved archive
+// folder, marked archived; a missing folder holds none.
+func listArchived(archive, base string) ([]logFile, error) {
+	dir, err := resolveFolder(archive)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	files, err := listRotated(dir, base)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	for i := range files {
+		files[i].archived = true
+	}
+	return files, err
+}
+
+// resolveFolder is dir with every link resolved, so a path joined to it names the file that os.Stat of dir names.
+func resolveFolder(dir string) (string, error) {
+	return filepath.EvalSymlinks(dir)
 }
 
 // olderFirst orders earlier-version files first (higher numbers are older),
@@ -136,4 +162,24 @@ func parseRotated(name, base, stem, ext string) (logFile, bool) {
 	at, err := time.Parse(rotatedLayout, strings.TrimSuffix(middle, ext))
 	f.at = at
 	return f, err == nil
+}
+
+// oldestOver picks the oldest file of one folder (the archive when archived,
+// else the log folder) while that folder's files hold more than bound bytes, or -1.
+func oldestOver(files []logFile, archived bool, bound int64) int {
+	var held int64
+	first := -1
+	for i, f := range files {
+		if f.archived != archived {
+			continue
+		}
+		held += f.bytes
+		if first < 0 {
+			first = i
+		}
+	}
+	if first < 0 || held <= bound {
+		return -1
+	}
+	return first
 }

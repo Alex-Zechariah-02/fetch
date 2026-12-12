@@ -17,9 +17,9 @@ var errArchiveFull = errors.New("security log archive capacity exhausted")
 
 var errNameTaken = errors.New("security log archive holds a different file of that name")
 
-func (r *archiver) store(f logFile) (record, error) {
+func (r *archiver) store(f logFile, dir string) (record, error) {
 	name := f.plain() + packedSuffix
-	occupied, err := archiveSize(filepath.Join(r.dir, name))
+	occupied, err := archiveSize(filepath.Join(dir, name))
 	if err != nil {
 		return record{}, err
 	}
@@ -31,9 +31,9 @@ func (r *archiver) store(f logFile) (record, error) {
 	var e record
 	switch {
 	case f.packed && f.bytes <= room:
-		e, err = place(f, r.dir)
+		e, err = place(f, dir)
 	case !f.packed && room > 0:
-		e, err = pack(f.path(), r.dir, room)
+		e, err = pack(f.path(), dir, room)
 	default:
 		return record{}, errArchiveFull
 	}

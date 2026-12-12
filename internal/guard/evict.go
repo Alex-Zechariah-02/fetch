@@ -45,7 +45,7 @@ func (r *archiver) trim() error {
 	}{
 		{"archive_budget", r.overArchive},
 		{"log_budget", func(fs []logFile, seen uint64) eviction {
-			return eviction{at: oldestOver(fs, r.live, logFiles*r.log.limit-active), seen: seen}
+			return eviction{at: oldestOver(fs, false, logFiles*r.log.limit-active), seen: seen}
 		}},
 		{reasonPressure, r.underPressure},
 	} {
@@ -69,27 +69,7 @@ func (r *archiver) overArchive(files []logFile, seen uint64) eviction {
 	if r.budget <= 0 {
 		return eviction{at: -1, seen: seen}
 	}
-	return eviction{at: oldestOver(files, r.dir, r.budget), seen: seen}
-}
-
-// oldestOver picks the oldest file in dir while the files there hold more
-// than bound bytes, or -1.
-func oldestOver(files []logFile, dir string, bound int64) int {
-	var held int64
-	first := -1
-	for i, f := range files {
-		if f.dir != dir {
-			continue
-		}
-		held += f.bytes
-		if first < 0 {
-			first = i
-		}
-	}
-	if first < 0 || held <= bound {
-		return -1
-	}
-	return first
+	return eviction{at: oldestOver(files, true, r.budget), seen: seen}
 }
 
 // underPressure picks the oldest file on a disk below its threshold, or -1.
@@ -104,16 +84,17 @@ func (r *archiver) underPressure(files []logFile, seen uint64) eviction {
 		dir  string
 		disk disk
 		err  error
+		live bool
 	}{
-		{r.live, liveDisk, liveErr},
-		{r.dir, archiveDisk, archiveErr},
+		{r.live, liveDisk, liveErr, true},
+		{r.dir, archiveDisk, archiveErr, false},
 	} {
 		full := sameFolder(root.dir, r.live) && r.log.currentHealth() == healthNoSpace && fails != seen
 		if root.err != nil || !full && !root.disk.below(r.minFree) {
 			continue
 		}
 		for i, f := range files {
-			if shared || f.dir == root.dir {
+			if shared || f.archived != root.live {
 				if full {
 					return eviction{at: i, seen: fails}
 				}
@@ -134,7 +115,7 @@ func (r *archiver) evict(f logFile, reason string, seen uint64) error {
 		return err
 	}
 	where := targetLive
-	if f.dir == r.dir {
+	if f.archived {
 		where = targetArchive
 	}
 	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = kindEvicted, r.log.api(), f.plain(), f.bytes, reason, where
@@ -147,7 +128,7 @@ func (r *archiver) evict(f logFile, reason string, seen uint64) error {
 		return err
 	}
 	r.spaceSeen = seen
-	if f.dir == r.dir {
+	if f.archived {
 		r.stored.Add(-f.bytes)
 	}
 	r.evictions.Add(1)

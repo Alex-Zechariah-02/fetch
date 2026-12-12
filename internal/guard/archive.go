@@ -175,16 +175,23 @@ func (r *archiver) archive(f logFile) error {
 	var e record
 	var err error
 	where := targetLive
-	if r.usable.Load() && !sameFolder(r.dir, r.live) {
-		e, err = r.store(f)
-		switch {
-		case err == nil:
-			where = targetArchive
-		case errors.Is(err, errNameTaken):
-			fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %v\n", f.name, err)
-		case !errors.Is(err, errArchiveFull):
+	if r.usable.Load() {
+		dir, err := resolveFolder(r.dir)
+		if err != nil {
 			r.note(false)
 			return err
+		}
+		if !sameFolder(dir, r.live) {
+			e, err = r.store(f, dir)
+			switch {
+			case err == nil:
+				where = targetArchive
+			case errors.Is(err, errNameTaken):
+				fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %v\n", f.name, err)
+			case !errors.Is(err, errArchiveFull):
+				r.note(false)
+				return err
+			}
 		}
 	}
 	if where == targetLive {

@@ -1,14 +1,20 @@
 // A full disk on Linux, where /dev/full refuses every write for want of
 // space: the writer releases the reserve file and tries once more.
+// A seccomp bound answering ENOSPC and a file-size limit ending a write in
+// SIGXFSZ play a fuller disk; both bind the process for good, so the tests
+// that set them re-run themselves in a child process.
 
 //go:build linux
 
 package guard
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -52,26 +58,67 @@ func TestLogFullDiskReleasesReserve(t *testing.T) {
 // commits.
 func TestRecordFitsWhenFillDoesNot(t *testing.T) {
 	t.Parallel()
+	if os.Getenv(childEnv) == "" {
+		runChild(t)
+		return
+	}
 	l, err := openLog(filepath.Join(t.TempDir(), "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	boundWrite(t, l.file.Fd(), 4096)
 	result := admit(l, "GET")
-	held = append(held, l.file)
-	if l.file, err = os.OpenFile(os.DevNull, os.O_RDWR, 0); err != nil {
-		t.Fatal(err)
-	}
 	l.close()
 	if result != nil {
 		t.Fatal(result)
 	}
 }
 
-// held pins each bounded descriptor's file open for the rest of this
-// binary's life: the filter is permanent, so a reused descriptor would
-// inherit its ENOSPC bound.
-var held []*os.File
+// A fill a file-size limit stopped partway still wrote its zeros to disk:
+// closing the log trims the file back to the end of its last record.
+func TestPartialFillIsTrimmed(t *testing.T) {
+	t.Parallel()
+	if os.Getenv(childEnv) == "" {
+		runChild(t)
+		return
+	}
+	signal.Ignore(unix.SIGXFSZ)
+	limit := unix.Rlimit{Cur: 65536, Max: 65536}
+	if err := unix.Setrlimit(unix.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "orders-security.log")
+	l, err := openLog(path, logSettings(Storage{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admit(l, "GET"); err != nil {
+		t.Logf("the admission was refused: %v", err)
+	}
+	l.close()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.IndexByte(data, 0) >= 0 {
+		t.Fatal("the closed log holds a zero byte")
+	}
+}
+
+// childEnv marks the test process that is the re-run child of a test.
+const childEnv = "GUARD_CHILD"
+
+// runChild runs the calling test again in a child process, and fails t
+// with the child's combined output when the child exits non-zero.
+func runChild(t *testing.T) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), childEnv+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("child %s: %v\n%s", t.Name(), err, out)
+	}
+}
 
 // boundWrite makes the kernel answer ENOSPC for pwrite calls on fd that
 // reach past bound: a disk full past bound without a mount or privilege.

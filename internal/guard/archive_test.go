@@ -179,7 +179,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 			}
 			f := logFile{name: file, dir: live, bytes: info.Size(), packed: packed}
 			r := newArchiver(&securityLog{path: filepath.Join(live, "orders-security.log")}, Storage{Archive: archive}, defaultReservePause)
-			if _, err := r.store(f); err == nil {
+			if _, err := r.store(f, r.dir); err == nil {
 				t.Fatal("store replaced a different archived file of the same name")
 			}
 			after, err := os.ReadFile(filepath.Join(archive, name+packedSuffix))

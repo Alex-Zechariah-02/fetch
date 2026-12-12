@@ -24,15 +24,16 @@ const fillStep = 1 << 20
 var zeros [fillStep]byte
 
 // persist advances the logical end only after sync. A partial write on a
-// full disk must leave no suffix that a shorter recovery record could expose.
+// full disk must leave no suffix that a shorter recovery record could expose;
+// WriteAt does not count its last partial write, so any space failure truncates.
 func (l *securityLog) persist(data []byte) error {
 	end := l.size + int64(len(data))
 	if err := l.reserve(end); err != nil {
 		return err
 	}
-	n, err := l.file.WriteAt(data, l.size)
+	_, err := l.file.WriteAt(data, l.size)
 	if err != nil {
-		if n > 0 && spaceError(err) {
+		if spaceError(err) {
 			if truncateErr := l.file.Truncate(l.size); truncateErr != nil {
 				return syncError{errors.Join(err, truncateErr)}
 			}
@@ -68,30 +69,50 @@ func (l *securityLog) reserve(need int64) error {
 	for at := l.filled; at < target; {
 		n, err := l.file.WriteAt(zeros[:min(int64(fillStep), target-at)], at)
 		if err != nil {
-			if !spaceError(err) || need <= l.filled {
-				return err
-			}
-			// A full disk may still hold the record itself: fill just its extent.
-			for at := l.filled; at < need; {
-				n, err := l.file.WriteAt(zeros[:min(int64(fillStep), need-at)], at)
-				if err != nil {
-					return err
-				}
-				at += int64(n)
-			}
-			if err := l.file.Sync(); err != nil {
-				return syncError{err}
-			}
-			l.filled = need
-			return nil
+			return l.fillFailed(need, err)
 		}
 		at += int64(n)
 	}
 	if err := l.file.Sync(); err != nil {
-		return syncError{err}
+		return l.measured(syncError{err})
 	}
 	l.filled = target
 	return nil
+}
+
+// fillFailed answers a zero-fill that failed with err: a full disk may still
+// hold the record itself, so its extent alone is filled and synced.
+func (l *securityLog) fillFailed(need int64, err error) error {
+	if !spaceError(err) || need <= l.filled {
+		return l.measured(err)
+	}
+	for at := l.filled; at < need; {
+		n, err := l.file.WriteAt(zeros[:min(int64(fillStep), need-at)], at)
+		if err != nil {
+			return l.measured(err)
+		}
+		at += int64(n)
+	}
+	if err := l.file.Sync(); err != nil {
+		return l.measured(syncError{err})
+	}
+	if err := l.measured(nil); err != nil {
+		return err
+	}
+	l.filled = max(l.filled, need)
+	return nil
+}
+
+// measured raises l.filled to the file's size, so the trim cuts every byte a
+// failed write left (WriteAt does not count its last partial write), and
+// returns err joined with a failed Stat.
+func (l *securityLog) measured(err error) error {
+	info, statErr := l.file.Stat()
+	if statErr != nil {
+		return errors.Join(err, statErr)
+	}
+	l.filled = max(l.filled, info.Size())
+	return err
 }
 
 // trim truncates the active file to its logical end and syncs the new size,

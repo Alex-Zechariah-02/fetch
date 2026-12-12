@@ -15,7 +15,7 @@ func TestEvictionHonorsRemainingBytes(t *testing.T) {
 		{0, 0},
 		{1, -1},
 	} {
-		if got := oldestOver(files, "live", scenario.remaining); got != scenario.want {
+		if got := oldestOver(files, false, scenario.remaining); got != scenario.want {
 			t.Errorf("remaining %d: selected %d, want %d", scenario.remaining, got, scenario.want)
 		}
 	}
@@ -23,7 +23,7 @@ func TestEvictionHonorsRemainingBytes(t *testing.T) {
 
 func TestArchiveBudgetRetainsItsDisabledMode(t *testing.T) {
 	t.Parallel()
-	files := []logFile{{name: "oldest", dir: "archive", bytes: 2}}
+	files := []logFile{{name: "oldest", dir: "archive", bytes: 2, archived: true}}
 	for _, scenario := range []struct {
 		budget int64
 		want   int

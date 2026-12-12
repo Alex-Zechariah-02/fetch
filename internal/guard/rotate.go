@@ -142,7 +142,14 @@ func (l *securityLog) setAside() (string, error) {
 func (l *securityLog) taken(name string) (bool, error) {
 	dirs := []string{filepath.Dir(l.path)}
 	if l.archive != nil {
-		dirs = append(dirs, l.archive.dir)
+		// A missing archive folder holds no name.
+		dir, err := resolveFolder(l.archive.dir)
+		switch {
+		case err == nil:
+			dirs = append(dirs, dir)
+		case !errors.Is(err, fs.ErrNotExist):
+			return false, err
+		}
 	}
 	for _, dir := range dirs {
 		for _, candidate := range []string{name, name + packedSuffix} {
