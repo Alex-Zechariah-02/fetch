@@ -175,7 +175,7 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 	bound, err := Bind(service, *listen, *control, ingress)
 	if err != nil {
 		service.close()
-		return err
+		return errors.Join(err, service.closeError)
 	}
 	if _, err := fmt.Fprintf(output, "starting %s; api %s (%s); control %s\n", name, bound.API(), transport, bound.Control()); err != nil {
 		service.close()

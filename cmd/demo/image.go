@@ -110,6 +110,12 @@ func awaitAdmin(admin *adminClient) (string, error) {
 		if err == nil {
 			return mode, err
 		}
+		// A deadline that passed during the probe ends the wait before the next tick can win the select.
+		select {
+		case <-deadline.C:
+			return mode, err
+		default:
+		}
 		select {
 		case <-deadline.C:
 			return mode, err
