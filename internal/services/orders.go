@@ -169,7 +169,8 @@ func martOrder(order Order) bool {
 }
 
 func (d *orders) close() {
-	close(d.stop)
+	// Under the lock: a pend either registers its worker before Wait or sees the stop.
+	d.locked(func() { close(d.stop) })
 	d.workers.Wait()
 	d.inventory.close()
 }

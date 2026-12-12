@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -149,4 +150,41 @@ func TestCompensationReleasesOverlap(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no two releases of one turn were in flight together")
 	}
+}
+
+// A key that pends while the snapshot holds keys joins that snapshot rather
+// than waiting for the next refill.
+func TestPendingKeyJoinsSnapshot(t *testing.T) {
+	t.Parallel()
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
+	d.locked(func() {
+		d.queue = []string{"a"}
+		d.pendingRelease["a"] = true
+		d.pend("z")
+		if !slices.Equal(d.queue, []string{"a", "z"}) {
+			t.Fatalf("queue is %v, want [a z]", d.queue)
+		}
+	})
+}
+
+// A pend after close marks the key pending but starts no worker: WaitGroup.Go
+// beside Wait can panic.
+func TestPendAfterCloseStartsNoWorker(t *testing.T) {
+	t.Parallel()
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
+	s.close()
+	d.locked(func() {
+		d.pend("late")
+		if d.retrying {
+			t.Fatal("pend after close started the worker")
+		}
+	})
 }

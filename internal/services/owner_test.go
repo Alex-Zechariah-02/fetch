@@ -51,6 +51,7 @@ func TestOrdersSendsOwnerOnInventoryCalls(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
+	service.start()
 	w := serviceRequest(service, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "owner-checkout-0001"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("checkout: %d %s", w.Code, w.Body)
@@ -118,6 +119,7 @@ func TestOrdersReconcilesInventoryAtStart(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
+	service.start()
 	var got call
 	select {
 	case got = <-seen:
@@ -163,7 +165,8 @@ func TestOrdersReconcileRetriesUntilOK(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(server.Close)
-	newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
+	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
+	service.start()
 	timeout := time.After(10 * time.Second)
 	for range 3 {
 		select {
@@ -196,6 +199,7 @@ func TestOrdersCloseStopsReconciliation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.start()
 	select {
 	case <-called:
 	case <-time.After(10 * time.Second):

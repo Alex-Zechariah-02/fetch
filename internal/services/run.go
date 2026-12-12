@@ -142,6 +142,7 @@ func Run(ctx context.Context, s *Service, b *Bound, secret []byte) (result error
 	if err := checkSecret(secret); err != nil {
 		return errors.Join(err, b.Close())
 	}
+	s.start()
 	api := s.api()
 	listeners := []net.Listener{b.api, b.control}
 	handlers := []http.Handler{api, s.Control(secret)}

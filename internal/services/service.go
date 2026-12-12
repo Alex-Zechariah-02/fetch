@@ -191,11 +191,14 @@ func New(cfg Config) (*Service, error) {
 		}
 		s.guard = g
 	}
-	// Start once configuration cannot fail: a failed New has no close.
+	return s, nil
+}
+
+// start begins the work that needs the service to serve: Orders names itself to Inventory, which then releases the reservations of its former processes.
+func (s *Service) start() {
 	if data, ok := s.data.(*orders); ok {
 		data.workers.Go(data.reconcile)
 	}
-	return s, nil
 }
 
 // api is the handler of the API listener: the service, behind its guard when
