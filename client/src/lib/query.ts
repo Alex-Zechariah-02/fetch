@@ -1,7 +1,7 @@
 // useQuery: reads one path through the gateway as the current person, with
 // optional polling and a whole read of a paged list.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { Answer } from './api'
 import { call, useSession } from './session'
 
@@ -77,8 +77,7 @@ export function useQuery<T>(path: string | null, options: { poll?: number; all?:
   const [round, setRound] = useState(0)
   const poll = options.poll
   const all = options.all ?? false
-  const stopWhenRef = useRef(options.stopWhen)
-  stopWhenRef.current = options.stopWhen
+  const stopWhen = useEffectEvent((data: T) => options.stopWhen?.(data) ?? false)
   // owed holds the reloads asked for since the effect last started.
   const owed = useRef<(() => void)[]>([])
 
@@ -110,7 +109,7 @@ export function useQuery<T>(path: string | null, options: { poll?: number; all?:
         // follow, and the page keeps showing one Ref. The gateway's own 404
         // (no route under the policy in force) can pass, so it is asked again.
         if (answer.kind === 'refused' && answer.status === 404 && answer.service) clearInterval(timer)
-        if (answer.kind === 'ok' && stopWhenRef.current?.(answer.data)) clearInterval(timer)
+        if (answer.kind === 'ok' && stopWhen(answer.data)) clearInterval(timer)
         setHeld((h) => ({
           key,
           answer,
