@@ -158,6 +158,10 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 		if json.Unmarshal(reply, &problem) != nil || problem.Error == "" {
 			return inventoryUnavailable()
 		}
+		// Inventory refuses until this process's reconciliation names it the owner.
+		if status == http.StatusConflict && problem.Error == "owner_replaced" {
+			return inventoryUnavailable()
+		}
 		return result{status: status, body: problem}
 	}
 	var reserved reservationResult
