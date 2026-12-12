@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -97,28 +98,26 @@ func prepare(args []string) error {
 // just started: it opens its database and the Admin API within seconds.
 const adminWait = 30 * time.Second
 
-// awaitAdmin returns the gateway's state once its Admin API answers, or the
-// last failure when it has not answered within adminWait.
+// awaitAdmin returns the state once the Admin API answers within adminWait;
+// otherwise the error includes the last failure.
 func awaitAdmin(admin *adminClient) (string, error) {
-	deadline := time.NewTimer(adminWait)
-	defer deadline.Stop()
+	// One deadline bounds every probe, so a probe that stalls ends with the wait.
+	ctx, cancel := context.WithTimeout(context.Background(), adminWait)
+	defer cancel()
 	// One probe a second keeps the wait responsive without hammering a gateway that is starting.
 	probe := time.NewTicker(time.Second)
 	defer probe.Stop()
 	for {
-		mode, err := admin.health()
+		mode, err := admin.health(ctx)
+		if ctx.Err() != nil {
+			return "", errors.Join(err, ctx.Err())
+		}
 		if err == nil {
-			return mode, err
-		}
-		// A deadline that passed during the probe ends the wait before the next tick can win the select.
-		select {
-		case <-deadline.C:
-			return mode, err
-		default:
+			return mode, nil
 		}
 		select {
-		case <-deadline.C:
-			return mode, err
+		case <-ctx.Done():
+			return "", errors.Join(err, ctx.Err())
 		case <-probe.C:
 		}
 	}

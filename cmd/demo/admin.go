@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -134,8 +135,8 @@ func (a *adminClient) read(request *http.Request, limit int64) (status int, body
 
 // health reads the health answer, which is 200 in a deployment mode and
 // 503 when no authority is usable.
-func (a *adminClient) health() (state string, err error) {
-	request, err := http.NewRequest(http.MethodGet, a.origin+"/admin/health", nil)
+func (a *adminClient) health(ctx context.Context) (state string, err error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, a.origin+"/admin/health", nil)
 	if err != nil {
 		return "", err
 	}

@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,7 +38,7 @@ var (
 
 func prepareGateway(state, gateway, secret, password string) error {
 	admin := newAdminClient()
-	mode, err := admin.health()
+	mode, err := admin.health(context.Background())
 	if err != nil {
 		return err
 	}
