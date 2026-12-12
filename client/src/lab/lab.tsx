@@ -24,16 +24,14 @@ export function LabPage() {
   const controller = useRef(new AbortController())
 
   // A change of person cancels what is pending and clears earlier answers.
-  useEffect(
-    () =>
-      onIdentityChange(() => {
-        controller.current.abort()
-        controller.current = new AbortController()
-        setResults({})
-        setBusy(null)
-      }),
-    [],
-  )
+  useEffect(() => {
+    return onIdentityChange(() => {
+      controller.current.abort()
+      controller.current = new AbortController()
+      setResults({})
+      setBusy(null)
+    })
+  }, [])
   // Leaving the page cancels what is pending. The controller is made here so
   // a remount (React's development double mount) starts with a fresh one.
   useEffect(() => {
