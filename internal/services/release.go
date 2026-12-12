@@ -120,8 +120,9 @@ func (d *orders) owned() []string {
 // pend queues key for the compensation worker, starting it when idle. No
 // maximum: each entry is one reservation Inventory may still hold.
 func (d *orders) pend(key string) {
-	// A key new to the set joins the snapshot turns take keys from, so it waits no longer than the keys before it.
-	if !d.pendingRelease[key] && len(d.queue) > 0 {
+	// A key that pends, new or failed, joins the snapshot turns take keys from, so it waits no longer than the keys
+	// before it; a failed key left for the next refill would starve while arrivals keep the snapshot full.
+	if len(d.queue) > 0 {
 		d.queue = append(d.queue, key)
 	}
 	d.pendingRelease[key] = true

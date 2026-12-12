@@ -171,6 +171,26 @@ func TestPendingKeyJoinsSnapshot(t *testing.T) {
 	})
 }
 
+// A key whose release failed rejoins the snapshot behind the keys taken
+// after it, so arrivals that keep the snapshot full never starve it.
+func TestFailedKeyRejoinsSnapshot(t *testing.T) {
+	t.Parallel()
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
+	d.locked(func() {
+		d.queue = []string{"b"}
+		d.pendingRelease["a"] = true
+		d.pendingRelease["b"] = true
+		d.pend("a")
+		if !slices.Equal(d.queue, []string{"b", "a"}) {
+			t.Fatalf("queue is %v, want [b a]", d.queue)
+		}
+	})
+}
+
 // A pend after close marks the key pending but starts no worker: WaitGroup.Go
 // beside Wait can panic.
 func TestPendAfterCloseStartsNoWorker(t *testing.T) {
