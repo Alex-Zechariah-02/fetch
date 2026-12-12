@@ -173,7 +173,7 @@ func TestBlockedListSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 {
+	if len(entries) != 3 {
 		t.Fatalf("temporary files left: %v", entries)
 	}
 }

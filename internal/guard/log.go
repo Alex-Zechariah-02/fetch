@@ -71,7 +71,8 @@ var (
 type securityLog struct {
 	path string
 	file *os.File
-	size int64 // bytes of records in the active file: its logical end
+	lock *os.File // held from openLog until the final close in run (hold)
+	size int64    // bytes of records in the active file: its logical end
 	// filled is the file's size on disk: past size it is a synced zero tail.
 	filled     int64
 	limit      int64 // rotation size, maxLogBytes
@@ -124,12 +125,30 @@ func newLog(path string, cfg logConfig) *securityLog {
 	return l
 }
 
+// hold locks the file path + ".lock" so that one process owns the log.
+func hold(path string) (*os.File, error) {
+	// #nosec G304 -- the lock file beside the configured security log
+	file, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockFile(file); err != nil {
+		return nil, errors.Join(fmt.Errorf("security log %s is held by another process: %w", path, err), file.Close())
+	}
+	return file, nil
+}
+
 // openLog writes to path from its logical end, creating it private to this
 // user, and starts the archiver unless cfg names no archive folder.
 func openLog(path string, cfg logConfig) (*securityLog, error) {
-	l := newLog(path, cfg)
-	if err := l.open(); err != nil {
+	lock, err := hold(path)
+	if err != nil {
 		return nil, err
+	}
+	l := newLog(path, cfg)
+	l.lock = lock
+	if err := l.open(); err != nil {
+		return nil, errors.Join(err, l.lock.Close())
 	}
 	if cfg.storage.Archive != "" {
 		l.archive = newArchiver(l, cfg.storage, cfg.pause)

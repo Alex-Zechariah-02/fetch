@@ -57,6 +57,10 @@ finish:
 		err = errors.Join(err, l.trim(), l.file.Close())
 		l.file = nil
 	}
+	if l.lock != nil {
+		err = errors.Join(err, l.lock.Close())
+		l.lock = nil
+	}
 	l.closeError = err
 }
 
