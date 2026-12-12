@@ -107,6 +107,27 @@ func (p protectedStack) login(t *testing.T, email string) string {
 	return reply.Token
 }
 
+// logged closes the Orders guard, which writes its queued records, and
+// returns the security log lines that name request: a refusal's reason says
+// which control refused it.
+func (p protectedStack) logged(t *testing.T, request string) string {
+	t.Helper()
+	if err := p.orders.guard.Close(); err != nil {
+		return "unreadable: " + err.Error()
+	}
+	log, err := os.ReadFile(filepath.Join(p.dir, guard.LogFile("orders")))
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	var lines []string
+	for line := range strings.SplitSeq(string(log), "\n") {
+		if request != "" && strings.Contains(line, request) {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, " | ")
+}
+
 // sign makes a token with claims and extra header members, signed by key.
 func sign(t *testing.T, key *rsa.PrivateKey, kid string, claims map[string]any, header map[jose.HeaderKey]any) string {
 	t.Helper()
@@ -149,7 +170,7 @@ func TestProtectionRefusesBeforeHandler(t *testing.T) {
 	}
 	valid := sign(t, p.key, "fetch-test-a", claims(nil), nil)
 	if w := call(p.orders, "GET", "/orders/wallet", "", valid); w.Code != http.StatusOK || w.Header().Get("X-Request-Id") == "" {
-		t.Fatalf("a valid token was refused: %d %s", w.Code, w.Body)
+		t.Fatalf("a valid token was refused: %d %s; security log: %s", w.Code, w.Body, p.logged(t, w.Header().Get("X-Request-Id")))
 	}
 	before := len(p.orders.recent.receipts)
 	checkout := `{"merchant":"MER-001","items":[{"item":"ITM-001","quantity":0}],"address":{"line1":"1 Jalan","postcode":"50000","city":"KL","state":"Selangor"},"payment":"cash"}`
