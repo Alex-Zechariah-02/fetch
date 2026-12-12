@@ -68,7 +68,22 @@ func (l *securityLog) reserve(need int64) error {
 	for at := l.filled; at < target; {
 		n, err := l.file.WriteAt(zeros[:min(int64(fillStep), target-at)], at)
 		if err != nil {
-			return err
+			if !spaceError(err) || need <= l.filled {
+				return err
+			}
+			// A full disk may still hold the record itself: fill just its extent.
+			for at := l.filled; at < need; {
+				n, err := l.file.WriteAt(zeros[:min(int64(fillStep), need-at)], at)
+				if err != nil {
+					return err
+				}
+				at += int64(n)
+			}
+			if err := l.file.Sync(); err != nil {
+				return syncError{err}
+			}
+			l.filled = need
+			return nil
 		}
 		at += int64(n)
 	}

@@ -9,9 +9,13 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 // A batch that meets a full disk releases the reserve so the write can be
@@ -41,4 +45,73 @@ func TestLogFullDiskReleasesReserve(t *testing.T) {
 	if _, err := os.Stat(l.reservePath); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the reserve survived a full disk: %v", err)
 	}
+}
+
+// A disk that cannot take the next 1 MiB zero-fill can still hold the
+// record itself: the fill shrinks to the record's extent and the admission
+// commits.
+func TestRecordFitsWhenFillDoesNot(t *testing.T) {
+	t.Parallel()
+	l, err := openLog(filepath.Join(t.TempDir(), "orders-security.log"), logSettings(Storage{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundWrite(t, l.file.Fd(), 4096)
+	result := admit(l, "GET")
+	held = append(held, l.file)
+	if l.file, err = os.OpenFile(os.DevNull, os.O_RDWR, 0); err != nil {
+		t.Fatal(err)
+	}
+	l.close()
+	if result != nil {
+		t.Fatal(result)
+	}
+}
+
+// held pins each bounded descriptor's file open for the rest of this
+// binary's life: the filter is permanent, so a reused descriptor would
+// inherit its ENOSPC bound.
+var held []*os.File
+
+// boundWrite makes the kernel answer ENOSPC for pwrite calls on fd that
+// reach past bound: a disk full past bound without a mount or privilege.
+func boundWrite(t *testing.T, fd uintptr, bound uint32) {
+	t.Helper()
+	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	pass := uint32(unix.SECCOMP_RET_ALLOW)
+	deny := uint32(unix.SECCOMP_RET_ERRNO | (uint32(unix.ENOSPC) & unix.SECCOMP_RET_DATA))
+	// seccomp_data: nr @0; args[i] @16+8i as u64, low word first.
+	ins := []unix.SockFilter{
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 0},
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 12, K: unix.SYS_PWRITE64},
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 16},
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 10, K: uint32(fd)},
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 44},
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 9, K: 0},
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 40},
+		{Code: unix.BPF_ST, K: 0},
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 36},
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 5, K: 0},
+		{Code: unix.BPF_LDX | unix.BPF_W | unix.BPF_MEM, K: 0},
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 32},
+		{Code: unix.BPF_ALU | unix.BPF_ADD | unix.BPF_X},
+		{Code: unix.BPF_JMP | unix.BPF_JGT | unix.BPF_K, Jt: 1, K: bound},
+		{Code: unix.BPF_RET | unix.BPF_K, K: pass},
+		{Code: unix.BPF_RET | unix.BPF_K, K: deny},
+	}
+	prog := unix.SockFprog{Len: uint16(len(ins)), Filter: &ins[0]}
+	for range 8 {
+		_, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&prog)))
+		switch errno {
+		case 0:
+			return
+		case unix.ESRCH, unix.EBUSY:
+			continue
+		default:
+			t.Fatalf("seccomp filter: %v", errno)
+		}
+	}
+	t.Fatal("seccomp filter: thread sync retries exhausted")
 }

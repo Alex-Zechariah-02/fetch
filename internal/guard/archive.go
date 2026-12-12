@@ -140,7 +140,7 @@ func (r *archiver) pass() {
 // back to live files without stopping local compression, eviction or reserve.
 func (r *archiver) listed() ([]logFile, error) {
 	archive := r.dir
-	if archive == r.live {
+	if sameFolder(archive, r.live) {
 		archive = ""
 	}
 	files, err := rotatedFiles(r.log.path, archive)
@@ -156,13 +156,26 @@ func (r *archiver) listed() ([]logFile, error) {
 	return live, nil
 }
 
+// sameFolder reports whether a and b name one folder, also through a link, a junction or another spelling.
+func sameFolder(a, b string) bool {
+	ia, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	ib, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(ia, ib)
+}
+
 // archive compresses or moves one rotated file of the log folder, records
 // it and deletes the original.
 func (r *archiver) archive(f logFile) error {
 	var e record
 	var err error
 	where := targetLive
-	if r.usable.Load() && r.dir != r.live {
+	if r.usable.Load() && !sameFolder(r.dir, r.live) {
 		e, err = r.store(f)
 		switch {
 		case err == nil:

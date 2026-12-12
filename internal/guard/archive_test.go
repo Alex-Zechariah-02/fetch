@@ -192,3 +192,27 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 		})
 	}
 }
+
+// An archive folder spelled another way is still the log folder: the
+// archiver must not publish a rotated file onto itself and delete the copy.
+func TestArchiveAliasKeepsRotatedFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "orders-security.log")
+	cfg := logSettings(Storage{})
+	l, err := openLog(path, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.close()
+	writeRotation(t, dir, "orders-security.log.1")
+	s := cfg.storage
+	s.Archive = dir + string(filepath.Separator)
+	r := newArchiver(l, s, cfg.pause)
+	defer r.cancel()
+	r.pass()
+	r.pass()
+	if _, err := os.Stat(filepath.Join(dir, "orders-security.log.1"+packedSuffix)); err != nil {
+		t.Fatalf("rotated file compressed in the log folder was deleted: %v", err)
+	}
+}

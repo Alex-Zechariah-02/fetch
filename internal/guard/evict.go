@@ -108,7 +108,7 @@ func (r *archiver) underPressure(files []logFile, seen uint64) eviction {
 		{r.live, liveDisk, liveErr},
 		{r.dir, archiveDisk, archiveErr},
 	} {
-		full := root.dir == r.live && r.log.currentHealth() == healthNoSpace && fails != seen
+		full := sameFolder(root.dir, r.live) && r.log.currentHealth() == healthNoSpace && fails != seen
 		if root.err != nil || !full && !root.disk.below(r.minFree) {
 			continue
 		}
