@@ -125,10 +125,10 @@ func newLog(path string, cfg logConfig) *securityLog {
 	return l
 }
 
-// hold locks the file path + ".lock" so that one process owns the log.
-func hold(path string) (*os.File, error) {
-	// #nosec G304 -- the lock file beside the configured security log
-	file, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+// hold locks the file path + ".lock", opened through the log's own open, so
+// that one process owns the log.
+func hold(path string, open func(string, int, os.FileMode) (*os.File, error)) (*os.File, error) {
+	file, err := open(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func hold(path string) (*os.File, error) {
 // openLog writes to path from its logical end, creating it private to this
 // user, and starts the archiver unless cfg names no archive folder.
 func openLog(path string, cfg logConfig) (*securityLog, error) {
-	lock, err := hold(path)
+	lock, err := hold(path, cfg.openFile)
 	if err != nil {
 		return nil, err
 	}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -18,8 +19,9 @@ import (
 func TestLogFullDiskReleasesReserve(t *testing.T) {
 	t.Parallel()
 	var opens atomic.Int32
+	// The log's lock file opens through the same seam; only the active file's later opens land on /dev/full.
 	opener := func(name string, flag int, perm os.FileMode) (*os.File, error) {
-		if opens.Add(1) == 1 {
+		if strings.HasSuffix(name, ".lock") || opens.Add(1) == 1 {
 			return os.OpenFile(name, flag, perm)
 		}
 		return os.OpenFile("/dev/full", os.O_RDWR, 0)

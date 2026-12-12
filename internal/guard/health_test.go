@@ -214,14 +214,16 @@ func TestCloseAfterFailedReopenDoesNotPanic(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	var opens atomic.Int32
+	path := filepath.Join(dir, "orders-security.log")
 	cfg := logSettings(Storage{})
+	// Only reopens of the active file are blocked; the log's lock file opens through the same seam.
 	cfg.openFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
-		if opens.Add(1) > 1 {
+		if name == path && opens.Add(1) > 1 {
 			return nil, errors.New("reopen blocked")
 		}
 		return os.OpenFile(name, flag, perm)
 	}
-	l, err := openLog(filepath.Join(dir, "orders-security.log"), cfg)
+	l, err := openLog(path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
