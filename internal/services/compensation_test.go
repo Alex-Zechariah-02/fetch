@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,5 +104,49 @@ func TestCompensationDrainsMultipleBatchesWithoutBackoff(t *testing.T) {
 	case <-done:
 	case <-time.After(1500 * time.Millisecond):
 		t.Fatalf("drained only %d of %d successful releases in %v; successful batches must not wait", count.Load(), total, time.Since(started))
+	}
+}
+
+// The releases of one turn overlap: a worker that ran them one after another
+// could never see two in flight.
+func TestCompensationReleasesOverlap(t *testing.T) {
+	t.Parallel()
+	overlapped := make(chan struct{})
+	var once sync.Once
+	var inflight atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if inflight.Add(1) == 2 {
+			once.Do(func() { close(overlapped) })
+		}
+		// Held for less than the client's internalTimeout, so a release never
+		// times out and retries into an overlap of its own.
+		select {
+		case <-overlapped:
+		case <-time.After(internalTimeout / 4):
+		}
+		inflight.Add(-1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
+	d.locked(func() {
+		for i := range 4 {
+			d.pendingRelease[fmt.Sprintf("key-%d", i)] = true
+		}
+		d.retrying = true
+	})
+	d.workers.Go(d.retry)
+	select {
+	case <-overlapped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no two releases of one turn were in flight together")
 	}
 }

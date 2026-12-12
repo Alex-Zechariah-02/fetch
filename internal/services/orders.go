@@ -8,10 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
-	"slices"
 	"sync"
 	"time"
 )
@@ -74,6 +72,8 @@ type orders struct {
 	// resume is the last pending release a compensation turn tried; the next
 	// turn starts after it.
 	resume string
+	// queue is the sorted snapshot of pending releases that turns take keys from; a turn refills it when it is empty.
+	queue []string
 	// outside runs a call to Inventory without the service lock; locked runs
 	// the compensation worker's turns under it.
 	outside func(context.Context, func())
@@ -137,23 +137,11 @@ func (d *orders) reset() {
 	d.pendingRelease = map[string]bool{}
 	d.refunds = map[string]refund{}
 	d.resume = ""
+	d.queue = nil
 	d.releasing = map[string]bool{}
 	d.placing = map[string]chan struct{}{}
 	d.epoch++
 	d.pageEpoch++
-}
-
-// owned lists the reservation keys the data still owns at Inventory, sorted.
-func (d *orders) owned() []string {
-	keys := slices.Collect(maps.Keys(d.pendingRelease))
-	keys = slices.AppendSeq(keys, maps.Keys(d.releasing))
-	for _, order := range d.list {
-		if key := d.reservations[order.ID]; key != "" && holdsStock(order.Status) {
-			keys = append(keys, key)
-		}
-	}
-	slices.Sort(keys)
-	return slices.Compact(keys)
 }
 
 // reindex rebuilds the position index from the list.

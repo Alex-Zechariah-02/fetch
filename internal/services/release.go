@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -15,6 +16,8 @@ const (
 	retryBatch      = 32
 	cleanupTimeout  = 3 * time.Second
 	maxReleaseDelay = 30 * time.Second
+	// releaseWorkers bounds the releases of one turn in flight at once.
+	releaseWorkers = 8
 )
 
 type refund struct {
@@ -101,6 +104,19 @@ func (d *orders) settle(ctx context.Context, keys []string, deadline time.Time) 
 	}
 }
 
+// owned lists the reservation keys the data still owns at Inventory, sorted.
+func (d *orders) owned() []string {
+	keys := slices.Collect(maps.Keys(d.pendingRelease))
+	keys = slices.AppendSeq(keys, maps.Keys(d.releasing))
+	for _, order := range d.list {
+		if key := d.reservations[order.ID]; key != "" && holdsStock(order.Status) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
 // pend queues key for the compensation worker, starting it when idle. No
 // maximum: each entry is one reservation Inventory may still hold.
 func (d *orders) pend(key string) {
@@ -111,9 +127,10 @@ func (d *orders) pend(key string) {
 	}
 }
 
-// retry gives pending releases each a turn, draining successful batches
-// without delay and backing off after a failed or already-in-flight turn,
-// stopping when no keys remain or Orders closes.
+// retry gives pending releases each a turn whose releases run concurrently,
+// at most releaseWorkers at once, draining successful batches without delay
+// and backing off after a failed or already-in-flight turn, stopping when no
+// keys remain or Orders closes.
 func (d *orders) retry() {
 	delay := time.Second
 	for {
@@ -121,29 +138,35 @@ func (d *orders) retry() {
 			return
 		}
 		settled, tried, pending := true, false, false
+		var epoch int
+		var turn []string
 		d.locked(func() {
-			epoch := d.epoch
-			turn := d.turn()
-			for _, key := range turn {
-				if d.stopped() {
-					d.retrying = false
-					return
-				}
-				if d.epoch != epoch {
-					break
-				}
-				if d.releasing[key] {
-					continue
-				}
-				tried = true
-				if !d.release(context.Background(), key, time.Now().Add(cleanupTimeout)) {
-					settled = false
-				}
-			}
-			pending = len(d.pendingRelease) > 0
-			d.retrying = pending
+			epoch = d.epoch
+			turn = d.turn()
 		})
-		if !pending {
+		var group sync.WaitGroup
+		slots := make(chan struct{}, releaseWorkers)
+		for _, key := range turn {
+			slots <- struct{}{}
+			group.Go(func() {
+				defer func() { <-slots }()
+				d.locked(func() {
+					if d.stopped() || d.epoch != epoch || d.releasing[key] {
+						return
+					}
+					tried = true
+					if !d.release(context.Background(), key, time.Now().Add(cleanupTimeout)) {
+						settled = false
+					}
+				})
+			})
+		}
+		group.Wait()
+		d.locked(func() {
+			pending = len(d.pendingRelease) > 0
+			d.retrying = pending && !d.stopped()
+		})
+		if d.stopped() || !pending {
 			return
 		}
 		if settled && tried {
@@ -161,7 +184,7 @@ func (d *orders) retry() {
 	}
 }
 
-// stopped reports whether Orders is closing, so close waits for one release at most.
+// stopped reports whether Orders is closing, so close waits for at most releaseWorkers releases.
 func (d *orders) stopped() bool {
 	select {
 	case <-d.stop:
@@ -171,15 +194,26 @@ func (d *orders) stopped() bool {
 	}
 }
 
-// turn picks the next batch after the last key tried, so a reservation
+// turn takes the next batch of pending release keys from a sorted snapshot
+// refilled when empty, starting after the last key tried, so a reservation
 // Inventory keeps refusing never holds back the rest.
 func (d *orders) turn() []string {
-	keys := slices.Sorted(maps.Keys(d.pendingRelease))
-	start, found := slices.BinarySearch(keys, d.resume)
-	if found {
-		start++
+	if len(d.queue) == 0 {
+		keys := slices.Sorted(maps.Keys(d.pendingRelease))
+		start, found := slices.BinarySearch(keys, d.resume)
+		if found {
+			start++
+		}
+		d.queue = slices.Concat(keys[start:], keys[:start])
 	}
-	turn := slices.Concat(keys[start:], keys[:start])[:min(len(keys), retryBatch)]
+	turn := []string{}
+	for len(turn) < retryBatch && len(d.queue) > 0 {
+		key := d.queue[0]
+		d.queue = d.queue[1:]
+		if d.pendingRelease[key] {
+			turn = append(turn, key)
+		}
+	}
 	if len(turn) > 0 {
 		d.resume = turn[len(turn)-1]
 	}
