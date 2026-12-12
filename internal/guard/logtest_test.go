@@ -94,9 +94,18 @@ func count(rs []record, want kind) int {
 
 func waitUntil(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	for limit := time.Now().Add(10 * time.Second); !done(); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(limit) {
-			t.Fatalf("timed out waiting for %s", what)
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	limit := time.NewTimer(10 * time.Second)
+	defer limit.Stop()
+	for !done() {
+		select {
+		case <-tick.C:
+		case <-limit.C:
+			if !done() {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+			return
 		}
 	}
 }

@@ -190,8 +190,10 @@ func write(w http.ResponseWriter, res result, encoded []byte) {
 		w.Header().Set("Retry-After", strconv.Itoa(res.retryAfter))
 	}
 	w.WriteHeader(res.status)
-	// #nosec G705 G104 -- JSON sent with nosniff; a failed write means the client left
-	w.Write(encoded)
+	// #nosec G705 -- JSON sent with nosniff
+	if _, err := w.Write(encoded); err != nil {
+		return
+	}
 	// #nosec G104 -- a failed write means the client left after the status
 	if _, err := io.WriteString(w, newline); err != nil {
 		return

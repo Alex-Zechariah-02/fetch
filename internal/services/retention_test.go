@@ -47,7 +47,10 @@ func TestDroppedOrdersReleaseHeldStock(t *testing.T) {
 func TestFirstMartOrderSurvivesRetention(t *testing.T) {
 	t.Parallel()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders, Measure: true})
-	d := s.data.(*orders)
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
 	place := func(customer, merchant string) string {
 		id := fmt.Sprintf("ORD-%04d", d.next)
 		d.list = append(d.list, Order{ID: id, Customer: customer, Merchant: merchant, Status: "delivered"})

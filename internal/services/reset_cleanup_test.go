@@ -74,7 +74,10 @@ func TestResetWithInventoryDownKeepsReleasesPending(t *testing.T) {
 	t.Parallel()
 	url, released := inventoryReleases(t, http.StatusServiceUnavailable)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
-	d := s.data.(*orders)
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
 	var pending int
 	started := time.Now()
 	d.locked(func() {
@@ -95,7 +98,10 @@ func TestReleaseOfConsumedReservationSettles(t *testing.T) {
 	t.Parallel()
 	url, released := inventoryReleases(t, http.StatusConflict)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: url})
-	d := s.data.(*orders)
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
 	var settled bool
 	var pending int
 	d.locked(func() {

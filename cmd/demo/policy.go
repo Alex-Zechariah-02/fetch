@@ -5,6 +5,7 @@
 package main
 
 import (
+	"fmt"
 	"net/netip"
 	"strings"
 	"time"
@@ -86,9 +87,17 @@ const (
 // issued Fetch's certificate and the client certificate Fetch admits.
 const fetchProfile = "fetch"
 
-// mapSlice returns a policy document's list of object maps for key, or nil.
+// mapSlice returns a policy document's list of object maps for key, or nil
+// when the key is absent. A key of another type is a mistyped document.
 func mapSlice(doc map[string]any, key string) []map[string]any {
-	items, _ := doc[key].([]map[string]any)
+	value, present := doc[key]
+	if !present {
+		return nil
+	}
+	items, ok := value.([]map[string]any)
+	if !ok {
+		panic(fmt.Sprintf("the policy's %q is %T, not a list of maps", key, value))
+	}
 	return items
 }
 

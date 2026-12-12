@@ -66,6 +66,8 @@ func (g *Guard) limit(c *check, rule *rule) bool {
 		c.w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
 		c.refuse(stageRate, http.StatusTooManyRequests, codeRateLimited, "quota_exceeded")
 		return false
+	case full:
+		fallthrough
 	default:
 		g.capacity.Add(1)
 		c.w.Header().Set("Retry-After", strconv.FormatInt(max(wait, 1), 10))

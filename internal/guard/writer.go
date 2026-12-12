@@ -6,8 +6,6 @@ package guard
 
 import (
 	"errors"
-	"fmt"
-	"os"
 	"time"
 )
 
@@ -58,9 +56,6 @@ finish:
 	if l.file != nil {
 		err = errors.Join(err, l.trim(), l.file.Close())
 		l.file = nil
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "security log close failed: %v\n", err)
 	}
 	l.closeError = err
 }

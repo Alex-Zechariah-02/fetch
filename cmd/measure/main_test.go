@@ -130,7 +130,9 @@ func TestMeasurementRefusesIncompleteOrNonEquivalentAnswers(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Service", "orders")
 			if strings.HasPrefix(r.URL.Path, "/direct") {
-				w.Write([]byte(`{"balance_sen":10000}`))
+				if _, err := w.Write([]byte(`{"balance_sen":10000}`)); err != nil {
+					t.Error(err)
+				}
 				return
 			}
 			w.Header().Set("X-Request-Id", "synthetic-reference")

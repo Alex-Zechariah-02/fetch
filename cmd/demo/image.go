@@ -100,14 +100,21 @@ const adminWait = 30 * time.Second
 // awaitAdmin returns the gateway's state once its Admin API answers, or the
 // last failure when it has not answered within adminWait.
 func awaitAdmin(admin *adminClient) (string, error) {
-	deadline := time.Now().Add(adminWait)
+	deadline := time.NewTimer(adminWait)
+	defer deadline.Stop()
+	// One probe a second keeps the wait responsive without hammering a gateway that is starting.
+	probe := time.NewTicker(time.Second)
+	defer probe.Stop()
 	for {
 		mode, err := admin.health()
-		if err == nil || time.Now().After(deadline) {
+		if err == nil {
 			return mode, err
 		}
-		// One probe a second keeps the wait responsive without hammering a gateway that is starting.
-		time.Sleep(time.Second)
+		select {
+		case <-deadline.C:
+			return mode, err
+		case <-probe.C:
+		}
 	}
 }
 

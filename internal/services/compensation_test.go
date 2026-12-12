@@ -58,7 +58,10 @@ func TestCompensationReachesEveryPendingRelease(t *testing.T) {
 func TestCompensationTurnWithNothingPending(t *testing.T) {
 	t.Parallel()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
-	d := s.data.(*orders)
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
 	d.locked(func() {
 		d.resume = "released"
 		if turn := d.turn(); len(turn) != 0 || d.resume != "released" {
