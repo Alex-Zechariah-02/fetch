@@ -137,21 +137,25 @@ func (l *securityLog) setAside() (string, error) {
 	}
 }
 
+// nameFolders are the folders a rotated name must be free in: the log folder
+// and the resolved archive folder. An archive folder that does not resolve
+// (missing, a link loop, a file in its path) takes no name.
+func (l *securityLog) nameFolders() []string {
+	dirs := []string{filepath.Dir(l.path)}
+	if l.archive == nil {
+		return dirs
+	}
+	dir, err := resolveFolder(l.archive.dir)
+	if err != nil {
+		return dirs
+	}
+	return append(dirs, dir)
+}
+
 // taken reports whether a rotated file of that name exists in the log or
 // archive folder, plain or compressed.
 func (l *securityLog) taken(name string) (bool, error) {
-	dirs := []string{filepath.Dir(l.path)}
-	if l.archive != nil {
-		// A missing archive folder holds no name.
-		dir, err := resolveFolder(l.archive.dir)
-		switch {
-		case err == nil:
-			dirs = append(dirs, dir)
-		case !errors.Is(err, fs.ErrNotExist):
-			return false, err
-		}
-	}
-	for _, dir := range dirs {
+	for _, dir := range l.nameFolders() {
 		for _, candidate := range []string{name, name + packedSuffix} {
 			_, err := os.Lstat(filepath.Join(dir, candidate))
 			if err == nil {
