@@ -1,5 +1,5 @@
-// Operator commands of the demo tool: Fetch sign-ins, bounded attack traffic,
-// policy export and staging.
+// Operator commands of the demo tool: bounded attack traffic, policy export
+// and staging.
 
 package main
 
@@ -20,8 +20,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
 const (
@@ -30,59 +28,11 @@ const (
 	maxFlood   = 10_000
 )
 
-var errUnreadableReply = errors.New("Accounts answered the sign-in with no readable reply")
-var errIncompleteReply = errors.New("Accounts answered the sign-in without a token or expires_at")
 var errScenarioChoice = errors.New("choose flood-search, flood-login or flood-orders")
 var errFloodCount = fmt.Errorf("use a count from 1 to %d", maxFlood)
 var errLoopbackSource = errors.New("use an IPv4 loopback source")
 var errPolicyChoice = errors.New("choose policy export or policy stage")
 var errPolicyFile = errors.New("an output or input file is required")
-
-func accountLogin(origin, email string) (string, time.Time, error) {
-	// Five seconds: an Accounts that does not answer fails the sign-in instead of hanging.
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: refuseRedirect}
-	defer client.CloseIdleConnections()
-	return loginWithClient(client, origin, email, "")
-}
-
-func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-// loginWithClient signs email in at the Accounts at origin; visitor, when
-// not empty, is the client address X-Forwarded-For names.
-func loginWithClient(client *http.Client, origin, email, visitor string) (token string, expires time.Time, err error) {
-	request, err := http.NewRequest(http.MethodPost, origin+"/accounts/login", bytes.NewReader(marshal(map[string]string{"email": email, "password": "FetchDemo2026!"})))
-	if err != nil {
-		return "", time.Time{}, err
-	}
-	request.GetBody = nil
-	request.Header.Set("Content-Type", "application/json")
-	if visitor != "" {
-		request.Header.Set("X-Forwarded-For", visitor)
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("Accounts did not answer: %w", err)
-	}
-	defer func() { err = errors.Join(err, response.Body.Close()) }()
-	var reply struct {
-		Token   string        `json:"token"`
-		Expires time.Time     `json:"expires_at"`
-		User    services.User `json:"user"`
-	}
-	if response.StatusCode != http.StatusOK {
-		return "", time.Time{}, fmt.Errorf("Accounts refused the sign-in (status %d)", response.StatusCode)
-	}
-	// At most 64 KiB of a sign-in reply is decoded; a cut-off answer or an unknown member fails the sign-in.
-	decoder := json.NewDecoder(io.LimitReader(response.Body, loginLimit))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&reply); err != nil {
-		return "", time.Time{}, fmt.Errorf("%w: %w", errUnreadableReply, err)
-	}
-	if reply.Token == "" || reply.Expires.IsZero() {
-		return "", time.Time{}, errIncompleteReply
-	}
-	return reply.Token, reply.Expires, nil
-}
 
 // attack sends one scenario's requests to the demonstration's gateway from
 // another loopback source address, or with -target to a gateway on another

@@ -196,8 +196,12 @@ func login(client *http.Client, origin, email string) (string, error) {
 	readErr = errors.Join(readErr, response.Body.Close())
 	var reply struct {
 		Token string `json:"token"`
+		User  struct {
+			Email string `json:"email"`
+		} `json:"user"`
 	}
-	if readErr != nil || len(body) > loginLimit || response.StatusCode != http.StatusOK || json.Unmarshal(body, &reply) != nil || reply.Token == "" {
+	// A profile for another account would compare two wallets under one label.
+	if readErr != nil || len(body) > loginLimit || response.StatusCode != http.StatusOK || json.Unmarshal(body, &reply) != nil || reply.Token == "" || reply.User.Email != email {
 		return "", errors.New("Accounts login failed; no measurement emitted")
 	}
 	return reply.Token, nil

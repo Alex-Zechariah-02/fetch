@@ -52,7 +52,7 @@ func accountsServer(t *testing.T, folder string, visitors *sync.Map) *httptest.S
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t-" + body.Email, "expires_at": time.Now().Add(maxTokenTTL)}); err != nil {
+		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t-" + body.Email, "expires_at": time.Now().Add(maxTokenTTL), "user": map[string]string{"email": body.Email}}); err != nil {
 			t.Error(err)
 		}
 	}))
@@ -180,7 +180,7 @@ func TestSignAllSendsNoSignInAfterARefusal(t *testing.T) {
 			return
 		}
 		<-release
-		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t", "expires_at": time.Now().Add(maxTokenTTL)}); err != nil {
+		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t", "expires_at": time.Now().Add(maxTokenTTL), "user": map[string]string{"email": body.Email}}); err != nil {
 			t.Error(err)
 		}
 	}))

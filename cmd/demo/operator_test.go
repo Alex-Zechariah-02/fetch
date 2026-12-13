@@ -31,7 +31,7 @@ func TestOrderFloodUsesASeparateCustomerAccount(t *testing.T) {
 			}
 			signedIn <- body.Email
 			w.Header().Set("Content-Type", "application/json")
-			if _, err := w.Write([]byte(`{"token":"controlled-token","expires_at":"2099-01-01T00:00:00Z"}`)); err != nil {
+			if _, err := w.Write([]byte(`{"token":"controlled-token","expires_at":"2099-01-01T00:00:00Z","user":{"email":"` + body.Email + `"}}`)); err != nil {
 				t.Error(err)
 				return
 			}

@@ -202,3 +202,22 @@ func literal(expr ast.Expr) string {
 	}
 	return text
 }
+
+// A sign-in answered with another account's profile fails, so one
+// measurement never compares two wallets under one account's label.
+func TestLoginRefusesAnotherAccountsProfile(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := w.Write([]byte(`{"token":"t","expires_at":"2099-01-01T00:00:00Z","user":{"email":"customer2@fetch.test"}}`)); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	if _, err := login(server.Client(), server.URL, "customer1@fetch.test"); err == nil {
+		t.Fatal("a reply for another account gave a token")
+	}
+	if _, err := login(server.Client(), server.URL, "customer2@fetch.test"); err != nil {
+		t.Fatalf("a reply for the account itself: %v", err)
+	}
+}
