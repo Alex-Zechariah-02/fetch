@@ -233,6 +233,26 @@ func TestRepeatedReleaseAnswersHeld(t *testing.T) {
 	}
 }
 
+func TestResetReleasesHeldReservation(t *testing.T) {
+	t.Parallel()
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
+	body := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
+	if w := ownerRequest(s, "POST", "/internal/reservations", body, "reset-held-reservation-01", firstOwner); w.Code != http.StatusOK {
+		t.Fatalf("reservation: %d %s", w.Code, w.Body)
+	}
+	if w := controlAnswer(s, http.MethodPost, "/reset"); w.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", w.Code, w.Body)
+	}
+	w := ownerRequest(s, "DELETE", "/internal/reservations/reset-held-reservation-01", "", "", "")
+	var answer struct {
+		Held bool `json:"held"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &answer) != nil || !answer.Held {
+		t.Fatalf("release after reset: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestResetKeepsReleaseTombstone(t *testing.T) {
 	t.Parallel()
 	secrets := newSecrets()

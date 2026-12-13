@@ -208,6 +208,8 @@ func (d *inventory) release(key string) result {
 }
 
 // tombstones keeps each remembered release tombstone, with its arrival time, so a prepare delayed past a reset still finds it.
+// A reservation the reset finds held is released by the reset: it becomes a tombstone that freed its hold, so a later
+// release answers held and Orders refunds what it owes.
 func (d *inventory) tombstones() (map[string]reservation, arrivals) {
 	kept := map[string]reservation{}
 	recent := measured(d.measure, 0)
@@ -221,6 +223,17 @@ func (d *inventory) tombstones() (map[string]reservation, arrivals) {
 		kept[arrival.key] = entry
 		recent.keys = append(recent.keys, arrival)
 		recent.bytes += arrival.size
+	}
+	now := time.Now()
+	for key, entry := range d.reservations {
+		if entry.state != reservationHeld {
+			continue
+		}
+		entry.state, entry.freed, entry.stocked = reservationReleased, true, nil
+		kept[key] = entry
+		size := reservationSize(len(entry.response.Items))
+		recent.keys = append(recent.keys, arrival{key, now, size})
+		recent.bytes += size
 	}
 	return kept, recent
 }
