@@ -56,6 +56,7 @@ func answer(w http.ResponseWriter, status int, c code) {
 		header.Set("Retry-After", "1")
 	}
 	w.WriteHeader(status)
-	// #nosec G104 -- a failed write means the client left after the status
-	w.Write(c.body)
+	if _, err := w.Write(c.body); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }

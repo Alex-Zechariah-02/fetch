@@ -32,7 +32,8 @@ func (g *Guard) Status(w http.ResponseWriter, _ *http.Request) {
 		fields["log_archive_bytes"] = r.stored.Load()
 		fields["log_archive_budget_bytes"] = r.budget
 		fields["log_pending_files"] = r.waiting.Load()
-		fields["log_free_bytes"] = map[string]int64{"log": r.freeLog.Load(), "archive": r.freeArchive.Load()}
+		log, archive := r.free.Load().bytes()
+		fields["log_free_bytes"] = map[string]int64{"log": log, "archive": archive}
 		fields["log_reserve_bytes"] = r.held.Load()
 		fields["log_evictions"] = r.evictions.Load()
 		fields["log_pressure_evictions"] = r.pressure.Load()
@@ -44,6 +45,7 @@ func (g *Guard) Status(w http.ResponseWriter, _ *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	// #nosec G104 -- a failed write means the client left after the status
-	w.Write(append(data, '\n'))
+	if _, err := w.Write(append(data, '\n')); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }

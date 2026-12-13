@@ -91,7 +91,7 @@ func TestLogOpenerErrorFailsOpen(t *testing.T) {
 	}
 }
 
-// measure populates both freeLog and freeArchive even when archive shares live.
+// measure reads both free spaces even when archive shares live.
 func TestMeasureRecordsBothFreeSpacesWhenSameDir(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -100,8 +100,9 @@ func TestMeasureRecordsBothFreeSpacesWhenSameDir(t *testing.T) {
 	if err := r.measure(diskOf); err != nil {
 		t.Fatal(err)
 	}
-	if r.freeLog.Load() != r.freeArchive.Load() || r.freeLog.Load() <= 0 {
-		t.Fatalf("freeLog=%d freeArchive=%d, want both positive and equal", r.freeLog.Load(), r.freeArchive.Load())
+	log, archive := r.free.Load().bytes()
+	if log != archive || log <= 0 {
+		t.Fatalf("log free %d, archive free %d, want both positive and equal", log, archive)
 	}
 }
 
@@ -130,11 +131,12 @@ func TestMeasureUsesOneObservationForEachDirectory(t *testing.T) {
 			if shared {
 				wantArchive = 99
 			}
-			if got := r.freeLog.Load(); got != 99 {
-				t.Fatalf("live free bytes %d, want 99", got)
+			logFree, archiveFree := r.free.Load().bytes()
+			if logFree != 99 {
+				t.Fatalf("live free bytes %d, want 99", logFree)
 			}
-			if got := r.freeArchive.Load(); got != wantArchive {
-				t.Fatalf("archive free bytes %d, want %d", got, wantArchive)
+			if archiveFree != wantArchive {
+				t.Fatalf("archive free bytes %d, want %d", archiveFree, wantArchive)
 			}
 		})
 	}

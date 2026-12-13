@@ -44,7 +44,7 @@ type archiver struct {
 	pause                 time.Duration             // how long a reserve is not made again after release
 	usable                atomic.Bool
 	stored, waiting, held atomic.Int64
-	freeLog, freeArchive  atomic.Int64
+	free                  atomic.Pointer[freeSpace] // the last disk reading; nil before the first
 	evictions, pressure   atomic.Int64
 }
 
@@ -58,8 +58,6 @@ func newArchiver(l *securityLog, s Storage, pause time.Duration) *archiver {
 		l.evictReservePath = evictReserveName(l.path)
 	}
 	r.usable.Store(true)
-	r.freeLog.Store(-1)
-	r.freeArchive.Store(-1)
 	return r
 }
 
