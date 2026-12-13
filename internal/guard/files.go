@@ -6,7 +6,10 @@ package guard
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -53,9 +56,9 @@ func (f logFile) path() string  { return filepath.Join(f.dir, f.name) }
 func (f logFile) plain() string { return strings.TrimSuffix(f.name, packedSuffix) }
 
 // rotatedFiles lists the rotated files of active in its folder and in
-// archive ("" for none), oldest first, one per plain name (the original
-// while both copies exist). Live copies win ties so an interrupted move
-// can finish. A missing archive adds nothing.
+// archive ("" for none), oldest first, one per plain name as merge
+// decides. Live copies come first so an interrupted move can finish. A
+// missing archive adds nothing.
 func rotatedFiles(active, archive string) ([]logFile, error) {
 	files, err := listRotated(filepath.Dir(active), filepath.Base(active))
 	if err != nil {
@@ -77,7 +80,61 @@ func rotatedFiles(active, archive string) ([]logFile, error) {
 		}
 		return cmp.Or(olderFirst(a, b), cmp.Compare(packed(a), packed(b)))
 	})
-	return slices.CompactFunc(files, func(a, b logFile) bool { return a.plain() == b.plain() }), nil
+	return merge(files), nil
+}
+
+// merge keeps one entry per plain name within a folder, and one across
+// folders only for copies of the same content (an interrupted move): a
+// different archived file of that name still counts toward the archive's
+// bound.
+func merge(files []logFile) []logFile {
+	kept := map[string]logFile{}
+	return slices.DeleteFunc(files, func(f logFile) bool {
+		k, found := kept[f.plain()]
+		if !found {
+			kept[f.plain()] = f
+			return false
+		}
+		return f.dir == k.dir || sameContent(k, f)
+	})
+}
+
+// sameContent reports whether f holds the same content as kept: packed
+// files by their stored bytes, a packed file against a plain kept by the
+// original's digest in its header. An unreadable file answers false, so
+// both copies count toward their folders' bounds.
+func sameContent(kept, f logFile) bool {
+	if !f.packed {
+		return false
+	}
+	sum, err := digest(kept.path())
+	if err != nil {
+		return false
+	}
+	if kept.packed {
+		other, err := digest(f.path())
+		return err == nil && sum == other
+	}
+	r, err := header(f.path())
+	return err == nil && sum == r.Digest
+}
+
+// digest is the hex SHA-256 of the file's stored bytes: for a packed
+// file, of the compressed file itself, not of the original it holds.
+func digest(path string) (sum string, err error) {
+	// #nosec G304 -- a file listed in the configured security log folders
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
+	h := sha256.New()
+	if _, err := io.Copy(h, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // listArchived lists the rotated files of base in the resolved archive
