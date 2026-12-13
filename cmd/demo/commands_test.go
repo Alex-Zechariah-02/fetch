@@ -72,7 +72,8 @@ func TestSignInFailureNamesTheCheck(t *testing.T) {
 	t.Parallel()
 	for body, want := range map[string]error{
 		`{"token":`: errUnreadableReply,
-		`{"token":"","expires_at":"2026-11-19T00:00:00Z"}`: errIncompleteReply,
+		`{"token":"","expires_at":"2026-11-19T00:00:00Z"}`:                          errIncompleteReply,
+		`{"token":"t","expires_at":"2026-11-19T00:00:00Z","user":{},"session":"s"}`: errUnreadableReply,
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			writeAnswer(t, w, body)

@@ -20,6 +20,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
 const (
@@ -63,14 +65,17 @@ func loginWithClient(client *http.Client, origin, email, visitor string) (token 
 	}
 	defer func() { err = errors.Join(err, response.Body.Close()) }()
 	var reply struct {
-		Token   string    `json:"token"`
-		Expires time.Time `json:"expires_at"`
+		Token   string        `json:"token"`
+		Expires time.Time     `json:"expires_at"`
+		User    services.User `json:"user"`
 	}
 	if response.StatusCode != http.StatusOK {
 		return "", time.Time{}, fmt.Errorf("Accounts refused the sign-in (status %d)", response.StatusCode)
 	}
-	// At most 64 KiB of a sign-in reply is decoded; a cut-off answer fails the sign-in.
-	if err := json.NewDecoder(io.LimitReader(response.Body, loginLimit)).Decode(&reply); err != nil {
+	// At most 64 KiB of a sign-in reply is decoded; a cut-off answer or an unknown member fails the sign-in.
+	decoder := json.NewDecoder(io.LimitReader(response.Body, loginLimit))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&reply); err != nil {
 		return "", time.Time{}, fmt.Errorf("%w: %w", errUnreadableReply, err)
 	}
 	if reply.Token == "" || reply.Expires.IsZero() {
