@@ -30,13 +30,11 @@ func (d *inventory) reset() {
 		merchant, _ := d.merchant(stock.Item.Merchant)
 		d.haystacks[i] = strings.ToLower(stock.Item.Name + " " + stock.Item.Description + " " + merchant.Name)
 	}
-	d.reservations = map[string]reservation{}
-	d.held = 0
-	d.limit = maxHeld
 	// Held reservations stay out of recent, which remembers completed
 	// identities for at least one minute in every mode.
-	d.recent = measured(d.measure, 0)
-	d.recent.life = releaseWindow
+	d.reservations, d.recent = d.tombstones()
+	d.held = 0
+	d.limit = maxHeld
 }
 func (d *inventory) snapshot() any {
 	return struct {

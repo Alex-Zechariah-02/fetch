@@ -213,3 +213,41 @@ func TestReservationOwnerHeaderRequired(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatedReleaseAnswersHeld(t *testing.T) {
+	t.Parallel()
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
+	body := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
+	if w := ownerRequest(s, "POST", "/internal/reservations", body, "release-repeat-01", firstOwner); w.Code != http.StatusOK {
+		t.Fatalf("reservation: %d %s", w.Code, w.Body)
+	}
+	for i := range 2 {
+		w := ownerRequest(s, "DELETE", "/internal/reservations/release-repeat-01", "", "", "")
+		var answer struct {
+			Held bool `json:"held"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &answer) != nil || !answer.Held {
+			t.Fatalf("release %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+}
+
+func TestResetKeepsReleaseTombstone(t *testing.T) {
+	t.Parallel()
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
+	if w := ownerRequest(s, "DELETE", "/internal/reservations/reset-tombstone-01", "", "", ""); w.Code != http.StatusOK {
+		t.Fatalf("release: %d %s", w.Code, w.Body)
+	}
+	if w := controlAnswer(s, http.MethodPost, "/reset"); w.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", w.Code, w.Body)
+	}
+	body := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
+	if w := ownerRequest(s, "POST", "/internal/reservations", body, "reset-tombstone-01", firstOwner); w.Code != http.StatusConflict {
+		t.Fatalf("reservation on a kept tombstone: %d %s", w.Code, w.Body)
+	}
+	if d := inventoryData(t, s); d.item("ITM-501").Reserved != 0 {
+		t.Fatalf("delayed prepare reserved %d", d.item("ITM-501").Reserved)
+	}
+}

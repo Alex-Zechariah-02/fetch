@@ -68,6 +68,8 @@ type reservation struct {
 	response reservationResult
 	state    reservationState
 	owner    string
+	// freed: the release that made this tombstone returned held stock.
+	freed bool
 }
 
 func validOwner(owner string) bool {
@@ -180,6 +182,9 @@ func (d *inventory) release(key string) result {
 	if found && entry.state == reservationCommitted {
 		return failure(http.StatusConflict, "invalid_transition", "This reservation was already consumed.", "")
 	}
+	if found && entry.state == reservationReleased {
+		return result{status: http.StatusOK, body: map[string]any{"released": true, "held": entry.freed}}
+	}
 	wasHeld := found && entry.state == reservationHeld
 	if wasHeld {
 		for _, line := range entry.stocked {
@@ -188,6 +193,7 @@ func (d *inventory) release(key string) result {
 	}
 	// A release may arrive before a timed-out prepare. Keep a tombstone so
 	// that delayed request cannot reserve orphaned stock afterwards.
+	entry.freed = wasHeld
 	entry.state = reservationReleased
 	d.reservations[key] = entry
 	if wasHeld {
@@ -199,6 +205,24 @@ func (d *inventory) release(key string) result {
 		}
 	}
 	return result{status: http.StatusOK, body: map[string]any{"released": true, "held": wasHeld}}
+}
+
+// tombstones keeps each remembered release tombstone, with its arrival time, so a prepare delayed past a reset still finds it.
+func (d *inventory) tombstones() (map[string]reservation, arrivals) {
+	kept := map[string]reservation{}
+	recent := measured(d.measure, 0)
+	recent.life = releaseWindow
+	for _, arrival := range d.recent.keys[d.recent.head:] {
+		entry, found := d.reservations[arrival.key]
+		if !found || entry.state != reservationReleased {
+			continue
+		}
+		entry.stocked = nil
+		kept[arrival.key] = entry
+		recent.keys = append(recent.keys, arrival)
+		recent.bytes += arrival.size
+	}
+	return kept, recent
 }
 
 func (d *inventory) reconcile(body []byte) result {
