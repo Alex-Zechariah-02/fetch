@@ -73,9 +73,6 @@ func certs(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := addImageFiles(folders["gateway"], fetch); err != nil {
-		return err
-	}
 	if err := writeFolders(*out, folders); err != nil {
 		return err
 	}
@@ -170,8 +167,8 @@ func isDNSName(name string) bool {
 }
 
 // deploymentFiles makes the CA, the three certificates, the Accounts signing
-// key pair and the gateway's assertion key pair, keyed by folder and file
-// name.
+// key pair, the gateway's assertion key pair and the gateway image files,
+// keyed by folder and file name.
 func deploymentFiles(fetch netip.Addr, gatewayIPs []net.IP, gatewayDNS []string, now time.Time) (map[string]map[string][]byte, error) {
 	// P-256 for the CA and every certificate key: short keys and one curve throughout.
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -229,9 +226,13 @@ func deploymentFiles(fetch netip.Addr, gatewayIPs []net.IP, gatewayDNS []string,
 		return nil, err
 	}
 	caPEM := pemBlock("CERTIFICATE", caDER)
+	gateway := map[string][]byte{caFile: caPEM, clientCertFile: client, clientKeyFile: clientKey, dataCertFile: data, dataKeyFile: dataKey, publicKeyFile: verifying, assertionKeyFile: asserting}
+	if err := addImageFiles(gateway, fetch); err != nil {
+		return nil, err
+	}
 	return map[string]map[string][]byte{
 		"fetch":   {caFile: caPEM, serverCertFile: server, serverKeyFile: serverKey, privateKeyFile: signing, assertionSetFile: assertionSet},
-		"gateway": {caFile: caPEM, clientCertFile: client, clientKeyFile: clientKey, dataCertFile: data, dataKeyFile: dataKey, publicKeyFile: verifying, assertionKeyFile: asserting},
+		"gateway": gateway,
 	}, nil
 }
 

@@ -226,9 +226,6 @@ func writeDeployment(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := addImageFiles(folders["gateway"], fetch); err != nil {
-		t.Fatal(err)
-	}
 	dir := filepath.Join(t.TempDir(), name)
 	for folder, files := range folders {
 		if err := os.MkdirAll(filepath.Join(dir, folder), 0o700); err != nil {

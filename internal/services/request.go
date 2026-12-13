@@ -54,24 +54,20 @@ const maxDepth = 16
 // service contracts' names only, and one meaning for every reader.
 func strictObject(data []byte) bool {
 	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return false
+	}
 	// names holds each open level's member names; nil for an array.
-	var names [][]string
-	expectName := false
-	first := true
+	names := [][]string{{}}
+	expectName := true
 	for {
 		token, err := decoder.Token()
 		if err == io.EOF {
-			return !first && len(names) == 0
+			return len(names) == 0
 		}
 		// Nothing may follow the one object, and null is refused.
-		if err != nil || token == nil || !first && len(names) == 0 {
+		if err != nil || token == nil || len(names) == 0 {
 			return false
-		}
-		if first {
-			if delim, ok := token.(json.Delim); !ok || delim != '{' {
-				return false
-			}
-			first = false
 		}
 		top := len(names) - 1
 		if expectName {

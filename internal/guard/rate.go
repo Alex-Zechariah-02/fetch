@@ -5,6 +5,7 @@
 package guard
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
@@ -89,8 +90,7 @@ func (q *expiry) pop() *counter {
 	top := old[0]
 	last := len(old) - 1
 	q.swap(0, last)
-	old[last] = nil
-	*q = old[:last]
+	*q = slices.Delete(old, last, len(old))
 	if len(*q) > 0 {
 		q.down(0)
 	}

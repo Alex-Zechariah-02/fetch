@@ -214,6 +214,9 @@ func measure(client *http.Client, conditions []condition, subject string, sample
 		return measurement{}, err
 	}
 	times := make([][]float64, len(conditions))
+	for i := range times {
+		times[i] = make([]float64, 0, samples)
+	}
 	// One balance for the whole run: every answer of every round is the same wallet.
 	var balance *int64
 	for round := 0; round < samples+warmupRounds; round++ {
@@ -250,7 +253,8 @@ func measure(client *http.Client, conditions []condition, subject string, sample
 }
 
 func summarize(values []float64) latency {
-	ordered := slices.Clone(values)
+	ordered := make([]float64, len(values))
+	copy(ordered, values)
 	slices.Sort(ordered)
 	sum := 0.0
 	for _, value := range values {

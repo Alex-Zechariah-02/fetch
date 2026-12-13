@@ -160,7 +160,7 @@ func decodeJSON(data []byte) (any, string) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	var stack []*container
+	stack := make([]container, 0, maxDepth)
 	values := 0
 	for {
 		token, err := decoder.Token()
@@ -169,7 +169,7 @@ func decodeJSON(data []byte) (any, string) {
 		}
 		var top *container
 		if len(stack) > 0 {
-			top = stack[len(stack)-1]
+			top = &stack[len(stack)-1]
 		}
 		if delim, isDelim := token.(json.Delim); top != nil && top.kind == object && top.phase == expectName && (!isDelim || delim != '}') {
 			name, ok := token.(string)
@@ -190,7 +190,7 @@ func decodeJSON(data []byte) (any, string) {
 				if values > maxValues || len(stack) == maxDepth {
 					return nil, "limit_exceeded"
 				}
-				opened := &container{kind: array, phase: expectValue, items: []any{}}
+				opened := container{kind: array, phase: expectValue, items: []any{}}
 				if t == '{' {
 					opened.kind = object
 					opened.phase = expectName
@@ -200,12 +200,13 @@ func decodeJSON(data []byte) (any, string) {
 				continue
 			}
 			values-- // a closing delimiter is not a new value
+			closed := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			switch top.kind {
+			switch closed.kind {
 			case object:
-				value = top.members
+				value = closed.members
 			case array:
-				value = top.items
+				value = closed.items
 			}
 		case json.Number:
 			if values > maxValues {
@@ -227,7 +228,7 @@ func decodeJSON(data []byte) (any, string) {
 			}
 			return value, ""
 		}
-		parent := stack[len(stack)-1]
+		parent := &stack[len(stack)-1]
 		switch parent.kind {
 		case object:
 			parent.members[parent.name] = value
