@@ -94,9 +94,11 @@ func TestRetentionSettlesUnknownWalletDelivery(t *testing.T) {
 		name    string
 		commit  bool
 		balance string
+		forget  bool
 	}{
 		{name: "held", balance: `"balance_sen":10000`},
 		{name: "consumed", commit: true, balance: `"balance_sen":4620`},
+		{name: "forgotten", commit: true, forget: true, balance: `"balance_sen":4620`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -121,6 +123,11 @@ func TestRetentionSettlesUnknownWalletDelivery(t *testing.T) {
 			pickedUp(t, orders)
 			if w := orderAction(orders, "deliver", "rider-01", "RIDER"); w.Code != http.StatusServiceUnavailable {
 				t.Fatalf("delivery with an unknown outcome: %d %s", w.Code, w.Body)
+			}
+			if tc.forget {
+				if w := controlAnswer(stock, http.MethodPost, "/reset"); w.Code != http.StatusOK {
+					t.Fatalf("Inventory reset: %d %s", w.Code, w.Body)
+				}
 			}
 			almostRetained(t, orders)
 			if w := testCheckout(orders, cashCheckout); w.Code != http.StatusCreated {

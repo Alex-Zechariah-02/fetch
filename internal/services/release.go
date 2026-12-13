@@ -63,12 +63,14 @@ func (d *orders) release(ctx context.Context, key string, deadline time.Time) bo
 	d.releasing[key] = true
 	epoch := d.epoch
 	status := 0
+	var answer []byte
 	d.outside(detached, func() {
 		for range 2 {
-			code, _, err := d.inventory.call(cleanup, "DELETE", "/internal/reservations/"+key, nil, key)
+			code, data, err := d.inventory.call(cleanup, "DELETE", "/internal/reservations/"+key, nil, key)
 			// A 409 says the delivery consumed the stock before the release.
 			if err == nil && (code == http.StatusOK || code == http.StatusConflict) {
 				status = code
+				answer = data
 				return
 			}
 			if cleanup.Err() != nil {
@@ -84,12 +86,25 @@ func (d *orders) release(ctx context.Context, key string, deadline time.Time) bo
 		d.pend(key)
 		return false
 	}
-	if payment, found := d.refunds[key]; found && status == http.StatusOK {
+	if payment, found := d.refunds[key]; found && status == http.StatusOK && releasedHold(answer) {
 		d.wallets[payment.customer] += payment.amount
 	}
 	delete(d.refunds, key)
 	delete(d.pendingRelease, key)
 	return true
+}
+
+// releasedHold reports that Inventory released a held reservation. Inventory
+// also answers 200 for a key it no longer knows, whose stock a lost commit
+// answer may have consumed.
+func releasedHold(data []byte) bool {
+	var answer struct {
+		Held bool `json:"held"`
+	}
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return false
+	}
+	return answer.Held
 }
 
 // settle shares one deadline across the releases so a reset can answer when

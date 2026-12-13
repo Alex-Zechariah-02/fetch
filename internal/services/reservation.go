@@ -198,7 +198,7 @@ func (d *inventory) release(key string) result {
 			delete(d.reservations, old)
 		}
 	}
-	return result{status: http.StatusOK, body: map[string]any{"released": true}}
+	return result{status: http.StatusOK, body: map[string]any{"released": true, "held": wasHeld}}
 }
 
 func (d *inventory) reconcile(body []byte) result {
