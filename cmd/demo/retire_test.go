@@ -41,7 +41,7 @@ func TestRetireReportsFailedFileRemoval(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(server.Close)
-	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	admin := adminAt(strings.TrimPrefix(server.URL, "http://"))
 	if _, err := changeKeys(dir, admin, "retire", "old"); err == nil || !errors.Is(err, errLeftover) {
 		t.Fatalf("retirement reported complete after the retired file could not be removed: %v", err)
 	}

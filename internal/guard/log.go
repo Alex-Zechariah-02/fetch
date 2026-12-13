@@ -62,9 +62,9 @@ const (
 
 var (
 	errLogFailed = errors.New("security log unavailable")
-	// errLogTimedOut is commit's error when its wait ended first; the
+	// errLogTimeout is commit's error when its wait ended first; the
 	// admission was withdrawn, or is written and superseded by the refusal.
-	errLogTimedOut = fmt.Errorf("%w: wait timed out", errLogFailed)
+	errLogTimeout = fmt.Errorf("%w: wait timed out", errLogFailed)
 )
 
 // securityLog owns its file: only run writes, rotates or closes it.
@@ -176,7 +176,7 @@ func (l *securityLog) commit(ctx context.Context, r *record) error {
 		return err
 	case <-ctx.Done():
 		state.CompareAndSwap(entryQueued, entryWithdrawn)
-		return errLogTimedOut
+		return errLogTimeout
 	}
 }
 

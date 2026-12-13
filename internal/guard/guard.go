@@ -250,7 +250,7 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	// superseded by this refusal of the same request.
 	if err := c.log.commit(r.Context(), &c.record); err != nil {
 		reason := "log_unavailable"
-		if errors.Is(err, errLogTimedOut) {
+		if errors.Is(err, errLogTimeout) {
 			reason = "log_timeout"
 		}
 		c.refuse(stageLog, http.StatusServiceUnavailable, codeUnavailable, reason)

@@ -228,14 +228,14 @@ var errDemoLock = errors.New("another demo command")
 // lockDemo holds dir's operator lock, so two demo commands never rewrite its
 // settings at once; a second one is refused at once. The caller closes it.
 func lockDemo(dir string) (*os.File, error) {
-	lock, err := lockEarlierDemoFile(filepath.Join(dir, lockFile))
+	lock, err := lockEarlierDemo(filepath.Join(dir, lockFile))
 	if err != nil {
 		return nil, fmt.Errorf("%w is changing %s: %w", errDemoLock, dir, err)
 	}
 	return lock, nil
 }
 
-func checkEarlierDemoForFresh(dir string) error {
+func checkEarlierDemo(dir string) error {
 	for _, name := range []string{identityFile, configFile, legacySecret} {
 		info, err := os.Lstat(filepath.Join(dir, name))
 		if err != nil || !info.Mode().IsRegular() {

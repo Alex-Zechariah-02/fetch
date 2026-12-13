@@ -64,7 +64,7 @@ func keys(args []string) error {
 	}
 	defer admin.signOut(os.Stderr)
 	if args[0] == "retire" {
-		warnRecentKeyUse(admin, kid, time.Now())
+		warnKeyUse(admin, kid, time.Now())
 	}
 	selected, err := changeKeys(dir, admin, args[0], kid)
 	if err == nil {
@@ -258,10 +258,10 @@ func removeRetired(dir, kid, public string) error {
 // within it may still have live tokens.
 const recentKeyUse = maxTokenTTL
 
-// warnRecentKeyUse warns, without stopping the retirement, when the gateway
+// warnKeyUse warns, without stopping the retirement, when the gateway
 // verified a token with the key recently: tokens it signed stop working once
 // it is retired. A failed read is reported, not treated as "unused".
-func warnRecentKeyUse(admin *adminClient, kid string, now time.Time) {
+func warnKeyUse(admin *adminClient, kid string, now time.Time) {
 	_, body, err := admin.send("GET", "/admin/keys", nil, nil, http.StatusOK)
 	var keys struct {
 		Items []keyUse `json:"items"`

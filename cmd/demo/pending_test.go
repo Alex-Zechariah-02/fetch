@@ -65,7 +65,7 @@ func TestFailedReloadLeavesPendingRotate(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(server.Close)
-	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	admin := adminAt(strings.TrimPrefix(server.URL, "http://"))
 	if _, err := changeKeys(dir, admin, "rotate", ""); err == nil || !errors.Is(err, errReloadUnconfirmed) {
 		t.Fatalf("failed reload: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestPendingRotateFinishesBeforeNewCommand(t *testing.T) {
 		w.WriteHeader(int(status.Load()))
 	}))
 	t.Cleanup(server.Close)
-	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	admin := adminAt(strings.TrimPrefix(server.URL, "http://"))
 	if _, err := changeKeys(dir, admin, "rotate", ""); err == nil {
 		t.Fatal("the interrupted rotation reported success")
 	}
@@ -138,7 +138,7 @@ func TestPendingConfigMismatchRefusesRecovery(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(server.Close)
-	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	admin := adminAt(strings.TrimPrefix(server.URL, "http://"))
 	_, err = changeKeys(dir, admin, "retire", "x")
 	var mismatch *pendingMismatch
 	if err == nil || !errors.As(err, &mismatch) || mismatch.dir != dir {
@@ -178,7 +178,7 @@ func TestPendingWithoutSettingsChangeIsRemoved(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(server.Close)
-	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	admin := adminAt(strings.TrimPrefix(server.URL, "http://"))
 	_, err = changeKeys(dir, admin, "retire", "unknown")
 	if err == nil || !errors.Is(err, errUnknownKey) {
 		t.Fatalf("requested retirement: %v", err)
@@ -207,7 +207,7 @@ func TestPendingRotateRefusesChangedSecret(t *testing.T) {
 		w.WriteHeader(int(status.Load()))
 	}))
 	t.Cleanup(server.Close)
-	admin := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	admin := adminAt(strings.TrimPrefix(server.URL, "http://"))
 	if _, err := changeKeys(dir, admin, "rotate", ""); err == nil {
 		t.Fatal("the interrupted rotation reported success")
 	}

@@ -19,10 +19,10 @@ import (
 // readSecretLine reads one line from the console without showing it. Input
 // that is not a console, such as a pipe, is read as it is: nothing shows it.
 func readSecretLine(prompt string) (string, error) {
-	return readSecretLineFrom(prompt, stdinLines)
+	return readSecretFrom(prompt, stdinLines)
 }
 
-func readSecretLineFrom(prompt string, r *bufio.Reader) (line string, err error) {
+func readSecretFrom(prompt string, r *bufio.Reader) (line string, err error) {
 	fmt.Print(prompt)
 	if r != stdinLines {
 		defer fmt.Println()
@@ -57,7 +57,7 @@ func interruptProcess(cmd *exec.Cmd) error {
 	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(pid))
 }
 
-func lockEarlierDemoFile(path string) (*os.File, error) {
+func lockEarlierDemo(path string) (*os.File, error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err

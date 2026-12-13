@@ -143,7 +143,7 @@ func TestKeyOperatorRefusalsAndUnconfirmedReload(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnprocessableEntity) }))
 	defer server.Close()
-	if _, err := changeKeys(dir, newAdminClientAt(strings.TrimPrefix(server.URL, "http://")), "rotate", ""); err == nil {
+	if _, err := changeKeys(dir, adminAt(strings.TrimPrefix(server.URL, "http://")), "rotate", ""); err == nil {
 		t.Fatal("unconfirmed reload reported success")
 	}
 	signing, err := os.ReadFile(filepath.Join(dir, signingFile))
@@ -193,7 +193,7 @@ func TestAdminUnknownWriteIsNotRetried(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	client := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	client := adminAt(strings.TrimPrefix(server.URL, "http://"))
 	defer client.client.CloseIdleConnections()
 	if _, _, err := client.send("GET", "/warm", nil, nil, http.StatusOK); err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestAdminDoesNotFollowWriteRedirect(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	client := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	client := adminAt(strings.TrimPrefix(server.URL, "http://"))
 	defer client.client.CloseIdleConnections()
 	if _, _, err := client.send("POST", "/write", nil, mutationHeaders(""), http.StatusOK); err == nil {
 		t.Error("operator followed a write redirect")
@@ -266,7 +266,7 @@ func TestAdminKeepsOnlyAWholeSession(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer server.Close()
-	client := newAdminClientAt(strings.TrimPrefix(server.URL, "http://"))
+	client := adminAt(strings.TrimPrefix(server.URL, "http://"))
 	defer client.client.CloseIdleConnections()
 	err := client.signIn("password")
 	if held := client.cookie != ""; err == nil || held {

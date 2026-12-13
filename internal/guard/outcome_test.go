@@ -62,7 +62,7 @@ func TestCommitWithdrawsOnTimeout(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := l.commit(ctx, &record{Kind: "request.admitted", RequestID: "late"}); !errors.Is(err, errLogTimedOut) {
+	if err := l.commit(ctx, &record{Kind: "request.admitted", RequestID: "late"}); !errors.Is(err, errLogTimeout) {
 		t.Fatalf("commit: %v", err)
 	}
 	go l.run()

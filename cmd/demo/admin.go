@@ -46,10 +46,10 @@ const (
 )
 
 func newAdminClient() *adminClient {
-	return newAdminClientAt(adminListen)
+	return adminAt(adminListen)
 }
 
-func newAdminClientAt(address string) *adminClient {
+func adminAt(address string) *adminClient {
 	// 30 s: an Admin API call that never answers fails instead of blocking setup forever.
 	return &adminClient{origin: "http://" + address, client: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: refuseRedirect}}
 }

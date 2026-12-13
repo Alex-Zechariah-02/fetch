@@ -67,7 +67,7 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	return newAdminClientAt(strings.TrimPrefix(server.URL, "http://")), &changes
+	return adminAt(strings.TrimPrefix(server.URL, "http://")), &changes
 }
 
 // baselineState is a deployment folder holding the baseline setup wrote.

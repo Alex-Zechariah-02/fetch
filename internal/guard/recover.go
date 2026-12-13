@@ -200,14 +200,14 @@ func (l *securityLog) commitEviction(ctx context.Context, r *record) error {
 	select {
 	case l.evictCh <- e:
 	case <-ctx.Done():
-		return errLogTimedOut
+		return errLogTimeout
 	}
 	select {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
 		if e.state.CompareAndSwap(entryQueued, entryWithdrawn) {
-			return errLogTimedOut
+			return errLogTimeout
 		}
 		// The writer owns the record now. Its result decides whether to unlink.
 		return <-done

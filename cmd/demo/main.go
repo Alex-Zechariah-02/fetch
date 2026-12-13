@@ -56,9 +56,9 @@ var fetchServices []demoService
 
 // Resolve the process's environment once. Invalid offsets stop the command
 // before it opens deployment state or starts any process.
-var portSetupError = applyDemoPortOffset()
+var portSetupError = applyPortOffset()
 
-func applyDemoPortOffset() error {
+func applyPortOffset() error {
 	offset, err := ports.Read()
 	if err != nil {
 		return err

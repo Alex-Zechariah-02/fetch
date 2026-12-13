@@ -244,7 +244,7 @@ func stopContext(stdin bool) (ctx context.Context, stop context.CancelFunc) {
 // the signing settings. The returned lock keeps a second run from replacing
 // dir until the caller closes it.
 func prepareFolder(dir string, files map[string][]byte) (*os.File, error) {
-	lock, err := lockEarlierDemoFile(filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+".lock"))
+	lock, err := lockEarlierDemo(filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+".lock"))
 	if err != nil {
 		return nil, fmt.Errorf("another run is using %s: %w", dir, err)
 	}

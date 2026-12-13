@@ -20,10 +20,10 @@ import (
 // no outside program, so it works in the minimal container image too. Input
 // that is not a terminal, such as a pipe, is read as it is: nothing shows it.
 func readSecretLine(prompt string) (string, error) {
-	return readSecretLineFrom(prompt, stdinLines)
+	return readSecretFrom(prompt, stdinLines)
 }
 
-func readSecretLineFrom(prompt string, r *bufio.Reader) (string, error) {
+func readSecretFrom(prompt string, r *bufio.Reader) (string, error) {
 	fmt.Print(prompt)
 	defer fmt.Println()
 	if r != stdinLines {
@@ -43,7 +43,7 @@ func interruptProcess(cmd *exec.Cmd) error {
 	return cmd.Process.Signal(os.Interrupt)
 }
 
-func lockEarlierDemoFile(path string) (*os.File, error) {
+func lockEarlierDemo(path string) (*os.File, error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err

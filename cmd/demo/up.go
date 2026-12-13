@@ -231,7 +231,7 @@ func removeState(state string) (err error) {
 	if err := checkDemo(state); err != nil {
 		// Earlier native state is never run or migrated. An explicit -fresh
 		// may replace it only when its original directory/file binding holds.
-		if oldErr := checkEarlierDemoForFresh(state); oldErr != nil {
+		if oldErr := checkEarlierDemo(state); oldErr != nil {
 			return fmt.Errorf("not deleting %s: %w", state, errors.Join(err, oldErr))
 		}
 	}
@@ -272,11 +272,11 @@ func choosePassword() (string, error) {
 
 func choosePasswordFrom(r *bufio.Reader) (string, error) {
 	for {
-		first, err := readSecretLineFrom("Password (at least 15 characters, at most 256 bytes, not shown): ", r)
+		first, err := readSecretFrom("Password (at least 15 characters, at most 256 bytes, not shown): ", r)
 		if err != nil {
 			return "", err
 		}
-		second, err := readSecretLineFrom("Repeat the password: ", r)
+		second, err := readSecretFrom("Repeat the password: ", r)
 		if err != nil {
 			return "", err
 		}
