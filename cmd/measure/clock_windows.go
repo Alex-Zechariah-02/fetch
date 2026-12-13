@@ -5,6 +5,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -15,13 +16,17 @@ func newSampleClock() (sampleClock, error) {
 	frequencyProc := kernel.NewProc("QueryPerformanceFrequency")
 	counterProc := kernel.NewProc("QueryPerformanceCounter")
 	var frequency int64
-	if ok, _, _ := frequencyProc.Call(uintptr(unsafe.Pointer(&frequency))); ok == 0 || frequency <= 0 {
+	ok, _, callErr := frequencyProc.Call(uintptr(unsafe.Pointer(&frequency)))
+	if ok == 0 {
+		return sampleClock{}, fmt.Errorf("Windows performance-counter frequency is unavailable: %w", callErr)
+	}
+	if frequency <= 0 {
 		return sampleClock{}, errors.New("Windows performance-counter frequency is unavailable")
 	}
 	read := func() (int64, error) {
 		var counter int64
-		if ok, _, _ := counterProc.Call(uintptr(unsafe.Pointer(&counter))); ok == 0 {
-			return 0, errors.New("Windows performance counter is unavailable")
+		if ok, _, callErr := counterProc.Call(uintptr(unsafe.Pointer(&counter))); ok == 0 {
+			return 0, fmt.Errorf("Windows performance counter is unavailable: %w", callErr)
 		}
 		return counter, nil
 	}
