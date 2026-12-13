@@ -162,7 +162,16 @@ func (r *archiver) listed() ([]logFile, error) {
 
 // sameFolder reports whether a and b name one folder, also through a link, a junction or another spelling. An identity it cannot read is an error, never a different folder: the archiver would copy a file onto itself and delete the copy.
 func sameFolder(a, b string) (bool, error) {
-	if filepath.Clean(a) == filepath.Clean(b) {
+	// Links resolve first: a path such as live/link/.. names the link target's parent, not live.
+	a, err := resolveFolder(a)
+	if err != nil {
+		return false, err
+	}
+	b, err = resolveFolder(b)
+	if err != nil {
+		return false, err
+	}
+	if a == b {
 		return true, nil
 	}
 	ia, err := os.Stat(a)

@@ -136,3 +136,23 @@ func TestRotationSkipsLoopedArchive(t *testing.T) {
 		t.Fatal("no rotated file in the log folder")
 	}
 }
+
+// A path through a link names the link target's parent after "..", not the
+// folder the link sits in: the archive is another folder, so its files are
+// listed and evicted.
+func TestSameFolderFollowsLinks(t *testing.T) {
+	t.Parallel()
+	live, other := t.TempDir(), t.TempDir()
+	child := filepath.Join(other, "child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(child, filepath.Join(live, "link")); err != nil {
+		t.Fatal(err)
+	}
+	archive := live + "/link/.."
+	same, err := sameFolder(archive, live)
+	if err != nil || same {
+		t.Fatalf("sameFolder(%q, %q) = %v, %v; want false, nil", archive, live, same, err)
+	}
+}
