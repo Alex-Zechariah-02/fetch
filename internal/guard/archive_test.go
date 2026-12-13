@@ -216,3 +216,24 @@ func TestArchiveAliasKeepsRotatedFile(t *testing.T) {
 		t.Fatalf("rotated file compressed in the log folder was deleted: %v", err)
 	}
 }
+
+// A folder identity that cannot be read is an error, not a different
+// folder; only a spelling already equal answers same without a stat.
+func TestSameFolderUnknownIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("spelled", func(t *testing.T) {
+		t.Parallel()
+		p := filepath.Join(t.TempDir(), "missing")
+		same, err := sameFolder(p, p)
+		if err != nil || !same {
+			t.Fatalf("sameFolder(%q, %q) = %v, %v; want true, nil", p, p, same, err)
+		}
+	})
+	t.Run("unknown", func(t *testing.T) {
+		t.Parallel()
+		p := filepath.Join(t.TempDir(), "missing")
+		if _, err := sameFolder(t.TempDir(), p); err == nil {
+			t.Fatal("sameFolder answered a folder it cannot read without an error")
+		}
+	})
+}

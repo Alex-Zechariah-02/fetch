@@ -140,12 +140,16 @@ func (r *archiver) pass() {
 // back to live files without stopping local compression, eviction or reserve.
 func (r *archiver) listed() ([]logFile, error) {
 	archive := r.dir
-	if sameFolder(archive, r.live) {
-		archive = ""
-	}
-	files, err := rotatedFiles(r.log.path, archive)
-	if err == nil || archive == "" {
-		return files, err
+	same, err := sameFolder(archive, r.live)
+	if err == nil {
+		if same {
+			archive = ""
+		}
+		files, listErr := rotatedFiles(r.log.path, archive)
+		if listErr == nil || archive == "" {
+			return files, listErr
+		}
+		err = listErr
 	}
 	live, liveErr := rotatedFiles(r.log.path, "")
 	if liveErr != nil {
@@ -156,17 +160,20 @@ func (r *archiver) listed() ([]logFile, error) {
 	return live, nil
 }
 
-// sameFolder reports whether a and b name one folder, also through a link, a junction or another spelling.
-func sameFolder(a, b string) bool {
+// sameFolder reports whether a and b name one folder, also through a link, a junction or another spelling. An identity it cannot read is an error, never a different folder: the archiver would copy a file onto itself and delete the copy.
+func sameFolder(a, b string) (bool, error) {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true, nil
+	}
 	ia, err := os.Stat(a)
 	if err != nil {
-		return false
+		return false, err
 	}
 	ib, err := os.Stat(b)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return os.SameFile(ia, ib)
+	return os.SameFile(ia, ib), nil
 }
 
 // archive compresses or moves one rotated file of the log folder, records
@@ -181,7 +188,12 @@ func (r *archiver) archive(f logFile) error {
 			r.note(false)
 			return err
 		}
-		if !sameFolder(dir, r.live) {
+		same, err := sameFolder(dir, r.live)
+		if err != nil {
+			r.note(false)
+			return err
+		}
+		if !same {
 			e, err = r.store(f, dir)
 			switch {
 			case err == nil:

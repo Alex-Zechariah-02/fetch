@@ -187,7 +187,8 @@ func listRotated(dir, base string) ([]logFile, error) {
 	var files []logFile
 	for _, entry := range entries {
 		f, ok := parseRotated(entry.Name(), base, stem, ext)
-		if !ok {
+		// Only regular files are rotated files: opening a FIFO named like one blocks the archiver.
+		if !ok || !entry.Type().IsRegular() {
 			continue
 		}
 		info, err := entry.Info()

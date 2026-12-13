@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestArchiveProbeRefusesUnlistableFolder(t *testing.T) {
@@ -67,6 +69,40 @@ func TestRotationSkipsUnsearchableArchive(t *testing.T) {
 	}
 	if len(files) == 0 {
 		t.Fatal("no rotated file in the log folder")
+	}
+}
+
+// A FIFO named like a packed rotation is not a rotated file: listing it
+// would open it, and opening a FIFO with no writer blocks for good.
+func TestListingSkipsSpecialFiles(t *testing.T) {
+	t.Parallel()
+	live, archive := t.TempDir(), t.TempDir()
+	name := "orders-security-2026-01-01T00-00-00.000.log"
+	if err := os.WriteFile(filepath.Join(live, name), []byte(`{"kind":"request.admitted","time":"2026-01-01T00:00:00Z"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(archive, name+packedSuffix), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		files []logFile
+		err   error
+	}
+	listed := make(chan result, 1)
+	go func() {
+		files, err := rotatedFiles(filepath.Join(live, "orders-security.log"), archive)
+		listed <- result{files, err}
+	}()
+	select {
+	case got := <-listed:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if len(got.files) != 1 || got.files[0].dir != live {
+			t.Fatalf("rotatedFiles = %v, want the one rotated file of the log folder", got.files)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("rotatedFiles gave no answer within 5 seconds: a special file blocked the listing")
 	}
 }
 
