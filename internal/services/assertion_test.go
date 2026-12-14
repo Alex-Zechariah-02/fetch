@@ -148,7 +148,7 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "accounts.json"), settings, 0o600) != nil {
 		t.Fatal("writing the signing settings")
 	}
-	accounts, err := New(Config{Name: "accounts", Keys: testKeys("accounts"), SigningSettingsFile: filepath.Join(dir, "accounts.json"), GatewayKey: keyFile})
+	accounts, err := New(t.Context(), Config{Name: "accounts", Keys: testKeys("accounts"), SigningSettingsFile: filepath.Join(dir, "accounts.json"), GatewayKey: keyFile})
 	if err != nil {
 		t.Fatal(err)
 	}

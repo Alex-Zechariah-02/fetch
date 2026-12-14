@@ -31,11 +31,11 @@ func TestContractsDeclareQueries(t *testing.T) {
 	inventory, orders := newCommerce(t)
 	server := httptest.NewServer(orders)
 	t.Cleanup(server.Close)
-	reports, err := New(Config{Name: "reports", Keys: reportsKeys(orders), OrdersURL: server.URL})
+	reports, err := New(t.Context(), Config{Name: "reports", Keys: reportsKeys(orders), OrdersURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
-	support, err := New(Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
+	support, err := New(t.Context(), Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestStockContractDeclaresZero(t *testing.T) {
 	if !strings.Contains(line, "below the units reserved for orders (409 insufficient_stock)") {
 		t.Error("the stock.adjust contract does not say that a decrease below the reserved units is refused")
 	}
-	inventory, err := New(Config{Name: "inventory", Keys: testKeys("inventory")})
+	inventory, err := New(t.Context(), Config{Name: "inventory", Keys: testKeys("inventory")})
 	if err != nil {
 		t.Fatal(err)
 	}

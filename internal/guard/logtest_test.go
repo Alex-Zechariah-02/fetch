@@ -27,7 +27,7 @@ func archived(t *testing.T, cfg logConfig) (*securityLog, string) {
 	if cfg.storage.MinFree == 0 {
 		cfg.storage.MinFree = 1 // a developer's full disk must not evict what a test counts
 	}
-	l, err := openLog(filepath.Join(dir, "orders-security.log"), cfg)
+	l, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

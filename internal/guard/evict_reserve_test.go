@@ -128,8 +128,8 @@ func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 	if err != nil || len(files) != 1 || !files[0].packed {
 		t.Fatalf("rotated files %v, error %v", files, err)
 	}
-	archiver := &archiver{live: dir, log: log, ctx: t.Context()}
-	if err := archiver.trim(); err != nil {
+	archiver := &archiver{live: dir, log: log}
+	if err := archiver.trim(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); err != nil {

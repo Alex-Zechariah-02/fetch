@@ -111,7 +111,7 @@ func TestGuardTrustsForwardedForOnlyFromProxy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	trusted, err := New(Config{Dir: dir, API: "orders", Operations: []Operation{{ID: "ping", API: "orders", Method: http.MethodGet, Target: "/ping", Count: 2, Window: time.Minute}}, TrustedProxy: "127.0.0.3"})
+	trusted, err := New(t.Context(), Config{Dir: dir, API: "orders", Operations: []Operation{{ID: "ping", API: "orders", Method: http.MethodGet, Target: "/ping", Count: 2, Window: time.Minute}}, TrustedProxy: "127.0.0.3"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestGuardTrustsForwardedForOnlyFromProxy(t *testing.T) {
 	if code := send("127.0.0.3:40008", "203.0.113.10"); code != http.StatusTooManyRequests {
 		t.Fatalf("trusted proxy third request for same client answered %d, want 429", code)
 	}
-	if _, err := New(Config{Dir: dir, API: "orders", Operations: []Operation{{ID: "ping", API: "orders", Method: http.MethodGet, Target: "/ping", Count: 1, Window: time.Minute}}, TrustedProxy: "not-an-ip"}); err == nil {
+	if _, err := New(t.Context(), Config{Dir: dir, API: "orders", Operations: []Operation{{ID: "ping", API: "orders", Method: http.MethodGet, Target: "/ping", Count: 1, Window: time.Minute}}, TrustedProxy: "not-an-ip"}); err == nil {
 		t.Fatal("invalid TrustedProxy accepted")
 	}
 }

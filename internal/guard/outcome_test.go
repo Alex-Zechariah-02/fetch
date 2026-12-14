@@ -20,7 +20,7 @@ import (
 // instead of an admission without one.
 func TestPanicRecordsOutcome(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orders-security.log")
-	log, err := openLog(path, logSettings(Storage{}))
+	log, err := openLog(t.Context(), path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}

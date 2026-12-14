@@ -103,7 +103,7 @@ func TestSupportListsPage(t *testing.T) {
 func TestSupportBounds(t *testing.T) {
 	t.Parallel()
 	secrets := newSecrets()
-	s, err := New(Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders})
+	s, err := New(t.Context(), Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders})
 	if err != nil {
 		t.Fatal(err)
 	}

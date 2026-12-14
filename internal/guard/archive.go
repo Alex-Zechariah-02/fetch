@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -34,9 +33,7 @@ type archiver struct {
 	reserve               int64
 	generalReserve        int64
 	evictReserve          int64
-	wake, stop, done      chan struct{}
-	halted                sync.Once
-	ctx                   context.Context
+	wake, done            chan struct{}
 	cancel                context.CancelFunc
 	spaceSeen             uint64                    // the spaceFails count last answered by an eviction; archiver only
 	released              atomic.Pointer[time.Time] // when the writer last released the general reserve
@@ -49,10 +46,9 @@ type archiver struct {
 }
 
 func newArchiver(l *securityLog, s Storage, pause time.Duration) *archiver {
-	ctx, cancel := context.WithCancel(context.Background())
 	general, evict := reserveSplit(s.Reserve)
 	r := &archiver{log: l, live: filepath.Dir(l.path), dir: s.Archive, budget: s.ArchiveBytes, minFree: float64(s.MinFree) / 100,
-		reserve: s.Reserve, generalReserve: general, evictReserve: evict, pause: pause, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), ctx: ctx, cancel: cancel}
+		reserve: s.Reserve, generalReserve: general, evictReserve: evict, pause: pause, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	if s.Reserve > 0 {
 		l.reservePath = reserveName(l.path)
 		l.evictReservePath = evictReserveName(l.path)
@@ -72,14 +68,21 @@ func (r *archiver) signal() {
 	}
 }
 
-func (r *archiver) run() {
+// start runs the archiver until ctx ends or halt cancels it.
+func (r *archiver) start(ctx context.Context) {
+	life, cancel := context.WithCancel(ctx)
+	r.cancel = cancel
+	go r.run(life)
+}
+
+func (r *archiver) run(ctx context.Context) {
 	defer close(r.done)
 	tick := time.NewTicker(archiveCheck)
 	defer tick.Stop()
 	for {
-		r.pass()
+		r.pass(ctx)
 		select {
-		case <-r.stop:
+		case <-ctx.Done():
 			return
 		case <-r.wake:
 		case <-tick.C:
@@ -93,15 +96,12 @@ func (r *archiver) halt() {
 	if r == nil {
 		return
 	}
-	r.halted.Do(func() {
-		r.cancel()
-		close(r.stop)
-	})
+	r.cancel()
 	<-r.done
 }
 
 // pass archives what waits, then evicts and keeps the reserve.
-func (r *archiver) pass() {
+func (r *archiver) pass(ctx context.Context) {
 	r.note(r.probe())
 	files, err := r.listed()
 	if err != nil {
@@ -109,19 +109,19 @@ func (r *archiver) pass() {
 		return
 	}
 	for _, f := range files {
-		if r.ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return
 		}
 		if f.dir != r.live {
 			continue
 		}
-		if err := r.archive(f); err != nil {
+		if err := r.archive(ctx, f); err != nil {
 			fmt.Fprintf(os.Stderr, "security log file %s not archived yet: %v\n", f.name, err)
 			break
 		}
 	}
 	if !r.log.refuse {
-		if err := r.trim(); err != nil {
+		if err := r.trim(ctx); err != nil {
 			fmt.Fprintf(os.Stderr, "security log files not listed for eviction yet: %v\n", err)
 		}
 	}
@@ -185,7 +185,7 @@ func sameFolder(a, b string) (bool, error) {
 
 // archive compresses or moves one rotated file of the log folder, records
 // it and deletes the original.
-func (r *archiver) archive(f logFile) error {
+func (r *archiver) archive(ctx context.Context, f logFile) error {
 	var e record
 	var err error
 	where := targetLive
@@ -225,7 +225,7 @@ func (r *archiver) archive(f logFile) error {
 	e.Kind, e.API, e.File, e.Target = kindArchived, r.log.api(), f.plain(), where
 	// Not cancelled by halt: a record the writer took must be followed by
 	// the deletion; commit bounds the wait itself.
-	if err := r.log.commit(context.Background(), &e); err != nil {
+	if err := r.log.commit(context.WithoutCancel(ctx), &e); err != nil {
 		return err
 	}
 	if err := os.Remove(f.path()); err != nil {

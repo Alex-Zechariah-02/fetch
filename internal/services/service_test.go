@@ -31,7 +31,7 @@ func answers(address string) bool {
 
 func TestInventoryPublicContract(t *testing.T) {
 	secrets := newSecrets()
-	s, err := New(Config{Name: "inventory", Keys: secrets.keys("inventory")})
+	s, err := New(t.Context(), Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func networkAddress(t *testing.T) string {
 
 func TestInventoryRefusalsAndOwnership(t *testing.T) {
 	secrets := newSecrets()
-	s, err := New(Config{Name: "inventory", Keys: secrets.keys("inventory")})
+	s, err := New(t.Context(), Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestInventoryRefusalsAndOwnership(t *testing.T) {
 
 func TestInventoryStockHonorsGatewayPermissionAndMerchantOwnership(t *testing.T) {
 	secrets := newSecrets()
-	s, err := New(Config{Name: "inventory", Keys: secrets.keys("inventory")})
+	s, err := New(t.Context(), Config{Name: "inventory", Keys: secrets.keys("inventory")})
 	if err != nil {
 		t.Fatal(err)
 	}

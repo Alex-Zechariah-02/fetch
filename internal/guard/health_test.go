@@ -223,7 +223,7 @@ func TestCloseAfterFailedReopenDoesNotPanic(t *testing.T) {
 		}
 		return os.OpenFile(name, flag, perm)
 	}
-	l, err := openLog(path, cfg)
+	l, err := openLog(t.Context(), path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestCloseAfterFailedReopenDoesNotPanic(t *testing.T) {
 
 func BenchmarkLogHealth(b *testing.B) {
 	dir := b.TempDir()
-	l, err := openLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
+	l, err := openLog(b.Context(), filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		b.Fatal(err)
 	}

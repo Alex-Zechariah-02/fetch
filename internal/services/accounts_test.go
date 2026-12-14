@@ -43,7 +43,7 @@ func accountService(t *testing.T) (*Service, *rsa.PrivateKey, string) {
 	if err = os.WriteFile(settings, document, 0600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{Name: "accounts", Keys: testKeys("accounts"), SigningSettingsFile: settings})
+	s, err := New(t.Context(), Config{Name: "accounts", Keys: testKeys("accounts"), SigningSettingsFile: settings})
 	if err != nil {
 		t.Fatal(err)
 	}

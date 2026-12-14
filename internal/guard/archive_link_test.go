@@ -24,7 +24,7 @@ func TestArchiveLinkParentKeepsRotatedFile(t *testing.T) {
 	live := t.TempDir()
 	path := filepath.Join(live, "orders-security.log")
 	cfg := logSettings(Storage{})
-	l, err := openLog(path, cfg)
+	l, err := openLog(t.Context(), path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +45,7 @@ func TestArchiveLinkParentKeepsRotatedFile(t *testing.T) {
 	s := cfg.storage
 	s.Archive = filepath.Join(live, "link") + string(filepath.Separator) + ".."
 	r := newArchiver(l, s, cfg.pause)
-	defer r.cancel()
-	r.pass()
+	r.pass(t.Context())
 	file, err := os.Open(filepath.Join(other, "orders-security.log.1"+packedSuffix))
 	if err != nil {
 		t.Fatalf("rotated file not compressed into the resolved archive folder: %v", err)

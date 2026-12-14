@@ -15,7 +15,7 @@ import (
 
 func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
 	secrets := newSecrets()
-	orders, err := New(Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: "http://127.0.0.1:9", Measure: true})
+	orders, err := New(t.Context(), Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: "http://127.0.0.1:9", Measure: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
 // many older ones it let go.
 func TestReceiptsKeepNewest(t *testing.T) {
 	secrets := newSecrets()
-	support, err := New(Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders})
+	support, err := New(t.Context(), Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestReceiptsKeepNewest(t *testing.T) {
 
 func TestLoadAccountsOnlyInMeasureMode(t *testing.T) {
 	plain, _, settings := accountService(t)
-	measured, err := New(Config{Name: "accounts", Keys: testKeys("accounts"), SigningSettingsFile: settings, Measure: true})
+	measured, err := New(t.Context(), Config{Name: "accounts", Keys: testKeys("accounts"), SigningSettingsFile: settings, Measure: true})
 	if err != nil {
 		t.Fatal(err)
 	}

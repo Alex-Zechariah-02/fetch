@@ -30,7 +30,7 @@ func TestLocalBlockedReplacementPersistsForOnlyItsService(t *testing.T) {
 	}
 	replace := func(api, list string) {
 		t.Helper()
-		g, err := guard.New(guard.Config{
+		g, err := guard.New(t.Context(), guard.Config{
 			Dir: filepath.Join(dir, api),
 			API: api,
 			Operations: []guard.Operation{

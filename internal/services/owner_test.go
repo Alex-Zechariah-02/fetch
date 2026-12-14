@@ -195,7 +195,7 @@ func TestOrdersCloseStopsReconciliation(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(server.Close)
-	service, err := New(Config{Name: "orders", Keys: newSecrets().keys("orders"), InventoryURL: server.URL, Log: slog.New(slog.DiscardHandler)})
+	service, err := New(t.Context(), Config{Name: "orders", Keys: newSecrets().keys("orders"), InventoryURL: server.URL, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}

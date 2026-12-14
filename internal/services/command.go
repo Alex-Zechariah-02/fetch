@@ -152,7 +152,7 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 	if err != nil {
 		return err
 	}
-	service, err := New(Config{Name: name, Keys: keys, InventoryURL: *inventoryURL, OrdersURL: *ordersURL, SigningSettingsFile: *signingFile, Protection: *protection, TrustedProxy: *trustedProxy, Storage: storage, GatewayKey: *gatewayKey, Measure: *measure})
+	service, err := New(ctx, Config{Name: name, Keys: keys, InventoryURL: *inventoryURL, OrdersURL: *ordersURL, SigningSettingsFile: *signingFile, Protection: *protection, TrustedProxy: *trustedProxy, Storage: storage, GatewayKey: *gatewayKey, Measure: *measure})
 	if err != nil {
 		return err
 	}

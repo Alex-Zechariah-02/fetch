@@ -26,7 +26,7 @@ type eviction struct {
 
 // trim evicts until every bound holds or nothing is left to evict; a
 // listing failure is returned so the pass reports it.
-func (r *archiver) trim() error {
+func (r *archiver) trim(ctx context.Context) error {
 	rotation := r.log.rotation.Load()
 	if rotation%2 != 0 {
 		return nil
@@ -49,13 +49,13 @@ func (r *archiver) trim() error {
 		}},
 		{reasonPressure, r.underPressure},
 	} {
-		for len(files) > 0 && r.ctx.Err() == nil {
+		for len(files) > 0 && ctx.Err() == nil {
 			picked := rule.pick(files, r.spaceSeen)
 			at := picked.at
 			if at < 0 {
 				break
 			}
-			if err := r.evict(files[at], rule.reason, picked.seen); err != nil {
+			if err := r.evict(ctx, files[at], rule.reason, picked.seen); err != nil {
 				fmt.Fprintf(os.Stderr, "security log file %s not evicted yet: %v\n", files[at].name, err)
 				return nil
 			}
@@ -110,7 +110,7 @@ func (r *archiver) underPressure(files []logFile, seen uint64) eviction {
 const reasonPressure = "disk_pressure"
 
 // evict records f, then deletes it.
-func (r *archiver) evict(f logFile, reason string, seen uint64) error {
+func (r *archiver) evict(ctx context.Context, f logFile, reason string, seen uint64) error {
 	e, err := stored(f)
 	if err != nil {
 		return err
@@ -122,7 +122,7 @@ func (r *archiver) evict(f logFile, reason string, seen uint64) error {
 	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = kindEvicted, r.log.api(), f.plain(), f.bytes, reason, where
 	// Not cancelled by halt: a record the writer already took is written,
 	// so the deletion it announces must follow.
-	if err := r.log.commitEviction(context.Background(), &e); err != nil {
+	if err := r.log.commitEviction(context.WithoutCancel(ctx), &e); err != nil {
 		return err
 	}
 	if err := os.Remove(f.path()); err != nil {

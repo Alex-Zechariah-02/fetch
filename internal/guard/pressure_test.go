@@ -81,7 +81,7 @@ func TestLogReportsLossAtClose(t *testing.T) {
 func TestLogRotatesAtItsBound(t *testing.T) {
 	t.Parallel()
 	probeDir := t.TempDir()
-	probe, err := openLog(filepath.Join(probeDir, "orders-security.log"), logSettings(Storage{}))
+	probe, err := openLog(t.Context(), filepath.Join(probeDir, "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestLogRotatesAtItsBound(t *testing.T) {
 		bound := 2 * line
 		cfg := logSettings(Storage{})
 		cfg.limit = bound
-		l, err := openLog(filepath.Join(dir, "orders-security.log"), cfg)
+		l, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), cfg)
 		if err != nil {
 			t.Fatal(err)
 		}

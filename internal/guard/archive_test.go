@@ -60,7 +60,7 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 	l := &securityLog{path: filepath.Join(live, "orders-security.log")}
 	r := newArchiver(l, Storage{Archive: archive}, defaultReservePause)
 	f := logFile{name: filepath.Base(src), dir: live}
-	if err := r.archive(f); err == nil {
+	if err := r.archive(t.Context(), f); err == nil {
 		t.Fatal("archive succeeded over a directory target")
 	}
 	if r.usable.Load() {
@@ -85,7 +85,7 @@ func TestLogOpenerErrorFailsOpen(t *testing.T) {
 	cfg.openFile = func(string, int, os.FileMode) (*os.File, error) {
 		return nil, want
 	}
-	_, err := openLog(filepath.Join(t.TempDir(), "orders-security.log"), cfg)
+	_, err := openLog(t.Context(), filepath.Join(t.TempDir(), "orders-security.log"), cfg)
 	if !errors.Is(err, want) {
 		t.Fatalf("openLog with failing opener: %v, want %v", err, want)
 	}
@@ -202,7 +202,7 @@ func TestArchiveAliasKeepsRotatedFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "orders-security.log")
 	cfg := logSettings(Storage{})
-	l, err := openLog(path, cfg)
+	l, err := openLog(t.Context(), path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,9 +211,8 @@ func TestArchiveAliasKeepsRotatedFile(t *testing.T) {
 	s := cfg.storage
 	s.Archive = dir + string(filepath.Separator)
 	r := newArchiver(l, s, cfg.pause)
-	defer r.cancel()
-	r.pass()
-	r.pass()
+	r.pass(t.Context())
+	r.pass(t.Context())
 	if _, err := os.Stat(filepath.Join(dir, "orders-security.log.1"+packedSuffix)); err != nil {
 		t.Fatalf("rotated file compressed in the log folder was deleted: %v", err)
 	}

@@ -5,6 +5,7 @@
 package guard
 
 import (
+	"context"
 	"crypto/rsa"
 	"errors"
 	"fmt"
@@ -89,8 +90,9 @@ type Guard struct {
 }
 
 // New reads the settings folder and opens the API's security log. Every
-// file must be valid: a guard never starts with fewer controls.
-func New(cfg Config) (*Guard, error) {
+// file must be valid: a guard never starts with fewer controls. The log's
+// archiver runs until ctx ends or Close.
+func New(ctx context.Context, cfg Config) (*Guard, error) {
 	t, err := newTable(cfg.Operations)
 	if err != nil {
 		return nil, err
@@ -111,7 +113,7 @@ func New(cfg Config) (*Guard, error) {
 	if err := g.loadBlocked(g.blockedPath); err != nil {
 		return nil, fmt.Errorf("%s: %w", BlockedFile, err)
 	}
-	if g.log, err = openLog(filepath.Join(cfg.Dir, LogFile(cfg.API)), logSettings(cfg.Storage.withDefaults(cfg.Dir))); err != nil {
+	if g.log, err = openLog(ctx, filepath.Join(cfg.Dir, LogFile(cfg.API)), logSettings(cfg.Storage.withDefaults(cfg.Dir))); err != nil {
 		return nil, err
 	}
 	g.stop, g.stopped = make(chan struct{}), make(chan struct{})

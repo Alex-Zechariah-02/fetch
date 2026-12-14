@@ -70,7 +70,7 @@ func TestGuardRefusesWritableKeyFile(t *testing.T) {
 			if err := os.Chmod(target, tc.mode); err != nil {
 				t.Fatal(err)
 			}
-			g, err := New(Config{Dir: dir, API: "a", Operations: ops, Roles: []string{"READER"}})
+			g, err := New(t.Context(), Config{Dir: dir, API: "a", Operations: ops, Roles: []string{"READER"}})
 			if err == nil {
 				g.Close()
 				t.Fatalf("guard started with mode %o on %s", tc.mode, filepath.Base(target))
@@ -85,7 +85,7 @@ func TestGuardRefusesWritableKeyFile(t *testing.T) {
 	if err := os.Chmod(pub, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	g, err := New(Config{Dir: dir, API: "a", Operations: ops, Roles: []string{"READER"}})
+	g, err := New(t.Context(), Config{Dir: dir, API: "a", Operations: ops, Roles: []string{"READER"}})
 	if err != nil {
 		t.Fatalf("trusted 0644 key refused: %v", err)
 	}

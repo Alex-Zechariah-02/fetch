@@ -87,7 +87,7 @@ func TestServiceKeysExact(t *testing.T) {
 		"accounts":    {Name: "accounts", Keys: map[string][]byte{"orders": secrets.caller("orders")}},
 		"wrong owner": {Name: "support", Keys: map[string][]byte{"reports": secrets.caller("reports")}, OrdersURL: unusedOrders},
 	} {
-		if _, err := New(cfg); err == nil {
+		if _, err := New(t.Context(), cfg); err == nil {
 			t.Errorf("%s keys accepted", name)
 		}
 	}

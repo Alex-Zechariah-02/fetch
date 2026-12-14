@@ -62,7 +62,7 @@ func TestRecordFitsWhenFillDoesNot(t *testing.T) {
 		runChild(t)
 		return
 	}
-	l, err := openLog(filepath.Join(t.TempDir(), "orders-security.log"), logSettings(Storage{}))
+	l, err := openLog(t.Context(), filepath.Join(t.TempDir(), "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestPartialFillIsTrimmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "orders-security.log")
-	l, err := openLog(path, logSettings(Storage{}))
+	l, err := openLog(t.Context(), path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}

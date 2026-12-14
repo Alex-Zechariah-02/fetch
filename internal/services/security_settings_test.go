@@ -47,7 +47,7 @@ func TestServiceSecuritySettings(t *testing.T) {
 			{"4096 bytes", 4096, true},
 			{"4097 bytes", 4097, false},
 		} {
-			_, err := New(Config{
+			_, err := New(t.Context(), Config{
 				Name:      "reports",
 				Keys:      map[string][]byte{"reports": bytes.Repeat([]byte("k"), tc.size)},
 				OrdersURL: unusedOrders,

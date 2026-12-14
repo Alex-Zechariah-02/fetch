@@ -25,7 +25,7 @@ func TestGatewayKeySetMustBeTrusted(t *testing.T) {
 		if err := os.Chmod(file, mode); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := New(Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, GatewayKey: file}); err == nil || !errors.Is(err, trusted.ErrWritable) {
+		if _, err := New(t.Context(), Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, GatewayKey: file}); err == nil || !errors.Is(err, trusted.ErrWritable) {
 			t.Errorf("key set with mode %o: %v", mode, err)
 		}
 	}
@@ -33,7 +33,7 @@ func TestGatewayKeySetMustBeTrusted(t *testing.T) {
 	if err := os.Chmod(file, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, GatewayKey: file}); err == nil || !errors.Is(err, errKeySet) {
+	if _, err := New(t.Context(), Config{Name: "support", Keys: testKeys("support"), OrdersURL: unusedOrders, GatewayKey: file}); err == nil || !errors.Is(err, errKeySet) {
 		t.Errorf("a trusted key set without keys: %v", err)
 	}
 }

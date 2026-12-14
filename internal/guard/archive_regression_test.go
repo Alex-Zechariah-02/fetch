@@ -14,7 +14,7 @@ func TestRefuseArchiveHonorsBudgetWithinOnePass(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, LogFile("orders"))
 	cfg := logSettings(Storage{Refuse: true, ArchiveBytes: 300})
-	l, err := openLog(path, cfg)
+	l, err := openLog(t.Context(), path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,8 +24,7 @@ func TestRefuseArchiveHonorsBudgetWithinOnePass(t *testing.T) {
 	}
 	r := newArchiver(l, cfg.storage, cfg.pause)
 	r.dir = filepath.Join(dir, "archive")
-	defer r.cancel()
-	r.pass()
+	r.pass(t.Context())
 	if got := r.stored.Load(); got <= 0 || got > r.budget {
 		t.Errorf("refuse-mode pass published %d bytes, want one compressed file within the %d-byte budget", got, r.budget)
 	}
@@ -88,7 +87,7 @@ func TestUnreadableArchiveKeepsLocalMaintenance(t *testing.T) {
 	}
 	// Open without a background archiver so only this test's manual pass runs.
 	cfg := logSettings(Storage{Reserve: 4096})
-	l, err := openLog(path, cfg)
+	l, err := openLog(t.Context(), path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +96,7 @@ func TestUnreadableArchiveKeepsLocalMaintenance(t *testing.T) {
 	s := cfg.storage
 	s.Archive = blocked
 	r := newArchiver(l, s, cfg.pause)
-	defer r.cancel()
-	r.pass()
+	r.pass(t.Context())
 	if r.usable.Load() {
 		t.Fatal("unreadable archive still marked usable")
 	}

@@ -56,7 +56,7 @@ func TestLogUpgradesEarlierFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	l, err := openLog(path, logSettings(Storage{Archive: filepath.Join(dir, "archive"), ArchiveBytes: 1 << 30, MinFree: 1}))
+	l, err := openLog(t.Context(), path, logSettings(Storage{Archive: filepath.Join(dir, "archive"), ArchiveBytes: 1 << 30, MinFree: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestLogZeroTail(t *testing.T) {
 	if err := os.WriteFile(path, append(first, make([]byte, 4096)...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l, err := openLog(path, logSettings(Storage{}))
+	l, err := openLog(t.Context(), path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestLogRotationFailure(t *testing.T) {
 	const bound = 512
 	cfg := logSettings(Storage{Refuse: true})
 	cfg.limit = bound
-	l, err := openLog(path, cfg)
+	l, err := openLog(t.Context(), path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -118,7 +118,9 @@ type Service struct {
 	bodyCap int64
 }
 
-func New(cfg Config) (*Service, error) {
+// New builds the named service from cfg. The archiver of its built-in
+// protection's security log runs until ctx ends or the service closes.
+func New(ctx context.Context, cfg Config) (*Service, error) {
 	if err := checkKeys(cfg.Name, cfg.Keys); err != nil {
 		return nil, err
 	}
@@ -185,7 +187,7 @@ func New(cfg Config) (*Service, error) {
 		s.gateway = gateway
 	}
 	if cfg.Protection != "" {
-		g, err := guard.New(guard.Config{Dir: cfg.Protection, API: cfg.Name, Operations: operationsOf(cfg.Name), Roles: Roles(), Storage: cfg.Storage, TrustedProxy: cfg.TrustedProxy})
+		g, err := guard.New(ctx, guard.Config{Dir: cfg.Protection, API: cfg.Name, Operations: operationsOf(cfg.Name), Roles: Roles(), Storage: cfg.Storage, TrustedProxy: cfg.TrustedProxy})
 		if err != nil {
 			return nil, fmt.Errorf("built-in protection: %w", err)
 		}

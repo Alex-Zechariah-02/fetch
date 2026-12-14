@@ -16,14 +16,14 @@ import (
 func TestDuplicateLogKeepsRecords(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), LogFile("orders"))
-	first, err := openLog(path, logSettings(Storage{}))
+	first, err := openLog(t.Context(), path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := first.commit(t.Context(), &record{Kind: "request.admitted", Path: "/first"}); err != nil {
 		t.Fatal(err)
 	}
-	second, err := openLog(path, logSettings(Storage{}))
+	second, err := openLog(t.Context(), path, logSettings(Storage{}))
 	if err == nil {
 		second.close()
 		t.Fatal("a second security log opened on a held path")
@@ -43,7 +43,7 @@ func TestDuplicateLogKeepsRecords(t *testing.T) {
 	if !strings.Contains(lines[0], `"/first"`) || !strings.Contains(lines[1], `"/second"`) {
 		t.Fatalf("the held log's records: %q", data)
 	}
-	third, err := openLog(path, logSettings(Storage{}))
+	third, err := openLog(t.Context(), path, logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}

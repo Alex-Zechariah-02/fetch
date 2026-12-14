@@ -189,7 +189,7 @@ func TestOpeningNewActiveFileRequiresDurableDirectory(t *testing.T) {
 	if os.PathSeparator == '\\' {
 		t.Skip("Windows uses write-through rename instead of directory sync")
 	}
-	l, err := openLog(path, cfg)
+	l, err := openLog(t.Context(), path, cfg)
 	if l != nil {
 		l.close()
 	}

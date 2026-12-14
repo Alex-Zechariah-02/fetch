@@ -139,8 +139,9 @@ func hold(path string, open func(string, int, os.FileMode) (*os.File, error)) (*
 }
 
 // openLog writes to path from its logical end, creating it private to this
-// user, and starts the archiver unless cfg names no archive folder.
-func openLog(path string, cfg logConfig) (*securityLog, error) {
+// user, and starts the archiver unless cfg names no archive folder; the
+// archiver runs until ctx ends or halt.
+func openLog(ctx context.Context, path string, cfg logConfig) (*securityLog, error) {
 	lock, err := hold(path, cfg.openFile)
 	if err != nil {
 		return nil, err
@@ -152,7 +153,7 @@ func openLog(path string, cfg logConfig) (*securityLog, error) {
 	}
 	if cfg.storage.Archive != "" {
 		l.archive = newArchiver(l, cfg.storage, cfg.pause)
-		go l.archive.run()
+		l.archive.start(ctx)
 	}
 	go l.run()
 	return l, nil

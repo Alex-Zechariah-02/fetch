@@ -53,7 +53,7 @@ func TestRotationSkipsUnsearchableArchive(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	l, err := openLog(filepath.Join(dir, "orders-security.log"), small(Storage{Archive: archive, ArchiveBytes: 1 << 30, MinFree: 1}))
+	l, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), small(Storage{Archive: archive, ArchiveBytes: 1 << 30, MinFree: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestRotationSkipsLoopedArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := filepath.Join(first, "archive")
-	l, err := openLog(filepath.Join(dir, "orders-security.log"), small(Storage{Archive: archive, ArchiveBytes: 1 << 30, MinFree: 1}))
+	l, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), small(Storage{Archive: archive, ArchiveBytes: 1 << 30, MinFree: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}

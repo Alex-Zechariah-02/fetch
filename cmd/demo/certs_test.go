@@ -98,7 +98,7 @@ func TestCertsAdmitOnlyGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	support, err := services.New(services.Config{Name: "support", Keys: map[string][]byte{"support": newSecret()}, OrdersURL: "http://" + orders, GatewayKey: filepath.Join(fetch, assertionSetFile)})
+	support, err := services.New(t.Context(), services.Config{Name: "support", Keys: map[string][]byte{"support": newSecret()}, OrdersURL: "http://" + orders, GatewayKey: filepath.Join(fetch, assertionSetFile)})
 	if err != nil {
 		t.Fatal(err)
 	}

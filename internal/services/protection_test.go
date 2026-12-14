@@ -67,11 +67,11 @@ func newProtectedStack(t *testing.T) protectedStack {
 			t.Fatal(err)
 		}
 	}
-	accounts, err := New(Config{Name: "accounts", Keys: secrets.keys("accounts"), SigningSettingsFile: filepath.Join(dir, "accounts.json"), Protection: dir})
+	accounts, err := New(t.Context(), Config{Name: "accounts", Keys: secrets.keys("accounts"), SigningSettingsFile: filepath.Join(dir, "accounts.json"), Protection: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	orders, err := New(Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: "http://127.0.0.1:1", Protection: dir})
+	orders, err := New(t.Context(), Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: "http://127.0.0.1:1", Protection: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
