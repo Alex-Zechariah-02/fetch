@@ -43,7 +43,7 @@ func accountsServer(t *testing.T, folder string, visitors *sync.Map) *httptest.S
 	}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Email string }
-		if r.URL.Path != "/accounts/login" || json.NewDecoder(r.Body).Decode(&body) != nil || !strings.HasPrefix(r.RemoteAddr, "127.0.0.1:") {
+		if r.URL.Path != "/accounts/login" || json.NewDecoder(r.Body).Decode(&body) != nil || !strings.HasPrefix(r.RemoteAddr, localProxyAddress+":") {
 			http.Error(w, "refused", http.StatusBadRequest)
 			return
 		}

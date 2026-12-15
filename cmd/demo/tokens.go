@@ -1,6 +1,6 @@
 // Demo tokens: before a load run, sign the measurement accounts in at Fetch
 // Accounts on this host and write their tokens to a file the load script
-// reads, so sign-in is never timed. It connects from this host's loopback
+// reads, so sign-in is never timed. It connects from the demo proxy's loopback
 // address and names each account's own visitor address, as the demo's proxy
 // does, so built-in protection counts every sign-in against its own visitor.
 
@@ -198,8 +198,8 @@ func tokenClient(folder, name string) (*http.Client, error) {
 		return nil, fmt.Errorf("%s holds no certificate", filepath.Join(folder, caFile))
 	}
 	config := &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: name}
-	// From loopback, so the APIs trust the visitor address it names.
-	dialer := &net.Dialer{LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}, Timeout: 5 * time.Second}
+	// From the demo proxy's address, the only peer whose visitor address built-in protection trusts.
+	dialer := &net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(localProxyAddress)}, Timeout: 5 * time.Second}
 	transport := &http.Transport{Proxy: nil, DialContext: dialer.DialContext, TLSClientConfig: config, MaxIdleConnsPerHost: 8}
 	// Thirty seconds a sign-in: Argon2id under eight parallel sign-ins can take seconds on a small host.
 	return &http.Client{Timeout: 30 * time.Second, Transport: transport, CheckRedirect: refuseRedirect}, nil
