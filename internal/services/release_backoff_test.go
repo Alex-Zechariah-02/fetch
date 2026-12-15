@@ -159,47 +159,42 @@ func TestCompensationBoundsReleasesInFlight(t *testing.T) {
 	// Serial: a burst of releaseWorkers new connections can fill Windows'
 	// listen backlog, and beside other tests the retried connects pass the
 	// client's timeout.
-	gate := make(chan struct{})
-	started := make(chan struct{}, 3*releaseWorkers)
 	var mu sync.Mutex
-	seen := map[string]bool{}
-	d, released := releaseServer(t, func(_ http.ResponseWriter, r *http.Request, key string) bool {
-		// A release calls again when its first call fails: count each key once.
+	active, peak := 0, 0
+	d, released := releaseServer(t, func(_ http.ResponseWriter, r *http.Request, _ string) bool {
 		mu.Lock()
-		first := !seen[key]
-		seen[key] = true
+		active++
+		peak = max(peak, active)
 		mu.Unlock()
-		if first {
-			started <- struct{}{}
-		}
+		defer func() {
+			mu.Lock()
+			active--
+			mu.Unlock()
+		}()
+		// Held long enough for the queued releases to pile up, well inside the client's timeout.
 		select {
-		case <-gate:
+		case <-time.After(500 * time.Millisecond):
 		case <-r.Context().Done():
+			// Orders gave up on this call and tries the key again: it saw no release.
+			return false
 		}
 		return true
 	})
-	open := sync.OnceFunc(func() { close(gate) })
-	// Runs before the service closes, so close need not wait out the held releases.
-	t.Cleanup(open)
+	started := time.Now()
 	d.locked(func() {
 		for i := range 3 * releaseWorkers {
 			d.pend(fmt.Sprintf("key-%02d", i))
 		}
 	})
-	for range releaseWorkers {
-		select {
-		case <-started:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("fewer than %d releases started", releaseWorkers)
-		}
+	for i := range 3 * releaseWorkers {
+		awaitRelease(t, released, fmt.Sprintf("key-%02d", i), 30*time.Second-time.Since(started))
 	}
-	select {
-	case <-started:
-		t.Fatalf("more than %d releases were in flight", releaseWorkers)
-	case <-time.After(200 * time.Millisecond):
-	}
-	open()
 	awaitIdle(t, d)
+	mu.Lock()
+	defer mu.Unlock()
+	if peak > releaseWorkers {
+		t.Errorf("%d releases were in flight at once, want at most %d", peak, releaseWorkers)
+	}
 	for i := range 3 * releaseWorkers {
 		if key := fmt.Sprintf("key-%02d", i); released.count(key) != 1 {
 			t.Errorf("%s released %d times, want once", key, released.count(key))
@@ -218,6 +213,8 @@ func TestCompensationDrainsSlowReleasesTogether(t *testing.T) {
 		select {
 		case <-time.After(200 * time.Millisecond):
 		case <-r.Context().Done():
+			// Orders gave up on this call and tries the key again: it saw no release.
+			return false
 		}
 		return true
 	})
