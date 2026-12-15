@@ -138,58 +138,62 @@ func TestSigningCacheReusesUnchangedKey(t *testing.T) {
 }
 
 // TestSigningCacheFollowsAReplacementWithTheSameStamp replaces the key with
-// another key of the same encoded size and restores the old modification
-// time, as a copy that keeps times does: the next token uses the new key.
+// another key of the same size and restores the old modification time, as a
+// copy that keeps times does, by rename and by overwriting the same file:
+// the next token uses the new key either way.
 func TestSigningCacheFollowsAReplacementWithTheSameStamp(t *testing.T) {
 	t.Parallel()
-	settings, private, keys, blobs := signingFiles(t)
-	var same []byte
-	var replacement *rsa.PrivateKey
-	// PKCS#8 encodings of 2048-bit keys differ by a few bytes: some of 40 keys match the first key's size.
-	for range 40 {
-		key, err := rsa.GenerateKey(rand.Reader, 2048)
+	for _, overwrite := range []bool{false, true} {
+		settings, private, keys, _ := signingFiles(t)
+		blobs := make([][]byte, 2)
+		for i, key := range keys {
+			der, err := x509.MarshalPKCS8PrivateKey(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			blobs[i] = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+		}
+		// Trailing newlines after the PEM block are accepted, so both files get one size.
+		size := max(len(blobs[0]), len(blobs[1]))
+		for i := range blobs {
+			blobs[i] = append(blobs[i], bytes.Repeat([]byte("\n"), size-len(blobs[i]))...)
+		}
+		if err := install(private, blobs[0]); err != nil {
+			t.Fatal(err)
+		}
+		var cache signerCache
+		first, err := cache.current(settings)
 		if err != nil {
 			t.Fatal(err)
 		}
-		der, err := x509.MarshalPKCS8PrivateKey(key)
+		if !signsWith(t, first, keys[0]) {
+			t.Fatal("the first key does not sign")
+		}
+		before, err := os.Stat(private)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if blob := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}); len(blob) == len(blobs[0]) {
-			same, replacement = blob, key
-			break
+		if overwrite {
+			err = os.WriteFile(private, blobs[1], 0o600)
+		} else {
+			err = install(private, blobs[1])
 		}
-	}
-	if same == nil {
-		t.Fatal("no key of the same encoded size in 40 tries")
-	}
-	var cache signerCache
-	first, err := cache.current(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !signsWith(t, first, keys[0]) {
-		t.Fatal("the first key does not sign")
-	}
-	before, err := os.Stat(private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := install(private, same); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(private, before.ModTime(), before.ModTime()); err != nil {
-		t.Fatal(err)
-	}
-	if now, err := stampOf(private); err != nil || now != first.key {
-		t.Fatalf("the replacement's stamp %v (%v) differs from the loaded %v: the case is not set up", now, err, first.key)
-	}
-	next, err := cache.current(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !signsWith(t, next, replacement) || signsWith(t, next, keys[0]) {
-		t.Fatal("a replacement with the same size and modification time kept the old key")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(private, before.ModTime(), before.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		if after, err := stampOf(private); err != nil || after != stampFrom(before) {
+			t.Fatalf("overwrite %v: the replacement's stamp %v (%v) differs from %v: the case is not set up", overwrite, after, err, stampFrom(before))
+		}
+		next, err := cache.current(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !signsWith(t, next, keys[1]) || signsWith(t, next, keys[0]) {
+			t.Fatalf("overwrite %v: a replacement with the same size and modification time kept the old key", overwrite)
+		}
 	}
 }
 

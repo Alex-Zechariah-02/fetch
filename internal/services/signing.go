@@ -31,38 +31,29 @@ type stamp struct {
 }
 
 func stampOf(path string) (stamp, error) {
-	info, err := statOf(path)
+	info, err := os.Stat(path) // #nosec G703 -- path is an operator-configured signing key or TLS file
 	if err != nil {
 		return stamp{}, err
 	}
 	return stampFrom(info), nil
 }
 
-func statOf(path string) (os.FileInfo, error) {
-	info, err := os.Stat(path) // #nosec G703 -- path is an operator-configured signing key or TLS file
-	return info, err
-}
-
 func stampFrom(info os.FileInfo) stamp {
 	return stamp{info.Size(), info.ModTime()}
 }
 
-// signingKey is a loaded key with its signer and the stamps and identities
-// of its files: a replacement that keeps a file's stamp is still another file.
+// signingKey is a loaded key with its signer and the bytes of its files: a
+// replacement shows as other bytes, whatever size, time or file it keeps.
 type signingKey struct {
-	settings, key         stamp
-	settingsFile, keyFile os.FileInfo
-	path                  string // the private key file
-	signer                jose.Signer
+	settings, key []byte
+	path          string // the private key file
+	signer        jose.Signer
 }
 
-// unchanged reports whether path still names the file loaded with this stamp.
-func unchanged(path string, loaded stamp, file os.FileInfo) bool {
-	info, err := statOf(path)
-	if err != nil {
-		return false
-	}
-	return stampFrom(info) == loaded && os.SameFile(info, file)
+// unchanged reports whether path still holds data, read with check.
+func unchanged(path string, data []byte, check func(os.FileInfo) error) bool {
+	now, err := readBoundedFile(path, check)
+	return err == nil && bytes.Equal(now, data)
 }
 
 // signerCache holds the current signing key; reloads take mu, so two
@@ -75,7 +66,7 @@ type signerCache struct {
 // current returns the signing key of the settings file, loading it again
 // when the settings or the key file changed or was replaced since it was loaded.
 func (c *signerCache) current(file string) (*signingKey, error) {
-	if held := c.held.Load(); held != nil && unchanged(file, held.settings, held.settingsFile) && unchanged(held.path, held.key, held.keyFile) {
+	if held := c.held.Load(); held != nil && unchanged(file, held.settings, trusted.Trusted) && unchanged(held.path, held.key, trusted.Private) {
 		return held, nil
 	}
 	c.mu.Lock()
@@ -88,24 +79,24 @@ func (c *signerCache) current(file string) (*signingKey, error) {
 	return loaded, nil
 }
 
-// loadSigningKey reads the settings and the key they name, each with the
-// stamp and identity of the file it opened: a file replaced during the load
-// keeps the old file with the old bytes, so the next token loads again.
+// loadSigningKey reads the settings and the key they name and keeps the bytes
+// it parsed: a file replaced during the load differs from them, so the next
+// token loads again.
 func loadSigningKey(file string) (*signingKey, error) {
 	settings := signingSettings{}
-	data, settingsFile, err := trusted.ReadInfo(file, maxOperatorFile, trusted.Trusted)
+	settingsData, err := readBoundedFile(file, trusted.Trusted)
 	if err != nil {
 		return nil, err
 	}
-	if !utf8.Valid(data) || guard.LoneSurrogate(data) || !strictObject(data) {
+	if !utf8.Valid(settingsData) || guard.LoneSurrogate(settingsData) || !strictObject(settingsData) {
 		return nil, errors.New("invalid signing settings")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder := json.NewDecoder(bytes.NewReader(settingsData))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&settings) != nil || !validKid(settings.Kid) || !filepath.IsAbs(settings.PrivateKeyFile) {
 		return nil, errors.New("signing settings require a key ID and absolute private key file")
 	}
-	data, keyFile, err := trusted.ReadInfo(settings.PrivateKeyFile, maxOperatorFile, trusted.Private)
+	data, err := readBoundedFile(settings.PrivateKeyFile, trusted.Private)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +129,7 @@ func loadSigningKey(file string) (*signingKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &signingKey{settings: stampFrom(settingsFile), key: stampFrom(keyFile), settingsFile: settingsFile, keyFile: keyFile, path: settings.PrivateKeyFile, signer: signer}, nil
+	return &signingKey{settings: settingsData, key: data, path: settings.PrivateKeyFile, signer: signer}, nil
 }
 func validKid(kid string) bool {
 	// 1 to guard.MaxKid letters, digits, _ - . : safe in a JWT header and accepted by built-in protection.
