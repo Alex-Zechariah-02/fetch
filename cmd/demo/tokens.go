@@ -29,6 +29,7 @@ const limited = 1000
 
 var errTokensUsage = errors.New("use: demo tokens -accounts IP:PORT -certs DIR -out FILE [-name NAME] [-customers 1-9999]")
 var errTokenExists = errors.New("already exists: name a new token file")
+var errTokensExpired = errors.New("a token expired before the last sign-in: sign in fewer customers")
 
 // signer is one account a load run signs in as.
 type signer struct {
@@ -90,6 +91,10 @@ func tokens(args []string) error {
 	}
 	if file.Expires, err = signAll(client, "https://"+target.String(), everyone); err != nil {
 		return err
+	}
+	// A run with an expired token would count its refusals as results.
+	if !file.Expires.After(time.Now()) {
+		return fmt.Errorf("first token expired at %s: %w", file.Expires.UTC().Format(time.RFC3339), errTokensExpired)
 	}
 	// The file holds bearer tokens: written whole, new, and read by its owner only.
 	if err := writeNewFile(*out, indented(file)); err != nil {

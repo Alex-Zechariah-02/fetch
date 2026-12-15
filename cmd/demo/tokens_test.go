@@ -26,8 +26,9 @@ import (
 )
 
 // accountsServer is a stand-in Accounts over TLS that admits only clients
-// with a certificate of folder's CA and records each sign-in's visitor.
-func accountsServer(t *testing.T, folder string, visitors *sync.Map) *httptest.Server {
+// with a certificate of folder's CA, records each sign-in's visitor, and
+// issues tokens that expire after life.
+func accountsServer(t *testing.T, folder string, visitors *sync.Map, life time.Duration) *httptest.Server {
 	t.Helper()
 	certificate, err := tls.LoadX509KeyPair(filepath.Join(folder, serverCertFile), filepath.Join(folder, serverKeyFile))
 	if err != nil {
@@ -52,7 +53,7 @@ func accountsServer(t *testing.T, folder string, visitors *sync.Map) *httptest.S
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t-" + body.Email, "expires_at": time.Now().Add(maxTokenTTL), "user": map[string]string{"email": body.Email}}); err != nil {
+		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t-" + body.Email, "expires_at": time.Now().Add(life), "user": map[string]string{"email": body.Email}}); err != nil {
 			t.Error(err)
 		}
 	}))
@@ -86,7 +87,7 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	t.Parallel()
 	root := writeDeployment(t, "host")
 	var visitors sync.Map
-	server := accountsServer(t, filepath.Join(root, "fetch"), &visitors)
+	server := accountsServer(t, filepath.Join(root, "fetch"), &visitors, maxTokenTTL)
 	out := filepath.Join(t.TempDir(), "tokens.json")
 	address := strings.TrimPrefix(server.URL, "https://")
 	start := time.Now()
@@ -143,11 +144,25 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	}
 
 	// A server whose certificate another CA issued is not Fetch's.
-	other := accountsServer(t, filepath.Join(writeDeployment(t, "other"), "fetch"), &sync.Map{})
+	other := accountsServer(t, filepath.Join(writeDeployment(t, "other"), "fetch"), &sync.Map{}, maxTokenTTL)
 	err = tokens([]string{"-accounts", strings.TrimPrefix(other.URL, "https://"), "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "x.json")})
 	var authority x509.UnknownAuthorityError
 	if err == nil || !errors.As(err, &authority) {
 		t.Fatalf("another CA's server: %v", err)
+	}
+}
+
+func TestTokensRefuseAnExpiredSet(t *testing.T) {
+	t.Parallel()
+	root := writeDeployment(t, "host")
+	server := accountsServer(t, filepath.Join(root, "fetch"), &sync.Map{}, -time.Second)
+	out := filepath.Join(t.TempDir(), "tokens.json")
+	err := tokens([]string{"-accounts", strings.TrimPrefix(server.URL, "https://"), "-certs", filepath.Join(root, "gateway"), "-out", out, "-customers", "1"})
+	if !errors.Is(err, errTokensExpired) {
+		t.Fatalf("expired tokens: %v", err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an expired set was written: %v", err)
 	}
 }
 

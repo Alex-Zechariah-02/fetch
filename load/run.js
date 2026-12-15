@@ -36,7 +36,7 @@ const tokens = mode === 'direct' ? null : {
   customers: new SharedArray('customers', () => JSON.parse(open(tokenFile)).customers),
   ...new SharedArray('others', () => {
     const file = JSON.parse(open(tokenFile));
-    return [{ merchants: file.merchants, limited: file.limited }];
+    return [{ merchants: file.merchants, limited: file.limited, expires: file.expires }];
   })[0],
 };
 const ports = { inventory: 9501, orders: 9502 };
@@ -129,6 +129,12 @@ function stream(start) {
 // would send requests without a token, read as refusals: stop instead.
 if (tokens && tokens.customers.length < customers) {
   throw new Error(`token file holds ${tokens.customers.length} customers, CUSTOMERS is ${customers}`);
+}
+// A token that expires before the run ends is refused mid-run, and the
+// refusals would be counted as results: stop instead.
+const runSeconds = steps.length > 0 ? warmup + steps.length * step : warmup + seconds(env('DURATION', '120s'));
+if (tokens && !(Date.parse(tokens.expires) > Date.now() + runSeconds * 1000)) {
+  throw new Error(`the first token expires at ${tokens.expires}, before the ${runSeconds} s run ends`);
 }
 // The customers in a seeded shuffle (Fisher-Yates).
 const order = Array.from({ length: customers }, (_, i) => i);
