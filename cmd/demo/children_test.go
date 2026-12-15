@@ -112,7 +112,7 @@ func TestChildAwaitsInterrupt(t *testing.T) {
 
 // TestStopLetsAnInterruptedChildExit fails when stop kills a child it
 // interrupted: the child stays alive after the interrupt until released,
-// and a kill sent by interrupt lands before the release.
+// so a kill that stop sends lands before the release.
 func TestStopLetsAnInterruptedChildExit(t *testing.T) {
 	t.Parallel()
 	binary, err := os.Executable()
@@ -157,13 +157,19 @@ func TestStopLetsAnInterruptedChildExit(t *testing.T) {
 		}
 	}
 	expect("ready")
-	failed := c.interrupt()
+	stopped := make(chan error, 1)
+	go func() { stopped <- c.stop() }()
 	expect("interrupted")
-	// Release: the child exits cleanly now unless interrupt also killed it.
+	// Release: the child exits cleanly now unless stop also killed it.
 	if err := connection.CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.reap(failed); err != nil {
-		t.Fatalf("stop after a clean interrupt: %v", err)
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatalf("stop after a clean interrupt: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("stop did not return after the child's release")
 	}
 }

@@ -211,6 +211,8 @@ func (c *children) supervise(ctx context.Context, log *gatewayLog, site *stopped
 			return errors.New("the website stopped; stopping the demonstration")
 		case result := <-c.exited:
 			if ctx.Err() != nil {
+				// Back in its slot, the exit reaches stop's report with the rest of the stop.
+				c.exited <- result
 				fmt.Println("stopping")
 				return nil
 			}

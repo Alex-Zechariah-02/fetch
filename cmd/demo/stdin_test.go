@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 )
 
@@ -18,21 +19,52 @@ func newWatch() *watch {
 	return &watch{stopped: stopped{done: make(chan struct{})}}
 }
 
+// counter counts the bytes read through it.
+type counter struct {
+	from  io.Reader
+	bytes int
+}
+
+func (c *counter) Read(p []byte) (int, error) {
+	n, err := c.from.Read(p)
+	c.bytes += n
+	return n, err
+}
+
 func TestWatchReadsToTheEndOnce(t *testing.T) {
 	t.Parallel()
-	w := newWatch()
-	if w.start(strings.NewReader("rest of the input\n")) != w {
-		t.Fatal("start returned another watch")
-	}
-	<-w.done
-	if w.err != nil {
-		t.Fatalf("end of input reported %v", w.err)
-	}
-	later := iotest.ErrReader(errors.New("read by a second start"))
-	w.start(later)
-	if w.err != nil {
-		t.Fatalf("a second start read its input: %v", w.err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		input, writer := io.Pipe()
+		first := &counter{from: input}
+		w := newWatch()
+		if w.start(first) != w {
+			t.Fatal("start returned another watch")
+		}
+		second := &counter{from: strings.NewReader("read by a second start")}
+		w.start(second)
+		line := "rest of the input\n"
+		if _, err := writer.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		select {
+		case <-w.done:
+			t.Fatal("the watch ended before its input ended")
+		default:
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		select {
+		case <-w.done:
+		default:
+			t.Fatal("the watch did not end at the end of its input")
+		}
+		if w.err != nil || first.bytes != len(line) || second.bytes != 0 {
+			t.Fatalf("err %v, first read %d bytes, second %d", w.err, first.bytes, second.bytes)
+		}
+	})
 }
 
 func TestStopContextEndsAtTheEndOfInput(t *testing.T) {

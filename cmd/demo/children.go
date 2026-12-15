@@ -101,29 +101,16 @@ const shutdownWait = 12 * time.Second
 // stop interrupts every child, waits up to shutdownWait for all of them and
 // then kills the rest. It returns every child's failure.
 func (c *children) stop() error {
-	return c.reap(c.interrupt())
-}
-
-// interrupt asks every child to stop and kills a child that cannot be
-// interrupted. It returns the kills that failed.
-func (c *children) interrupt() error {
-	var failed error
+	var report stopError
 	for _, process := range c.processes {
 		// A process that already exited cannot be signalled. Its exit is
 		// still received below, so every child is reaped exactly once.
 		if err := interruptProcess(process); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-				failed = errors.Join(failed, err)
+				report.err = errors.Join(report.err, err)
 			}
 		}
 	}
-	return failed
-}
-
-// reap waits up to shutdownWait for every child, then kills the rest. It
-// returns failed, from interrupt, joined with every child's failure.
-func (c *children) reap(failed error) error {
-	report := stopError{err: failed}
 	reaped := make(chan struct{})
 	go func() {
 		c.reapers.Wait()
