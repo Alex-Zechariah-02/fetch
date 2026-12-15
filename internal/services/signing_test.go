@@ -159,15 +159,21 @@ func TestReadStampedPairsBytesWithTheirFile(t *testing.T) {
 		t.Fatalf("the first read returned %d bytes with stamp %v, want the opened file's", len(data), got)
 	}
 	if replaced != nil {
-		// Windows refuses a rename over an open file, so no read can see a replacement mid-load.
+		if !refused(replaced) {
+			t.Fatalf("installing the replacement: %v", replaced)
+		}
 		t.Logf("replacement refused while the file was open: %v", replaced)
 		return
+	}
+	after, err := os.Stat(private)
+	if err != nil {
+		t.Fatal(err)
 	}
 	data, got, err = readStamped(private, trusted.Private)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(data, blobs[1]) || got.size != int64(len(blobs[1])) {
+	if !bytes.Equal(data, blobs[1]) || got != (stamp{after.Size(), after.ModTime()}) {
 		t.Fatalf("the next read returned %d bytes with stamp %v, want the replacement", len(data), got)
 	}
 }
