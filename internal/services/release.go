@@ -15,8 +15,11 @@ import (
 const (
 	cleanupTimeout  = 3 * time.Second
 	maxReleaseDelay = 30 * time.Second
-	// releaseWorkers bounds the compensation releases in flight at once.
-	releaseWorkers = 8
+	// releaseWorkers bounds the compensation releases in flight at once. Each
+	// expired checkout costs one release, so fewer let held stock outgrow the
+	// releases and refuse checkouts with CPU to spare (64 did); it equals
+	// idleCalls, so each release in flight can keep its connection.
+	releaseWorkers = idleCalls
 )
 
 type refund struct {

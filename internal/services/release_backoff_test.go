@@ -1,6 +1,6 @@
 // One release that Inventory keeps refusing, or holds open, backs off or
-// waits alone: a release that pends meanwhile is tried at once, and at most
-// releaseWorkers releases are in flight.
+// waits alone: a release that pends meanwhile is tried at once, many slow
+// releases drain together, and at most releaseWorkers are in flight.
 
 package services
 
@@ -156,11 +156,22 @@ func TestSlowReleaseDelaysNoOther(t *testing.T) {
 }
 
 func TestCompensationBoundsReleasesInFlight(t *testing.T) {
-	t.Parallel()
+	// Serial: a burst of releaseWorkers new connections can fill Windows'
+	// listen backlog, and beside other tests the retried connects pass the
+	// client's timeout.
 	gate := make(chan struct{})
 	started := make(chan struct{}, 3*releaseWorkers)
-	d, released := releaseServer(t, func(_ http.ResponseWriter, r *http.Request, _ string) bool {
-		started <- struct{}{}
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	d, released := releaseServer(t, func(_ http.ResponseWriter, r *http.Request, key string) bool {
+		// A release calls again when its first call fails: count each key once.
+		mu.Lock()
+		first := !seen[key]
+		seen[key] = true
+		mu.Unlock()
+		if first {
+			started <- struct{}{}
+		}
 		select {
 		case <-gate:
 		case <-r.Context().Done():
@@ -193,5 +204,30 @@ func TestCompensationBoundsReleasesInFlight(t *testing.T) {
 		if key := fmt.Sprintf("key-%02d", i); released.count(key) != 1 {
 			t.Errorf("%s released %d times, want once", key, released.count(key))
 		}
+	}
+}
+
+// Releases that each take Inventory 200 ms drain together: 160 of them within
+// two seconds needs at least 16 in flight, as one checkout burst's expiries do.
+func TestCompensationDrainsSlowReleasesTogether(t *testing.T) {
+	// Serial: a burst of releaseWorkers new connections can fill Windows'
+	// listen backlog, and beside other tests the retried connects pass the
+	// client's timeout.
+	const total = 160
+	d, released := releaseServer(t, func(_ http.ResponseWriter, r *http.Request, _ string) bool {
+		select {
+		case <-time.After(200 * time.Millisecond):
+		case <-r.Context().Done():
+		}
+		return true
+	})
+	started := time.Now()
+	d.locked(func() {
+		for i := range total {
+			d.pend(fmt.Sprintf("slow-%03d", i))
+		}
+	})
+	for i := range total {
+		awaitRelease(t, released, fmt.Sprintf("slow-%03d", i), 2*time.Second-time.Since(started))
 	}
 }
