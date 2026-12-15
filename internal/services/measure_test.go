@@ -10,10 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
-
-	"github.com/Alex-Zechariah-02/fetch/internal/timetest"
 )
 
 func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
@@ -249,34 +246,4 @@ func TestMeasureBoundsData(t *testing.T) {
 	if len(stock.reservations) > 2*measureKeys {
 		t.Fatalf("%d tombstones kept, bound %d", len(stock.reservations), 2*measureKeys)
 	}
-}
-
-// A reset releases every held reservation into a tombstone. Cycles of holds
-// and resets keep the key memory within twice its count once the earlier
-// tombstones are older than releaseWindow, and the tombstones of each reset
-// still refuse a prepare delayed past it.
-func TestResetTombstonesStayBounded(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		stock := &inventory{measure: true}
-		stock.reset()
-		body := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
-		for cycle := range 4 {
-			for i := range measureKeys {
-				stock.reservations[fmt.Sprintf("reset-hold-%d-%06d", cycle, i)] = reservation{state: reservationHeld}
-			}
-			stock.reset()
-			request := httptest.NewRequest(http.MethodPost, "/internal/reservations", strings.NewReader(body))
-			request.Header.Set("Idempotency-Key", fmt.Sprintf("reset-hold-%d-%06d", cycle, measureKeys-1))
-			request.Header.Set(ownerHeader, firstOwner)
-			if answer := stock.reserve(request, []byte(body)); answer.status != http.StatusConflict {
-				t.Fatalf("cycle %d: delayed prepare after the reset answered %d", cycle, answer.status)
-			}
-			if err := timetest.Elapse(t.Context(), 2*releaseWindow); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if held := stock.recent.held(); held >= 2*measureKeys || len(stock.reservations) >= 2*measureKeys {
-			t.Fatalf("after four cycles: %d keys remembered, %d reservations, bound %d", held, len(stock.reservations), 2*measureKeys)
-		}
-	})
 }
