@@ -6,9 +6,11 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"flag"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -74,21 +76,25 @@ func TestStopReportsOnlyUnreceivedExits(t *testing.T) {
 }
 
 // TestChildAwaitsInterrupt is the child of TestStopLetsAnInterruptedChildExit
-// when run with the argument await-interrupt; otherwise it does nothing.
+// when run with the argument await-interrupt; otherwise it does nothing. It
+// acknowledges the interrupt on its control connection and exits cleanly
+// only when the parent releases it there.
 func TestChildAwaitsInterrupt(t *testing.T) {
 	if flag.Arg(0) != "await-interrupt" {
 		return
 	}
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)
-	if _, err := os.Stdout.WriteString("ready\n"); err != nil {
-		t.Fatal(err)
-	}
 	connection, err := net.Dial("tcp", flag.Arg(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := connection.Close(); err != nil {
+	defer connection.Close()
+	// Bounds a lost parent: the child fails instead of waiting forever.
+	if err := connection.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connection.Write([]byte("ready\n")); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -96,10 +102,17 @@ func TestChildAwaitsInterrupt(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("no interrupt arrived")
 	}
-	// The pause makes a kill sent after the interrupt land before this exit.
-	time.Sleep(500 * time.Millisecond)
+	if _, err := connection.Write([]byte("interrupted\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(connection); err != nil {
+		t.Fatalf("no release: %v", err)
+	}
 }
 
+// TestStopLetsAnInterruptedChildExit fails when stop kills a child it
+// interrupted: the child stays alive after the interrupt until released,
+// and a kill sent by interrupt lands before the release.
 func TestStopLetsAnInterruptedChildExit(t *testing.T) {
 	t.Parallel()
 	binary, err := os.Executable()
@@ -108,35 +121,49 @@ func TestStopLetsAnInterruptedChildExit(t *testing.T) {
 	}
 	dir := t.TempDir()
 	c := newChildren(dir, 1)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
+	childLog := func() string {
+		output, err := os.ReadFile(filepath.Join(dir, "waiter.log"))
+		if err != nil {
+			return err.Error()
+		}
+		return string(output)
+	}
 	if _, err := c.start("waiter", binary, "-test.run=^TestChildAwaitsInterrupt$", "--", "await-interrupt", listener.Addr().String()); err != nil {
 		t.Fatal(err)
 	}
-	ready := make(chan error, 1)
-	go func() {
-		connection, err := listener.Accept()
-		if connection != nil {
-			connection.Close()
-		}
-		ready <- err
-	}()
-	select {
-	case err := <-ready:
-		if err != nil {
-			t.Fatalf("the child's readiness connection: %v", err)
-		}
-	case <-time.After(20 * time.Second):
-		output, err := os.ReadFile(filepath.Join(dir, "waiter.log"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Fatalf("the child never became ready: %q", output)
+	// The child's control connection; a child that never dials ends the test at its deadline.
+	if err := listener.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
 	}
-	if err := c.stop(); err != nil {
+	connection, err := listener.AcceptTCP()
+	if err != nil {
+		t.Fatalf("the child never connected (%v): %q", err, childLog())
+	}
+	defer connection.Close()
+	if err := connection.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewReader(connection)
+	expect := func(want string) {
+		t.Helper()
+		line, err := lines.ReadString('\n')
+		if err != nil || line != want+"\n" {
+			t.Fatalf("child said %q (%v), want %q; log %q", line, err, want, childLog())
+		}
+	}
+	expect("ready")
+	failed := c.interrupt()
+	expect("interrupted")
+	// Release: the child exits cleanly now unless interrupt also killed it.
+	if err := connection.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.reap(failed); err != nil {
 		t.Fatalf("stop after a clean interrupt: %v", err)
 	}
 }

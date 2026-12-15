@@ -56,7 +56,7 @@ func upLocal(home string, stdin bool) (err error) {
 	if err != nil {
 		return fmt.Errorf("the shop address: %w", err)
 	}
-	ctx, stop := stopContext(stdin)
+	ctx, stop := stopContext(watchInput(stdin))
 	defer stop()
 	banner := fmt.Sprintf("BUILT-IN PROTECTION: no gateway; each API checks every request itself.\nSecurity logs: %s\n\nShop: http://%s/\nPress Ctrl+C to stop.", dir, dataListen)
 	return serveFetch(ctx, dir, listener, apiRouter(site, nil), serviceBinary, accountsBinary, nil, true, banner)

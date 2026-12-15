@@ -177,12 +177,13 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 	if stdin {
 		// Every password prompt is answered; the rest of the input only
 		// signals the stop.
-		go func() {
-			if _, err := io.Copy(io.Discard, stdinLines); err != nil {
-				cancel(fmt.Errorf("standard input: %w", err))
-			}
-			stop()
-		}()
+		input := inputEnd.start(h.input)
+		select {
+		case err := <-finished:
+			return err
+		case <-input.done:
+			cancel(input.err)
+		}
 	}
 	return <-finished
 }

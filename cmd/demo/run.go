@@ -39,7 +39,7 @@ func run(args []string) (runErr error) {
 	if *web == "" || *gateway == "" || *serviceBinary == "" || *accountsBinary == "" {
 		return errors.New("-web, -gateway, -services and -accounts are required")
 	}
-	ctx, stop := stopContext(*stdin)
+	ctx, stop := stopContext(watchInput(*stdin))
 	defer stop()
 	result := runDemo(ctx, dir, *web, *gateway, *serviceBinary, *accountsBinary, *direct, nil)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {

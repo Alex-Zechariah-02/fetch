@@ -9,17 +9,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
@@ -85,7 +82,7 @@ func serveFetch(ctx context.Context, dir string, listener net.Listener, handler 
 	// Gives up instead of waiting forever when a service or Accounts never listens.
 	if err := running.awaitListening(ctx, addresses, time.Now().Add(30*time.Second)); err != nil {
 		if errors.Is(err, errCancelled) {
-			return nil
+			return stopCause(ctx)
 		}
 		return err
 	}
@@ -95,10 +92,7 @@ func serveFetch(ctx context.Context, dir string, listener net.Listener, handler 
 		select {
 		case <-ctx.Done():
 			fmt.Println("stopping")
-			if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
-				return cause
-			}
-			return nil
+			return stopCause(ctx)
 		case err := <-served:
 			return fmt.Errorf("the shop server stopped (%w)", err)
 		case result := <-running.exited:
@@ -213,30 +207,9 @@ func upStandalone(home string, stdin bool) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	ctx, stop := stopContext(stdin)
+	ctx, stop := stopContext(watchInput(stdin))
 	defer stop()
 	return runStandalone(ctx, dir, os.DirFS(shop), services, accounts)
-}
-
-// stopContext ends on an interrupt or SIGTERM and, with stdin, also when
-// standard input closes; a read error is the context's cause. The caller
-// calls stop when done.
-func stopContext(stdin bool) (ctx context.Context, stop context.CancelFunc) {
-	signals, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	ctx, cancel := context.WithCancelCause(signals)
-	stop = func() {
-		cancel(nil)
-		stopSignals()
-	}
-	if stdin {
-		go func() {
-			if _, err := io.Copy(io.Discard, stdinLines); err != nil {
-				cancel(fmt.Errorf("standard input: %w", err))
-			}
-			stop()
-		}()
-	}
-	return ctx, stop
 }
 
 // prepareFolder makes dir a new private folder holding files for one run of

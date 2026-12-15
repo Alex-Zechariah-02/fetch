@@ -103,7 +103,7 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 	if err != nil {
 		return fmt.Errorf("the shop address: %w", err)
 	}
-	ctx, stop := stopContext(stdin)
+	ctx, stop := stopContext(watchInput(stdin))
 	defer stop()
 	accounts, err := serviceListen("accounts")
 	if err != nil {
