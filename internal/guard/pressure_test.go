@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/timetest"
 )
 
 // Refusals fill at most three quarters of the queue; admissions may use the
@@ -156,8 +158,10 @@ func TestLogRotatesAtItsBound(t *testing.T) {
 func TestRecordDurationsInMilliseconds(t *testing.T) {
 	t.Parallel()
 	g, path := testGuard(t)
-	slow := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(20 * time.Millisecond)
+	slow := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := timetest.Elapse(r.Context(), 20*time.Millisecond); err != nil {
+			t.Errorf("the handler pause ended early: %v", err)
+		}
 		w.WriteHeader(http.StatusOK)
 	})
 	handler := g.Wrap(slow)

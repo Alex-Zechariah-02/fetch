@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/timetest"
 )
 
 const testWindow = int64(60000)
@@ -180,9 +182,14 @@ func TestRateClockTableHeapAndRetryAfter(t *testing.T) {
 	t.Run("clock moves forward", func(t *testing.T) {
 		l := newLimiter()
 		before := l.now()
-		time.Sleep(15 * time.Millisecond)
-		if after := l.now(); after <= before {
-			t.Fatalf("limiter clock did not advance: %d -> %d", before, after)
+		deadline := time.Now().Add(time.Second)
+		for l.now() <= before {
+			if time.Now().After(deadline) {
+				t.Fatalf("limiter clock did not advance from %d within a second", before)
+			}
+			if err := timetest.Elapse(t.Context(), time.Millisecond); err != nil {
+				t.Fatal(err)
+			}
 		}
 	})
 
