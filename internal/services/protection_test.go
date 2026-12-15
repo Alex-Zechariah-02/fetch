@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -163,9 +164,7 @@ func TestProtectionRefusesBeforeHandler(t *testing.T) {
 	now := time.Now().Unix()
 	claims := func(change map[string]any) map[string]any {
 		c := map[string]any{"iss": "fetch-accounts", "aud": "fetch-gateway", "sub": "cust-001", "roles": []string{"CUSTOMER"}, "nbf": now, "exp": now + 600}
-		for name, value := range change {
-			c[name] = value
-		}
+		maps.Copy(c, change)
 		return c
 	}
 	valid := sign(t, p.key, "fetch-test-a", claims(nil), nil)

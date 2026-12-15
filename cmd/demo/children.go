@@ -85,13 +85,11 @@ func (c *children) start(name, binary string, args ...string) (int64, error) {
 	}
 	c.processes = append(c.processes, cmd)
 	c.names = append(c.names, name)
-	c.reapers.Add(1)
-	go func() {
-		defer c.reapers.Done()
+	c.reapers.Go(func() {
 		err := cmd.Wait()
 		err = errors.Join(err, logFile.Close())
 		c.exited <- processExit{name: name, err: err}
-	}()
+	})
 	return info.Size(), nil
 }
 

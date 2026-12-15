@@ -117,7 +117,7 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 	refusals.Reset()
 	start := time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
 	r := httptest.NewRequest(http.MethodGet, "/support/mine", nil)
-	for i := 0; i < 9; i++ {
+	for i := range 9 {
 		if s.gateway.check(r, start.Add(time.Duration(i)*time.Millisecond)) {
 			t.Fatal("an unasserted request was admitted")
 		}

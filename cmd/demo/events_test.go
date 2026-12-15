@@ -81,7 +81,7 @@ bad complete record
 				}
 				for i, id := range tc.want {
 					var requestID string
-					for _, field := range strings.Fields(got[i]) {
+					for field := range strings.FieldsSeq(got[i]) {
 						if value, found := strings.CutPrefix(field, "request_id="); found {
 							requestID = value
 						}

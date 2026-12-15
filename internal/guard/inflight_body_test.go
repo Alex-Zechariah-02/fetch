@@ -146,7 +146,7 @@ func TestInFlightCapAtLimitAndRelease(t *testing.T) {
 	}
 
 	deadline := time.After(5 * time.Second)
-	for count := 0; count < maxInFlight; count++ {
+	for count := range maxInFlight {
 		select {
 		case <-entered:
 		case code := <-early:
