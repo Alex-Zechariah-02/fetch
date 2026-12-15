@@ -64,6 +64,13 @@ jobs:
         run: |
           git ls-files -z '*.go' | xargs -0 -r gofmt -l > "$RUNNER_TEMP/unformatted.txt"
           if [ -s "$RUNNER_TEMP/unformatted.txt" ]; then cat "$RUNNER_TEMP/unformatted.txt"; exit 1; fi
+      # The Go team's own fixers: a pending rewrite fails the step.
+      - run: go fix -diff ./...
+      # The Go team's import grouping: a listed file fails the step.
+      - shell: bash
+        run: |
+          git ls-files -z '*.go' | xargs -0 -r go run golang.org/x/tools/cmd/goimports@v0.54.0 -l > "$RUNNER_TEMP/imports.txt"
+          if [ -s "$RUNNER_TEMP/imports.txt" ]; then cat "$RUNNER_TEMP/imports.txt"; exit 1; fi
       - run: go vet ./...
       - run: go test ./... -count=1
       # The test binary's own limit ends a deadlock with a goroutine dump before the job limit cuts it off.
