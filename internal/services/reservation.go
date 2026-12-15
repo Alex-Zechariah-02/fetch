@@ -164,9 +164,9 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 	return result{status: http.StatusOK, body: response, effect: "reserved stock"}
 }
 
-// forget drops a reservation the key memory no longer holds, returning the
-// stock it still reserves: one neither released nor committed would
-// otherwise keep that stock reserved for good.
+// leaveHeld moves a reservation that stopped holding stock out of the held
+// count and into the bounded key memory, deleting the reservations that
+// memory forgets.
 func (d *inventory) leaveHeld(key string, entry reservation) {
 	d.held--
 	for _, old := range d.recent.add(key, reservationSize(len(entry.response.Items)), time.Now()) {

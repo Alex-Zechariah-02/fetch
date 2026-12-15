@@ -1,0 +1,181 @@
+// The compensation worker: retries each unconfirmed release when it is due,
+// on its own backoff, so a release Inventory keeps refusing or holds open
+// never delays the others.
+
+package services
+
+import (
+	"container/heap"
+	"context"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// pend marks key pending and queues a try of it now unless one is already
+// queued, starting the compensation worker when idle. No maximum: each entry
+// is one reservation Inventory may still hold.
+func (d *orders) pend(key string) {
+	state := d.pendingRelease[key]
+	if state.due.IsZero() {
+		state.due = time.Now()
+		heap.Push(&d.queue, try{key, state.due})
+	}
+	d.pendingRelease[key] = state
+	d.signal()
+	if !d.retrying && !d.stopped() {
+		d.retrying = true
+		d.workers.Go(d.retry)
+	}
+}
+
+// retry tries each pending release when it is due, at most releaseWorkers at
+// once, and backs off each failed key alone, stopping when no release is
+// queued or under way, or when Orders closes.
+func (d *orders) retry() {
+	var group sync.WaitGroup
+	defer group.Wait()
+	running := 0
+	for {
+		var key string
+		var wait time.Duration
+		var epoch int
+		done := false
+		d.locked(func() {
+			epoch = d.epoch
+			queued := false
+			if running < releaseWorkers {
+				key, wait, queued = d.take(time.Now())
+			}
+			done = d.stopped() || !queued && running == 0
+			if done {
+				d.retrying = false
+				return
+			}
+			if key != "" {
+				running++
+			}
+		})
+		if done {
+			return
+		}
+		if key == "" {
+			d.idle(wait)
+			continue
+		}
+		group.Go(func() {
+			d.locked(func() {
+				d.attempt(key, epoch)
+				running--
+			})
+			d.signal()
+		})
+	}
+}
+
+// take takes the queued try due first. queued is false when no try is
+// queued; a positive wait says the first is not due yet.
+func (d *orders) take(now time.Time) (key string, wait time.Duration, queued bool) {
+	for d.queue.Len() > 0 {
+		first := d.queue[0]
+		state, pending := d.pendingRelease[first.key]
+		// A try whose key was released or queued again since is stale.
+		if !pending || !state.due.Equal(first.due) {
+			heap.Pop(&d.queue)
+			continue
+		}
+		if first.due.After(now) {
+			return "", first.due.Sub(now), true
+		}
+		heap.Pop(&d.queue)
+		state.due = time.Time{}
+		d.pendingRelease[first.key] = state
+		return first.key, 0, true
+	}
+	return "", 0, false
+}
+
+// idle waits for a signal, the end of wait when it is positive, or close.
+func (d *orders) idle(wait time.Duration) {
+	var due <-chan time.Time
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		due = timer.C
+	}
+	select {
+	case <-d.stop:
+	case <-d.wake:
+	case <-due:
+	}
+}
+
+// signal wakes the compensation worker without blocking: one held signal is enough.
+func (d *orders) signal() {
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
+}
+
+// attempt tries key's release unless a reset or a request took it over, and
+// on failure queues its next try after its own doubled delay.
+func (d *orders) attempt(key string, epoch int) {
+	if d.stopped() || d.epoch != epoch || d.releasing[key] {
+		return
+	}
+	if d.release(context.Background(), key, time.Now().Add(cleanupTimeout)) || d.epoch != epoch {
+		return
+	}
+	state, pending := d.pendingRelease[key]
+	if !pending {
+		return
+	}
+	state.delay = min(max(2*state.delay, time.Second), maxReleaseDelay)
+	state.due = time.Now().Add(state.delay)
+	d.pendingRelease[key] = state
+	heap.Push(&d.queue, try{key, state.due})
+}
+
+// stopped reports whether Orders is closing, so close waits for at most releaseWorkers releases.
+func (d *orders) stopped() bool {
+	select {
+	case <-d.stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// backoff is a pending release's retry state: the delay after its last
+// failed try, and when its queued try is due, zero while none is queued.
+type backoff struct {
+	delay time.Duration
+	due   time.Time
+}
+
+// try is one queued try of a pending release.
+type try struct {
+	key string
+	due time.Time
+}
+
+// tries orders the queued tries by due time, earliest first (container/heap).
+type tries []try
+
+func (q tries) Len() int           { return len(q) }
+func (q tries) Less(i, j int) bool { return q[i].due.Before(q[j].due) }
+func (q tries) Swap(i, j int)      { q[i], q[j] = q[j], q[i] }
+func (q *tries) Push(x any) {
+	entry, ok := x.(try)
+	if !ok {
+		panic(fmt.Sprintf("a release queue holds tries, not %T", x))
+	}
+	*q = append(*q, entry)
+}
+func (q *tries) Pop() any {
+	old := *q
+	last := old[len(old)-1]
+	*q = old[:len(old)-1]
+	return last
+}

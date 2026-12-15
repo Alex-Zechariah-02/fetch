@@ -29,8 +29,8 @@ func TestDroppedOrdersReleaseHeldStock(t *testing.T) {
 		for i := range measureOrders {
 			key := fmt.Sprintf("key-%04d", i)
 			holds := statuses[i%len(statuses)] != "delivered" && statuses[i%len(statuses)] != "cancelled"
-			if d.pendingRelease[key] != holds {
-				t.Errorf("%s (%s) pending release %t, want %t", key, statuses[i%len(statuses)], d.pendingRelease[key], holds)
+			if _, pending := d.pendingRelease[key]; pending != holds {
+				t.Errorf("%s (%s) pending release %t, want %t", key, statuses[i%len(statuses)], pending, holds)
 			}
 			if holds {
 				held++

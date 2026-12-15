@@ -53,7 +53,7 @@ func TestResetReleasesOwnReservations(t *testing.T) {
 			d.reservations[id] = "held-" + id
 		}
 		d.reindex()
-		d.pendingRelease["pending-key"] = true
+		d.pendingRelease["pending-key"] = backoff{}
 		d.releasing["inflight-key"] = true
 	})
 	if w := controlAnswer(s, http.MethodPost, "/reset"); w.Code != http.StatusOK {
@@ -82,7 +82,7 @@ func TestResetWithInventoryDownKeepsReleasesPending(t *testing.T) {
 	started := time.Now()
 	d.locked(func() {
 		for _, key := range []string{"down-1", "down-2", "down-3"} {
-			d.pendingRelease[key] = true
+			d.pendingRelease[key] = backoff{}
 		}
 	})
 	if w := controlAnswer(s, http.MethodPost, "/reset"); w.Code != http.StatusOK {

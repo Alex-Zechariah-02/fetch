@@ -150,6 +150,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 			outside:   s.outside,
 			locked:    s.locked,
 			stop:      make(chan struct{}),
+			wake:      make(chan struct{}, 1),
 		}
 	case "support":
 		client, err := newServiceClient(cfg.OrdersURL, cfg.Keys[cfg.Name])

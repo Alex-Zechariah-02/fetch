@@ -1,5 +1,6 @@
 // The compensation worker reaches every pending release: keys Inventory
-// keeps refusing do not hold back the ones after them.
+// keeps refusing hold back no other key, a failed key is tried again while
+// new keys keep pending, and a key pends at most one try at a time.
 
 package services
 
@@ -7,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,14 +37,12 @@ func TestCompensationReachesEveryPendingRelease(t *testing.T) {
 		t.Fatalf("orders data is %T", s.data)
 	}
 	d.locked(func() {
-		// "waiting" sorts after every refused key, past the first sorted turn.
-		for i := range retryBatch {
-			d.pendingRelease[fmt.Sprintf("refused-%02d", i)] = true
+		// "waiting" pends after four times releaseWorkers refused keys.
+		for i := range 4 * releaseWorkers {
+			d.pend(fmt.Sprintf("refused-%02d", i))
 		}
-		d.pendingRelease["waiting"] = true
-		d.retrying = true
+		d.pend("waiting")
 	})
-	go d.retry()
 	select {
 	case key := <-released:
 		if key != "waiting" {
@@ -55,26 +53,27 @@ func TestCompensationReachesEveryPendingRelease(t *testing.T) {
 	}
 }
 
-// A turn that finds nothing pending (a request released the last key first)
-// tries nothing and keeps its place.
+// A queued try of a key a request released first sends no second release.
 func TestCompensationTurnWithNothingPending(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
-	d, ok := s.data.(*orders)
-	if !ok {
-		t.Fatalf("orders data is %T", s.data)
-	}
+	d, released := releaseServer(t, func(http.ResponseWriter, *http.Request, string) bool { return true })
 	d.locked(func() {
-		d.resume = "released"
-		if turn := d.turn(); len(turn) != 0 || d.resume != "released" {
-			t.Errorf("empty turn %v moved its place to %q", turn, d.resume)
+		d.pend("released")
+		if !d.release(t.Context(), "released", time.Now().Add(cleanupTimeout)) {
+			t.Error("the request's release failed")
 		}
+		d.pend("other")
 	})
+	awaitRelease(t, released, "other", 5*time.Second)
+	awaitIdle(t, d)
+	if n := released.count("released"); n != 1 {
+		t.Fatalf("released was sent %d times, want once", n)
+	}
 }
 
 func TestCompensationDrainsMultipleBatchesWithoutBackoff(t *testing.T) {
 	t.Parallel()
-	total := int64(2*retryBatch + 5)
+	total := int64(69)
 	done := make(chan struct{})
 	var count atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,14 +92,12 @@ func TestCompensationDrainsMultipleBatchesWithoutBackoff(t *testing.T) {
 	if !ok {
 		t.Fatalf("orders data is %T", s.data)
 	}
+	started := time.Now()
 	d.locked(func() {
 		for i := range int(total) {
-			d.pendingRelease[fmt.Sprintf("key-%03d", i)] = true
+			d.pend(fmt.Sprintf("key-%03d", i))
 		}
-		d.retrying = true
 	})
-	started := time.Now()
-	d.workers.Go(d.retry)
 	select {
 	case <-done:
 	case <-time.After(1500 * time.Millisecond):
@@ -108,8 +105,8 @@ func TestCompensationDrainsMultipleBatchesWithoutBackoff(t *testing.T) {
 	}
 }
 
-// The releases of one turn overlap: a worker that ran them one after another
-// could never see two in flight.
+// Pending releases overlap: a worker that ran them one after another could
+// never see two in flight.
 func TestCompensationReleasesOverlap(t *testing.T) {
 	t.Parallel()
 	overlapped := make(chan struct{})
@@ -140,55 +137,62 @@ func TestCompensationReleasesOverlap(t *testing.T) {
 	}
 	d.locked(func() {
 		for i := range 4 {
-			d.pendingRelease[fmt.Sprintf("key-%d", i)] = true
+			d.pend(fmt.Sprintf("key-%d", i))
 		}
-		d.retrying = true
 	})
-	d.workers.Go(d.retry)
 	select {
 	case <-overlapped:
 	case <-time.After(5 * time.Second):
-		t.Fatal("no two releases of one turn were in flight together")
+		t.Fatal("no two pending releases were in flight together")
 	}
 }
 
-// A key that pends while the snapshot holds keys joins that snapshot rather
-// than waiting for the next refill.
+// A key pended again while its try is queued is released once.
 func TestPendingKeyJoinsSnapshot(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
-	d, ok := s.data.(*orders)
-	if !ok {
-		t.Fatalf("orders data is %T", s.data)
-	}
+	d, released := releaseServer(t, func(http.ResponseWriter, *http.Request, string) bool { return true })
 	d.locked(func() {
-		d.queue = []string{"a"}
-		d.pendingRelease["a"] = true
-		d.pend("z")
-		if !slices.Equal(d.queue, []string{"a", "z"}) {
-			t.Fatalf("queue is %v, want [a z]", d.queue)
-		}
+		d.pend("twice")
+		d.pend("twice")
 	})
+	awaitRelease(t, released, "twice", 5*time.Second)
+	awaitIdle(t, d)
+	if n := released.count("twice"); n != 1 {
+		t.Fatalf("twice was sent %d times, want once", n)
+	}
 }
 
-// A key whose release failed rejoins the snapshot behind the keys taken
-// after it, so arrivals that keep the snapshot full never starve it.
+// A key whose release failed is released after its own backoff while new
+// keys keep pending, so arrivals never starve it.
 func TestFailedKeyRejoinsSnapshot(t *testing.T) {
 	t.Parallel()
-	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
-	d, ok := s.data.(*orders)
-	if !ok {
-		t.Fatalf("orders data is %T", s.data)
-	}
-	d.locked(func() {
-		d.queue = []string{"b"}
-		d.pendingRelease["a"] = true
-		d.pendingRelease["b"] = true
-		d.pend("a")
-		if !slices.Equal(d.queue, []string{"b", "a"}) {
-			t.Fatalf("queue is %v, want [b a]", d.queue)
+	var refused atomic.Int64
+	d, released := releaseServer(t, func(w http.ResponseWriter, _ *http.Request, key string) bool {
+		// Both calls of the first try are refused, so only a second try releases it.
+		if key == "flaky" && refused.Add(1) <= 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return false
 		}
+		return true
 	})
+	d.locked(func() { d.pend("flaky") })
+	stop := make(chan struct{})
+	arrived := make(chan struct{})
+	go func() {
+		defer close(arrived)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+			d.locked(func() { d.pend(fmt.Sprintf("arrival-%05d", i)) })
+		}
+	}()
+	// The first try fails and the next waits one second.
+	awaitRelease(t, released, "flaky", 3*time.Second)
+	close(stop)
+	<-arrived
 }
 
 // A pend after close marks the key pending but starts no worker: WaitGroup.Go

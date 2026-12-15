@@ -67,13 +67,10 @@ type orders struct {
 	next           int
 	idempotency    map[string]savedOrderResult
 	reservations   map[string]string
-	pendingRelease map[string]bool
+	pendingRelease map[string]backoff
 	refunds        map[string]refund // wallet credits that depend on an uncertain delivery's outcome
-	// resume is the last pending release a compensation turn tried; the next
-	// turn starts after it.
-	resume string
-	// queue is the sorted snapshot of pending releases that turns take keys from; a turn refills it when it is empty.
-	queue []string
+	// queue holds the tries of pending releases, earliest due first.
+	queue tries
 	// outside runs a call to Inventory without the service lock; locked runs
 	// the compensation worker's turns under it.
 	outside func(context.Context, func())
@@ -82,7 +79,9 @@ type orders struct {
 	// workers owns it so close waits for its end.
 	retrying bool
 	stop     chan struct{}
-	workers  sync.WaitGroup
+	// wake tells the compensation worker that a key pended or a release ended.
+	wake    chan struct{}
+	workers sync.WaitGroup
 	// epoch counts resets: a request that waited outside the lock while the
 	// data was replaced must not write its result into the new data.
 	epoch int
@@ -134,9 +133,8 @@ func (d *orders) reset() {
 	d.next = nextNumber(d.list)
 	d.idempotency = map[string]savedOrderResult{}
 	d.reservations = map[string]string{}
-	d.pendingRelease = map[string]bool{}
+	d.pendingRelease = map[string]backoff{}
 	d.refunds = map[string]refund{}
-	d.resume = ""
 	d.queue = nil
 	d.releasing = map[string]bool{}
 	d.placing = map[string]chan struct{}{}
