@@ -132,7 +132,7 @@ func readStamped(path string, check func(os.FileInfo) error) ([]byte, stamp, err
 	if err != nil {
 		return nil, stamp{}, err
 	}
-	return data, stamp{info.Size(), info.ModTime()}, nil
+	return data, stampFrom(info), nil
 }
 
 func loadIngressState(i Ingress) (*ingressState, error) {

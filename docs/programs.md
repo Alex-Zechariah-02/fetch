@@ -67,7 +67,7 @@ The programs and folders of this repository, with their flags. Back to the [READ
 ## cmd/accounts
 
 - `cmd/accounts -control-secret <service.secret> -signing-settings <accounts.json>` runs Fetch Accounts; it makes and takes no internal calls, so it refuses `-keys`.
-- The signing key is parsed once and reloaded when `accounts.json` or the key file changes (size or modification time); on Unix the settings must not be writable by the group or others and the key must be readable by its owner only.
+- The signing key is parsed once and reloaded when `accounts.json` or the key file changes (size or modification time) or is replaced by another file, even one with the same size and time; on Unix the settings must not be writable by the group or others and the key must be readable by its owner only.
 - Password hashing and token signing run outside the service lock, so sign-ins use several processors and never hold up other requests.
 - Signing settings contain `kid` and an absolute `private_key_file`.
 - Only Accounts signs application tokens, which last 15 minutes.

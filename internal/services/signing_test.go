@@ -137,6 +137,62 @@ func TestSigningCacheReusesUnchangedKey(t *testing.T) {
 	}
 }
 
+// TestSigningCacheFollowsAReplacementWithTheSameStamp replaces the key with
+// another key of the same encoded size and restores the old modification
+// time, as a copy that keeps times does: the next token uses the new key.
+func TestSigningCacheFollowsAReplacementWithTheSameStamp(t *testing.T) {
+	t.Parallel()
+	settings, private, keys, blobs := signingFiles(t)
+	var same []byte
+	var replacement *rsa.PrivateKey
+	// PKCS#8 encodings of 2048-bit keys differ by a few bytes: some of 40 keys match the first key's size.
+	for range 40 {
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		der, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if blob := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}); len(blob) == len(blobs[0]) {
+			same, replacement = blob, key
+			break
+		}
+	}
+	if same == nil {
+		t.Fatal("no key of the same encoded size in 40 tries")
+	}
+	var cache signerCache
+	first, err := cache.current(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !signsWith(t, first, keys[0]) {
+		t.Fatal("the first key does not sign")
+	}
+	before, err := os.Stat(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := install(private, same); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(private, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := stampOf(private); err != nil || now != first.key {
+		t.Fatalf("the replacement's stamp %v (%v) differs from the loaded %v: the case is not set up", now, err, first.key)
+	}
+	next, err := cache.current(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !signsWith(t, next, replacement) || signsWith(t, next, keys[0]) {
+		t.Fatal("a replacement with the same size and modification time kept the old key")
+	}
+}
+
 // TestReadStampedPairsBytesWithTheirFile replaces the file after readStamped
 // opened and stamped it and before it reads: the bytes and the stamp it
 // returns are both the opened file's, and the next read returns the new pair.
