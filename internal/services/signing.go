@@ -67,54 +67,45 @@ func (c *signerCache) current(file string) (*signingKey, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	settings, keyStamp, key, err := loadSigningKey(file)
+	loaded, err := loadSigningKey(file)
 	if err != nil {
 		return nil, err
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", settings.Kid))
-	if err != nil {
-		return nil, err
-	}
-	loaded := &signingKey{settings: settingsStamp, key: keyStamp, path: settings.PrivateKeyFile, signer: signer}
 	c.held.Store(loaded)
 	return loaded, nil
 }
 
-// loadSigningKey reads the settings and the key they name. The key file is
-// stamped before it is read: a replacement in between makes the stamp stale,
-// so the next token loads again, never keeping an old key under a new stamp.
-func loadSigningKey(file string) (signingSettings, stamp, *rsa.PrivateKey, error) {
+// loadSigningKey reads the settings and the key they name, each with the
+// stamp of the file it opened: a file replaced during the load keeps the old
+// stamp with the old bytes, so the next token sees the new stamp and loads again.
+func loadSigningKey(file string) (*signingKey, error) {
 	settings := signingSettings{}
-	data, err := readBoundedFile(file, trusted.Trusted)
+	data, settingsStamp, err := readStamped(file, trusted.Trusted)
 	if err != nil {
-		return settings, stamp{}, nil, err
+		return nil, err
 	}
 	if !utf8.Valid(data) || guard.LoneSurrogate(data) || !strictObject(data) {
-		return settings, stamp{}, nil, errors.New("invalid signing settings")
+		return nil, errors.New("invalid signing settings")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&settings) != nil || !validKid(settings.Kid) || !filepath.IsAbs(settings.PrivateKeyFile) {
-		return settings, stamp{}, nil, errors.New("signing settings require a key ID and absolute private key file")
+		return nil, errors.New("signing settings require a key ID and absolute private key file")
 	}
-	keyStamp, err := stampOf(settings.PrivateKeyFile)
+	data, keyStamp, err := readStamped(settings.PrivateKeyFile, trusted.Private)
 	if err != nil {
-		return settings, stamp{}, nil, err
-	}
-	data, err = readBoundedFile(settings.PrivateKeyFile, trusted.Private)
-	if err != nil {
-		return settings, stamp{}, nil, err
+		return nil, err
 	}
 	block, rest := pem.Decode(data)
 	if block == nil || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("-----BEGIN ")) {
-		return settings, stamp{}, nil, errors.New("invalid private key PEM")
+		return nil, errors.New("invalid private key PEM")
 	}
 	var key *rsa.PrivateKey
 	switch block.Type {
 	case "PRIVATE KEY":
 		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 		if err != nil {
-			return settings, stamp{}, nil, err
+			return nil, err
 		}
 		if rsaKey, ok := parsed.(*rsa.PrivateKey); ok {
 			key = rsaKey
@@ -122,15 +113,19 @@ func loadSigningKey(file string) (signingSettings, stamp, *rsa.PrivateKey, error
 	case "RSA PRIVATE KEY":
 		key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
 		if err != nil {
-			return settings, stamp{}, nil, err
+			return nil, err
 		}
 	default:
-		return settings, stamp{}, nil, errors.New("an RSA private key is required")
+		return nil, errors.New("an RSA private key is required")
 	}
 	if key == nil || key.N.BitLen() < guard.MinRSA || key.N.BitLen() > guard.MaxRSA || key.Validate() != nil {
-		return settings, stamp{}, nil, fmt.Errorf("an RSA private key of %d to %d bits is required", guard.MinRSA, guard.MaxRSA)
+		return nil, fmt.Errorf("an RSA private key of %d to %d bits is required", guard.MinRSA, guard.MaxRSA)
 	}
-	return settings, keyStamp, key, nil
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", settings.Kid))
+	if err != nil {
+		return nil, err
+	}
+	return &signingKey{settings: settingsStamp, key: keyStamp, path: settings.PrivateKeyFile, signer: signer}, nil
 }
 func validKid(kid string) bool {
 	// 1 to guard.MaxKid letters, digits, _ - . : safe in a JWT header and accepted by built-in protection.

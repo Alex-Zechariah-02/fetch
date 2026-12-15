@@ -1,24 +1,30 @@
 // The signing key cache never keeps a key under the stamp of a later file:
-// once replacements stop, the next token is signed with the key on disk.
+// a load pairs each file's bytes with that file's stamp, an unchanged key is
+// reused, and once replacements stop the next token is signed with the key
+// on disk.
 
 package services
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
-	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 )
 
-func TestSigningCacheFollowsReplacedKey(t *testing.T) {
-	t.Parallel()
+// signingFiles writes key 0 and settings naming it into a new folder and
+// returns the settings path, the key path, both keys and their PEM files,
+// whose encodings differ in size so their stamps differ.
+func signingFiles(t *testing.T) (string, string, []*rsa.PrivateKey, [][]byte) {
+	t.Helper()
 	dir := t.TempDir()
 	private := filepath.Join(dir, "private.pem")
 	settings := filepath.Join(dir, "accounts.json")
@@ -30,7 +36,6 @@ func TestSigningCacheFollowsReplacedKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		keys[i] = key
-		// Different encodings give the two files different sizes, so their stamps differ.
 		if i == 0 {
 			der, err := x509.MarshalPKCS8PrivateKey(key)
 			if err != nil {
@@ -41,12 +46,8 @@ func TestSigningCacheFollowsReplacedKey(t *testing.T) {
 			blobs[i] = pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 		}
 	}
-	install := func(i int) bool {
-		next := private + ".next"
-		return os.WriteFile(next, blobs[i], 0o600) == nil && os.Rename(next, private) == nil
-	}
-	if !install(0) {
-		t.Fatal("first key not written")
+	if err := install(private, blobs[0]); err != nil {
+		t.Fatal(err)
 	}
 	document, err := json.Marshal(map[string]string{"kid": "fetch-test-a", "private_key_file": private})
 	if err != nil {
@@ -55,31 +56,118 @@ func TestSigningCacheFollowsReplacedKey(t *testing.T) {
 	if err := os.WriteFile(settings, document, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	current := 0
+	return settings, private, keys, blobs
+}
+
+// install replaces the file at path with blob by a rename, as an operator's key rotation does.
+func install(path string, blob []byte) error {
+	next := path + ".next"
+	if err := os.WriteFile(next, blob, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(next, path)
+}
+
+// signsWith reports whether the held key signs tokens that key verifies.
+func signsWith(t *testing.T, held *signingKey, key *rsa.PrivateKey) bool {
+	t.Helper()
+	signed, err := held.signer.Sign([]byte("probe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = signed.Verify(&key.PublicKey)
+	return err == nil
+}
+
+func TestSigningCacheFollowsReplacedKey(t *testing.T) {
+	t.Parallel()
+	settings, private, keys, blobs := signingFiles(t)
+	current, replaced := 0, 0
 	for trial := range 300 {
 		var cache signerCache
 		var wg sync.WaitGroup
 		var cause error
 		wg.Go(func() { _, cause = cache.current(settings) })
-		// A key parse takes milliseconds, so some replacements land between read and stamp.
-		time.Sleep(time.Duration(mrand.Int64N(int64(3 * time.Millisecond))))
-		if install(1 - current) {
+		// A rename over a key file a load holds open fails on Windows; the next trial tries again.
+		if install(private, blobs[1-current]) == nil {
 			current = 1 - current
+			replaced++
 		}
 		wg.Wait()
-		if cause != nil {
+		if cause != nil && !replacing(cause) {
 			t.Fatal(cause)
 		}
 		held, err := cache.current(settings)
 		if err != nil {
 			t.Fatal(err)
 		}
-		signed, err := held.signer.Sign([]byte("probe"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := signed.Verify(&keys[current].PublicKey); err != nil {
+		if !signsWith(t, held, keys[current]) {
 			t.Fatalf("trial %d: token signed with a replaced key while the file holds key %d", trial, current)
 		}
+	}
+	if replaced == 0 {
+		t.Fatal("no replacement landed, so the trials proved nothing")
+	}
+}
+
+func TestSigningCacheReusesUnchangedKey(t *testing.T) {
+	t.Parallel()
+	settings, private, keys, blobs := signingFiles(t)
+	var cache signerCache
+	first, err := cache.current(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := cache.current(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != first {
+		t.Fatal("an unchanged key was loaded again")
+	}
+	if err := install(private, blobs[1]); err != nil {
+		t.Fatal(err)
+	}
+	next, err := cache.current(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !signsWith(t, next, keys[1]) || signsWith(t, next, keys[0]) {
+		t.Fatal("the replaced key still signs")
+	}
+}
+
+// TestReadStampedPairsBytesWithTheirFile replaces the file after readStamped
+// opened and stamped it and before it reads: the bytes and the stamp it
+// returns are both the opened file's, and the next read returns the new pair.
+func TestReadStampedPairsBytesWithTheirFile(t *testing.T) {
+	t.Parallel()
+	_, private, _, blobs := signingFiles(t)
+	before, err := os.Stat(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replaced error
+	data, got, err := readStamped(private, func(info os.FileInfo) error {
+		replaced = install(private, blobs[1])
+		return trusted.Private(info)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, blobs[0]) || got != (stamp{before.Size(), before.ModTime()}) {
+		t.Fatalf("the first read returned %d bytes with stamp %v, want the opened file's", len(data), got)
+	}
+	if replaced != nil {
+		// Windows refuses a rename over an open file, so no read can see a replacement mid-load.
+		t.Logf("replacement refused while the file was open: %v", replaced)
+		return
+	}
+	data, got, err = readStamped(private, trusted.Private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, blobs[1]) || got.size != int64(len(blobs[1])) {
+		t.Fatalf("the next read returned %d bytes with stamp %v, want the replacement", len(data), got)
 	}
 }
