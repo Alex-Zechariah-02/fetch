@@ -28,7 +28,12 @@ import (
 // accountsServer is a stand-in Accounts over TLS that admits only clients
 // with a certificate of folder's CA, records each sign-in's visitor, and
 // issues tokens that expire after life.
-func accountsServer(t *testing.T, folder string, visitors *sync.Map, life time.Duration) *httptest.Server {
+// lasting gives every account's token the same life.
+func lasting(life time.Duration) func(string) time.Duration {
+	return func(string) time.Duration { return life }
+}
+
+func accountsServer(t *testing.T, folder string, visitors *sync.Map, life func(email string) time.Duration) *httptest.Server {
 	t.Helper()
 	certificate, err := tls.LoadX509KeyPair(filepath.Join(folder, serverCertFile), filepath.Join(folder, serverKeyFile))
 	if err != nil {
@@ -53,7 +58,7 @@ func accountsServer(t *testing.T, folder string, visitors *sync.Map, life time.D
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t-" + body.Email, "expires_at": time.Now().Add(life), "user": map[string]string{"email": body.Email}}); err != nil {
+		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t-" + body.Email, "expires_at": time.Now().Add(life(body.Email)), "user": map[string]string{"email": body.Email}}); err != nil {
 			t.Error(err)
 		}
 	}))
@@ -87,7 +92,7 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	t.Parallel()
 	root := writeDeployment(t, "host")
 	var visitors sync.Map
-	server := accountsServer(t, filepath.Join(root, "fetch"), &visitors, maxTokenTTL)
+	server := accountsServer(t, filepath.Join(root, "fetch"), &visitors, lasting(maxTokenTTL))
 	out := filepath.Join(t.TempDir(), "tokens.json")
 	address := strings.TrimPrefix(server.URL, "https://")
 	start := time.Now()
@@ -144,7 +149,7 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	}
 
 	// A server whose certificate another CA issued is not Fetch's.
-	other := accountsServer(t, filepath.Join(writeDeployment(t, "other"), "fetch"), &sync.Map{}, maxTokenTTL)
+	other := accountsServer(t, filepath.Join(writeDeployment(t, "other"), "fetch"), &sync.Map{}, lasting(maxTokenTTL))
 	err = tokens([]string{"-accounts", strings.TrimPrefix(other.URL, "https://"), "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "x.json")})
 	var authority x509.UnknownAuthorityError
 	if err == nil || !errors.As(err, &authority) {
@@ -155,14 +160,36 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 func TestTokensRefuseAnExpiredSet(t *testing.T) {
 	t.Parallel()
 	root := writeDeployment(t, "host")
-	server := accountsServer(t, filepath.Join(root, "fetch"), &sync.Map{}, -time.Second)
+	// Only the first customer's token expires early: the file's expiry is the earliest of all.
+	early := -time.Second
+	life := func(email string) time.Duration {
+		if email == "load0001@fetch.test" {
+			return early
+		}
+		return maxTokenTTL
+	}
+	server := accountsServer(t, filepath.Join(root, "fetch"), &sync.Map{}, life)
 	out := filepath.Join(t.TempDir(), "tokens.json")
 	err := tokens([]string{"-accounts", strings.TrimPrefix(server.URL, "https://"), "-certs", filepath.Join(root, "gateway"), "-out", out, "-customers", "1"})
 	if !errors.Is(err, errTokensExpired) {
-		t.Fatalf("expired tokens: %v", err)
+		t.Fatalf("one expired token: %v", err)
 	}
 	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("an expired set was written: %v", err)
+	}
+	early = maxTokenTTL - 5*time.Minute
+	// A fresh server: each sign-in uses its own visitor address once.
+	server = accountsServer(t, filepath.Join(root, "fetch"), &sync.Map{}, life)
+	start := time.Now()
+	if err := tokens([]string{"-accounts", strings.TrimPrefix(server.URL, "https://"), "-certs", filepath.Join(root, "gateway"), "-out", out, "-customers", "2"}); err != nil {
+		t.Fatal(err)
+	}
+	var file tokenFile
+	if data, err := os.ReadFile(out); err != nil || json.Unmarshal(data, &file) != nil {
+		t.Fatalf("token file: %v", err)
+	}
+	if file.Expires.Before(start.Add(early)) || file.Expires.After(time.Now().Add(early)) {
+		t.Fatalf("expiry %s is not the first customer's", file.Expires)
 	}
 }
 

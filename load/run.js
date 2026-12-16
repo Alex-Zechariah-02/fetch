@@ -131,10 +131,14 @@ if (tokens && tokens.customers.length < customers) {
   throw new Error(`token file holds ${tokens.customers.length} customers, CUSTOMERS is ${customers}`);
 }
 // A token that expires before the run ends is refused mid-run, and the
-// refusals would be counted as results: stop instead.
+// refusals would be counted as results: stop instead. setup checks it once,
+// as the run starts: k6 also runs this file for each virtual user it adds
+// mid-run, where the whole run would be counted again from that moment.
 const runSeconds = steps.length > 0 ? warmup + steps.length * step : warmup + seconds(env('DURATION', '120s'));
-if (tokens && !(Date.parse(tokens.expires) > Date.now() + runSeconds * 1000)) {
-  throw new Error(`the first token expires at ${tokens.expires}, before the ${runSeconds} s run ends`);
+export function setup() {
+  if (tokens && !(Date.parse(tokens.expires) > Date.now() + runSeconds * 1000)) {
+    throw new Error(`the first token expires at ${tokens.expires}, before the ${runSeconds} s run ends`);
+  }
 }
 // The customers in a seeded shuffle (Fisher-Yates).
 const order = Array.from({ length: customers }, (_, i) => i);
