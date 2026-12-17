@@ -12,13 +12,18 @@ import (
 	"time"
 )
 
-// pend marks key pending and queues a try of it now unless one is already
-// queued, starting the compensation worker when idle. No maximum: each entry
-// is one reservation Inventory may still hold.
+// pend queues a try of key now (pendAt).
 func (d *orders) pend(key string) {
+	d.pendAt(key, time.Now())
+}
+
+// pendAt marks key pending and queues a try of it at due unless one is
+// already queued, starting the compensation worker when idle. No maximum:
+// each entry is one reservation Inventory may still hold.
+func (d *orders) pendAt(key string, due time.Time) {
 	state := d.pendingRelease[key]
 	if state.due.IsZero() {
-		state.due = time.Now()
+		state.due = due
 		heap.Push(&d.queue, try{key, state.due})
 	}
 	d.pendingRelease[key] = state

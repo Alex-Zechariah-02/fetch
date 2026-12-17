@@ -144,6 +144,8 @@ func (d *orders) trim() {
 	if len(d.list) < d.seeded+2*kept {
 		return
 	}
+	now := time.Now()
+	first := d.list[d.seeded].CreatedAt
 	for _, order := range d.list[d.seeded : d.seeded+kept] {
 		key := d.reservations[order.ID]
 		if holdsStock(order.Status) {
@@ -151,7 +153,8 @@ func (d *orders) trim() {
 				d.wallets[order.Customer] += order.Total
 			}
 			if key != "" {
-				d.pend(key)
+				// releases follow the pace the orders came in, not one burst.
+				d.pendAt(key, now.Add(min(max(order.CreatedAt.Sub(first), 0), maxReleaseDelay)))
 			}
 		}
 		delete(d.reservations, order.ID)

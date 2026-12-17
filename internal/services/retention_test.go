@@ -5,7 +5,12 @@ package services
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestDroppedOrdersReleaseHeldStock(t *testing.T) {
@@ -73,6 +78,119 @@ func TestFirstMartOrderSurvivesRetention(t *testing.T) {
 		}
 		if fee, reason := d.fee("cust-009", mart); fee != mart.DeliveryFee || reason != nil {
 			t.Fatalf("after retention dropped the first Mart order: fee %d, reason %v; want %d and none", fee, reason, mart.DeliveryFee)
+		}
+	})
+}
+
+func TestTrimPacesReleasesAsOrdersArrived(t *testing.T) {
+	// Serial: a burst of releaseWorkers new connections can fill Windows'
+	// listen backlog, and beside other tests the retried connects pass the
+	// client's timeout.
+	arrived := map[string]time.Time{}
+	var mu sync.Mutex
+	done := make(chan struct{})
+	var once sync.Once
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key, found := strings.CutPrefix(r.URL.Path, "/internal/reservations/")
+		if r.Method != http.MethodDelete || !found {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		mu.Lock()
+		if _, seen := arrived[key]; !seen {
+			arrived[key] = time.Now()
+		}
+		full := len(arrived) >= measureOrders
+		mu.Unlock()
+		if full {
+			once.Do(func() { close(done) })
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL, Measure: true})
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
+	spacing := cleanupTimeout / measureOrders
+	base := time.Now()
+	var before time.Time
+	d.locked(func() {
+		for i := range 2 * measureOrders {
+			if i == 2*measureOrders-1 {
+				before = time.Now()
+			}
+			id := fmt.Sprintf("ORD-%04d", d.next)
+			d.list = append(d.list, Order{ID: id, Status: "placed", CreatedAt: base.Add(time.Duration(i) * spacing)})
+			d.index[id] = len(d.list) - 1
+			d.reservations[id] = fmt.Sprintf("key-%04d", i)
+			d.next++
+			d.trim()
+		}
+	})
+	select {
+	case <-done:
+	case <-time.After(maxReleaseDelay + cleanupTimeout):
+		t.Fatal("the dropped orders' releases did not all reach Inventory")
+	}
+	awaitIdle(t, d)
+	mu.Lock()
+	for i := range measureOrders {
+		key := fmt.Sprintf("key-%04d", i)
+		at, seen := arrived[key]
+		if !seen {
+			t.Errorf("%s was never released", key)
+			continue
+		}
+		if earliest := before.Add(time.Duration(i) * spacing); at.Before(earliest) {
+			t.Errorf("%s released at %v, ahead of its due %v", key, at, earliest)
+		}
+	}
+	mu.Unlock()
+	d.locked(func() {
+		if len(d.pendingRelease) != 0 {
+			t.Errorf("%d releases still pending, want none", len(d.pendingRelease))
+		}
+	})
+}
+
+// A dropped order waits at most maxReleaseDelay for its release, however
+// long ago the orders before it were placed.
+func TestTrimCapsReleasePace(t *testing.T) {
+	t.Parallel()
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders, Measure: true})
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
+	spacing := time.Hour / measureOrders
+	base := time.Now()
+	d.locked(func() {
+		var before, after time.Time
+		for i := range 2 * measureOrders {
+			if i == 2*measureOrders-1 {
+				before = time.Now()
+			}
+			id := fmt.Sprintf("ORD-%04d", d.next)
+			d.list = append(d.list, Order{ID: id, Status: "placed", CreatedAt: base.Add(time.Duration(i) * spacing)})
+			d.index[id] = len(d.list) - 1
+			d.reservations[id] = fmt.Sprintf("key-%04d", i)
+			d.next++
+			d.trim()
+			if i == 2*measureOrders-1 {
+				after = time.Now()
+			}
+		}
+		for i := 10; i < measureOrders; i++ {
+			key := fmt.Sprintf("key-%04d", i)
+			due := d.pendingRelease[key].due
+			if earliest := before.Add(maxReleaseDelay); due.Before(earliest) {
+				t.Errorf("%s due %v, before %v", key, due, earliest)
+			}
+			if latest := after.Add(maxReleaseDelay); due.After(latest) {
+				t.Errorf("%s due %v, after %v", key, due, latest)
+			}
 		}
 	})
 }
