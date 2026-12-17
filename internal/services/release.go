@@ -20,6 +20,10 @@ const (
 	// releases and refuse checkouts with CPU to spare (64 did); it equals
 	// idleCalls, so each release in flight can keep its connection.
 	releaseWorkers = idleCalls
+	// releaseTick is the shortest wait of an idle compensation worker.
+	// Releases that fall due within it start together, so a paced batch costs
+	// one wake per tick, not one per release.
+	releaseTick = 100 * time.Millisecond
 )
 
 type refund struct {

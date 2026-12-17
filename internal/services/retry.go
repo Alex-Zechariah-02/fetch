@@ -36,7 +36,8 @@ func (d *orders) pendAt(key string, due time.Time) {
 
 // retry tries each pending release when it is due, at most releaseWorkers at
 // once, and backs off each failed key alone, stopping when no release is
-// queued or under way, or when Orders closes.
+// queued or under way, or when Orders closes. An idle worker waits at least
+// releaseTick unless a new release or a free slot wakes it.
 func (d *orders) retry() {
 	var group sync.WaitGroup
 	defer group.Wait()
@@ -65,15 +66,20 @@ func (d *orders) retry() {
 			return
 		}
 		if key == "" {
-			d.idle(wait)
+			d.idle(max(wait, releaseTick))
 			continue
 		}
 		group.Go(func() {
+			full := false
 			d.locked(func() {
 				d.attempt(key, epoch)
+				full = running == releaseWorkers
 				running--
 			})
-			d.signal()
+			// Only a worker that waits for a free slot needs the wake: an idle one wakes by its own timer.
+			if full {
+				d.signal()
+			}
 		})
 	}
 }
