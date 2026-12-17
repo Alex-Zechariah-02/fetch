@@ -14,8 +14,7 @@ import (
 	"time"
 )
 
-// releases counts each key's stock transition, as Inventory releases a key
-// once even when the answer was lost and the release retried, and signals each.
+// releases counts the keys a stand-in Inventory released, and signals each.
 type releases struct {
 	mu      sync.Mutex
 	keys    map[string]int
@@ -24,9 +23,7 @@ type releases struct {
 
 func (r *releases) add(key string) {
 	r.mu.Lock()
-	if r.keys[key] == 0 {
-		r.keys[key] = 1
-	}
+	r.keys[key]++
 	r.mu.Unlock()
 	select {
 	case r.changed <- struct{}{}:
@@ -41,8 +38,7 @@ func (r *releases) count(key string) int {
 }
 
 // releaseServer is a stand-in Inventory whose answer to each release is
-// decided by answer; it counts each key's stock transition, as Inventory
-// releases a key once even when the answer was lost and the release retried.
+// decided by answer; it counts every key it released with 200.
 func releaseServer(t *testing.T, answer func(w http.ResponseWriter, r *http.Request, key string) bool) (*orders, *releases) {
 	released := &releases{keys: map[string]int{}, changed: make(chan struct{}, 1)}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
