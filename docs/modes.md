@@ -29,6 +29,7 @@ go run ./cmd/demo block -local [-unblock] cust-002
 - Before the handler runs, each API writes the admission to its own security log (`<api>-security.log`) and waits until the file is synced; if it cannot, the request is refused with 503. Outcomes and control refusals (token, roles, blocked account, rate, body) are logged one record each.
 - Refusals no control decides (a target not in origin form, a tunnel or upgrade, a path that is not canonical, no such path or method, overload) are counted instead, as the gateway does: one `audit.ingress_summary` record a minute with the counts by reason and the 16 busiest client addresses.
 - Past 1,024 requests in flight an API refuses `503 overloaded` with `Retry-After: 1` before checking the token (the gateway's default `data.max_in_flight`).
+- In a checkout load run the checkout rate rule refuses first: 10 checkouts per account per minute allow about 1,666 per second with 9,999 accounts, and on a 6-core host the cap was not reached at 1,600 per second. The cap refuses earlier only when requests stay in flight far longer than usual, such as while the security log writer stalls.
 - A public operation counts an IPv6 client by its /64 (the gateway's default `ipv6_rate_prefix`); the log keeps the exact address.
 - A rate refusal (429) carries `Retry-After` with the seconds until the next request is admitted; every 503 carries `Retry-After: 1`.
 - An API holds at most 32,768 rate counters (the gateway's default `rate_counters`); a full table refuses a new key `503 gateway_unavailable`.
