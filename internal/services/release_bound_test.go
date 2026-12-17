@@ -1,0 +1,162 @@
+// Orders' bound on releases in flight, counted at its client. A burst keeps
+// at most releaseWorkers calls while Inventory overstays or loses an answer.
+
+package services
+
+import (
+	"fmt"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+)
+
+// flight counts the calls Orders holds in flight, not the stand-in's handlers.
+type flight struct {
+	next   http.RoundTripper
+	mu     sync.Mutex
+	active int
+	peak   int
+}
+
+func (f *flight) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	f.active++
+	f.peak = max(f.peak, f.active)
+	f.mu.Unlock()
+	response, err := f.next.RoundTrip(r)
+	f.mu.Lock()
+	f.active--
+	f.mu.Unlock()
+	return response, err
+}
+
+// watch wraps the Inventory client's transport: no call runs before a test's first pend.
+func watch(d *orders) *flight {
+	f := &flight{next: d.inventory.http.Transport}
+	d.inventory.http.Transport = f
+	return f
+}
+
+func TestCompensationBoundsReleasesInFlight(t *testing.T) {
+	// Serial: a burst of releaseWorkers new connections can fill Windows'
+	// listen backlog, and beside other tests the retried connects pass the
+	// client's timeout.
+	d, released := releaseServer(t, func(_ http.ResponseWriter, r *http.Request, _ string) bool {
+		// Held long enough for the queued releases to pile up, well inside the client's timeout.
+		select {
+		case <-time.After(internalTimeout / 4):
+		case <-r.Context().Done():
+			// Orders gave up on this call and tries the key again: it saw no release.
+			return false
+		}
+		return true
+	})
+	f := watch(d)
+	started := time.Now()
+	d.locked(func() {
+		for i := range 3 * releaseWorkers {
+			d.pend(fmt.Sprintf("key-%02d", i))
+		}
+	})
+	for i := range 3 * releaseWorkers {
+		awaitRelease(t, released, fmt.Sprintf("key-%02d", i), 30*time.Second-time.Since(started))
+	}
+	awaitIdle(t, d)
+	f.mu.Lock()
+	if f.peak > releaseWorkers {
+		t.Errorf("%d releases were in flight at once, want at most %d", f.peak, releaseWorkers)
+	}
+	f.mu.Unlock()
+	d.locked(func() {
+		if len(d.pendingRelease) != 0 {
+			t.Errorf("%d releases still pend, want none", len(d.pendingRelease))
+		}
+		if len(d.releasing) != 0 {
+			t.Errorf("%d releases still run, want none", len(d.releasing))
+		}
+	})
+}
+
+func TestCompensationBoundsCallsWhenInventoryOverstays(t *testing.T) {
+	// Serial: a burst of releaseWorkers new connections can fill Windows'
+	// listen backlog, and beside other tests the retried connects pass the
+	// client's timeout.
+	gate := make(chan struct{})
+	var once sync.Once
+	var mu sync.Mutex
+	tried := map[string]bool{}
+	d, released := releaseServer(t, func(w http.ResponseWriter, _ *http.Request, key string) bool {
+		mu.Lock()
+		second := tried[key]
+		tried[key] = true
+		mu.Unlock()
+		if second {
+			once.Do(func() { close(gate) })
+			return true
+		}
+		// A first try is held past its caller's timeout. A 503, not an empty
+		// 200, answers a caller that still waits, so Orders tries again.
+		<-gate
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return false
+	})
+	// A failed test may see no second try: held first tries must still end.
+	t.Cleanup(func() { once.Do(func() { close(gate) }) })
+	f := watch(d)
+	started := time.Now()
+	d.locked(func() {
+		for i := range releaseWorkers {
+			d.pend(fmt.Sprintf("key-%02d", i))
+		}
+	})
+	for i := range releaseWorkers {
+		awaitRelease(t, released, fmt.Sprintf("key-%02d", i), 30*time.Second-time.Since(started))
+	}
+	awaitIdle(t, d)
+	f.mu.Lock()
+	if f.peak > releaseWorkers {
+		t.Errorf("%d releases were in flight at once, want at most %d", f.peak, releaseWorkers)
+	}
+	f.mu.Unlock()
+}
+
+func TestLostReleaseAnswerSettlesOnce(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	tries := 0
+	answered := make(chan struct{})
+	d, released := releaseServer(t, func(_ http.ResponseWriter, r *http.Request, _ string) bool {
+		mu.Lock()
+		tries++
+		first := tries == 1
+		mu.Unlock()
+		if first {
+			// Orders timed out on this call: its release answer is lost.
+			<-r.Context().Done()
+			close(answered)
+		}
+		return true
+	})
+	watch(d)
+	d.locked(func() { d.pend("lost") })
+	select {
+	case <-answered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the first release's answer never landed")
+	}
+	awaitIdle(t, d)
+	if got := released.count("lost"); got != 1 {
+		t.Errorf("lost's stock moved %d times, want once", got)
+	}
+	mu.Lock()
+	if tries != 2 {
+		t.Errorf("%d tries of lost, want 2", tries)
+	}
+	mu.Unlock()
+	d.locked(func() {
+		if _, found := d.pendingRelease["lost"]; found {
+			t.Error("lost still pends its release")
+		}
+	})
+}

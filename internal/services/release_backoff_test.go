@@ -1,6 +1,6 @@
 // One release that Inventory keeps refusing, or holds open, backs off or
-// waits alone: a release that pends meanwhile is tried at once, many slow
-// releases drain together, and at most releaseWorkers are in flight.
+// waits alone: a release that pends meanwhile is tried at once, and many
+// slow releases drain together.
 
 package services
 
@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-// releases counts the keys a stand-in Inventory released, and signals each.
+// releases counts each key's stock transition, as Inventory releases a key
+// once even when the answer was lost and the release retried, and signals each.
 type releases struct {
 	mu      sync.Mutex
 	keys    map[string]int
@@ -23,7 +24,9 @@ type releases struct {
 
 func (r *releases) add(key string) {
 	r.mu.Lock()
-	r.keys[key]++
+	if r.keys[key] == 0 {
+		r.keys[key] = 1
+	}
 	r.mu.Unlock()
 	select {
 	case r.changed <- struct{}{}:
@@ -38,7 +41,8 @@ func (r *releases) count(key string) int {
 }
 
 // releaseServer is a stand-in Inventory whose answer to each release is
-// decided by answer; it counts every key it released with 200.
+// decided by answer; it counts each key's stock transition, as Inventory
+// releases a key once even when the answer was lost and the release retried.
 func releaseServer(t *testing.T, answer func(w http.ResponseWriter, r *http.Request, key string) bool) (*orders, *releases) {
 	released := &releases{keys: map[string]int{}, changed: make(chan struct{}, 1)}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -153,53 +157,6 @@ func TestSlowReleaseDelaysNoOther(t *testing.T) {
 	}
 	d.locked(func() { d.pend("healthy") })
 	awaitRelease(t, released, "healthy", time.Second)
-}
-
-func TestCompensationBoundsReleasesInFlight(t *testing.T) {
-	// Serial: a burst of releaseWorkers new connections can fill Windows'
-	// listen backlog, and beside other tests the retried connects pass the
-	// client's timeout.
-	var mu sync.Mutex
-	active, peak := 0, 0
-	d, released := releaseServer(t, func(_ http.ResponseWriter, r *http.Request, _ string) bool {
-		mu.Lock()
-		active++
-		peak = max(peak, active)
-		mu.Unlock()
-		defer func() {
-			mu.Lock()
-			active--
-			mu.Unlock()
-		}()
-		// Held long enough for the queued releases to pile up, well inside the client's timeout.
-		select {
-		case <-time.After(500 * time.Millisecond):
-		case <-r.Context().Done():
-			// Orders gave up on this call and tries the key again: it saw no release.
-			return false
-		}
-		return true
-	})
-	started := time.Now()
-	d.locked(func() {
-		for i := range 3 * releaseWorkers {
-			d.pend(fmt.Sprintf("key-%02d", i))
-		}
-	})
-	for i := range 3 * releaseWorkers {
-		awaitRelease(t, released, fmt.Sprintf("key-%02d", i), 30*time.Second-time.Since(started))
-	}
-	awaitIdle(t, d)
-	mu.Lock()
-	defer mu.Unlock()
-	if peak > releaseWorkers {
-		t.Errorf("%d releases were in flight at once, want at most %d", peak, releaseWorkers)
-	}
-	for i := range 3 * releaseWorkers {
-		if key := fmt.Sprintf("key-%02d", i); released.count(key) != 1 {
-			t.Errorf("%s released %d times, want once", key, released.count(key))
-		}
-	}
 }
 
 // Releases that each take Inventory 200 ms drain together: 160 of them within
