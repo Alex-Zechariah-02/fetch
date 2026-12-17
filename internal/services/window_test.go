@@ -1,5 +1,6 @@
-// Paced releases start together once per release tick, so the compensation
-// worker wakes once per tick, not once per release.
+// Paced releases start together once per release tick, so the worker wakes
+// once per tick, not once per release. No release starts much later than a
+// tick after its due time.
 
 package services
 
@@ -13,6 +14,23 @@ import (
 	"testing"
 	"time"
 )
+
+// dispatches notes when Orders first sends each key's release, before any connection time.
+type dispatches struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	at   map[string]time.Time
+}
+
+func (f *dispatches) RoundTrip(r *http.Request) (*http.Response, error) {
+	key := strings.TrimPrefix(r.URL.Path, "/internal/reservations/")
+	f.mu.Lock()
+	if _, sent := f.at[key]; !sent {
+		f.at[key] = time.Now()
+	}
+	f.mu.Unlock()
+	return f.next.RoundTrip(r)
+}
 
 func TestCompensationStartsPacedReleasesTogether(t *testing.T) {
 	// Serial: a burst of releaseWorkers new connections can fill Windows' listen backlog.
@@ -43,8 +61,11 @@ func TestCompensationStartsPacedReleasesTogether(t *testing.T) {
 	if !ok {
 		t.Fatalf("orders data is %T", s.data)
 	}
+	sent := &dispatches{next: d.inventory.http.Transport, at: map[string]time.Time{}}
+	d.inventory.http.Transport = sent
 	spacing := cleanupTimeout / measureOrders
 	base := time.Now()
+	dues := map[string]time.Time{}
 	d.locked(func() {
 		for i := range 2 * measureOrders {
 			id := fmt.Sprintf("ORD-%04d", d.next)
@@ -53,6 +74,10 @@ func TestCompensationStartsPacedReleasesTogether(t *testing.T) {
 			d.reservations[id] = fmt.Sprintf("key-%04d", i)
 			d.next++
 			d.trim()
+		}
+		for i := range measureOrders {
+			key := fmt.Sprintf("key-%04d", i)
+			dues[key] = d.pendingRelease[key].due
 		}
 	})
 	select {
@@ -82,5 +107,26 @@ func TestCompensationStartsPacedReleasesTogether(t *testing.T) {
 	want := int(cleanupTimeout/releaseTick) / 2
 	if gaps < want {
 		t.Errorf("counted %d gaps between neighbouring release times, want at least %d: the releases did not start together once per window", gaps, want)
+	}
+	sent.mu.Lock()
+	late := 0
+	for i := range measureOrders {
+		key := fmt.Sprintf("key-%04d", i)
+		at, seen := sent.at[key]
+		if !seen {
+			t.Errorf("%s's release was never sent", key)
+			continue
+		}
+		due := dues[key]
+		if at.Before(due) {
+			t.Errorf("%s sent at %v, before its due %v", key, at, due)
+		}
+		if at.After(due.Add(releaseTick + releaseTick/2)) {
+			late++
+		}
+	}
+	sent.mu.Unlock()
+	if late > measureOrders/100 {
+		t.Errorf("%d releases ran more than a tick and a half behind their due, want at most %d", late, measureOrders/100)
 	}
 }

@@ -5,7 +5,9 @@ package services
 
 import (
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -163,4 +165,104 @@ func TestLostReleaseAnswerSettlesOnce(t *testing.T) {
 			t.Error("lost is still being released")
 		}
 	})
+}
+
+// holding is an Inventory transport that holds each release open until the test frees the release.
+type holding struct {
+	mu      sync.Mutex
+	active  int
+	started map[string]bool
+	begun   chan struct{}
+	free    chan struct{}
+}
+
+func (h *holding) RoundTrip(r *http.Request) (*http.Response, error) {
+	key := strings.TrimPrefix(r.URL.Path, "/internal/reservations/")
+	h.mu.Lock()
+	h.started[key] = true
+	h.active++
+	h.mu.Unlock()
+	select {
+	case h.begun <- struct{}{}:
+	default:
+	}
+	select {
+	case <-h.free:
+	case <-r.Context().Done():
+		h.mu.Lock()
+		h.active--
+		h.mu.Unlock()
+		return nil, r.Context().Err()
+	}
+	h.mu.Lock()
+	h.active--
+	h.mu.Unlock()
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{},
+		Request:    r,
+		Body:       io.NopCloser(strings.NewReader(`{"held":true}`)),
+	}, nil
+}
+
+func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
+	// Serial: a burst of releaseWorkers new connections can fill Windows'
+	// listen backlog, and beside other tests the retried connects pass the
+	// client's timeout.
+	h := &holding{started: map[string]bool{}, begun: make(chan struct{}, 1), free: make(chan struct{})}
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
+	d.inventory.http.Transport = h
+	t.Cleanup(func() { close(h.free) })
+	d.locked(func() {
+		for i := range 300 {
+			d.pend(fmt.Sprintf("key-%03d", i))
+		}
+	})
+	deadline := time.After(5 * time.Second)
+	for {
+		h.mu.Lock()
+		count := len(h.started)
+		h.mu.Unlock()
+		if count == 256 {
+			break
+		}
+		select {
+		case <-h.begun:
+		case <-deadline:
+			t.Fatalf("%d releases started, want 256", count)
+		}
+	}
+	<-time.After(2 * releaseTick)
+	h.mu.Lock()
+	count := len(h.started)
+	active := h.active
+	h.mu.Unlock()
+	if count != 256 || active != 256 {
+		t.Fatalf("%d releases started and %d in flight, want 256: the 257th release must wait for a free slot", count, active)
+	}
+	h.free <- struct{}{}
+	deadline = time.After(time.Second)
+	for {
+		h.mu.Lock()
+		count := len(h.started)
+		h.mu.Unlock()
+		if count == 257 {
+			break
+		}
+		select {
+		case <-h.begun:
+		case <-deadline:
+			t.Fatalf("%d releases started, want 257", count)
+		}
+	}
+	h.mu.Lock()
+	active = h.active
+	h.mu.Unlock()
+	if active > 256 {
+		t.Errorf("%d releases in flight, want at most 256", active)
+	}
 }

@@ -129,23 +129,25 @@ func (d *orders) signal() {
 	}
 }
 
-// attempt tries key's release unless a reset or a request took it over, and
-// on failure queues its next try after its own doubled delay.
+// attempt tries key's release unless a reset or a request took the key over.
+// On no answer, attempt queues the next try once, after the key's doubled
+// delay.
 func (d *orders) attempt(key string, epoch int) {
 	if d.stopped() || d.epoch != epoch || d.releasing[key] {
 		return
 	}
-	if d.release(context.Background(), key, time.Now().Add(cleanupTimeout)) || d.epoch != epoch {
+	if d.drop(context.Background(), key, time.Now().Add(cleanupTimeout)) != unconfirmed || d.epoch != epoch {
 		return
 	}
-	state, pending := d.pendingRelease[key]
-	if !pending {
-		return
-	}
+	state := d.pendingRelease[key]
 	state.delay = min(max(2*state.delay, time.Second), maxReleaseDelay)
 	state.due = time.Now().Add(state.delay)
 	d.pendingRelease[key] = state
 	heap.Push(&d.queue, try{key, state.due})
+	// The worker can sleep toward a later try, so wake it for this earlier one.
+	if d.queue[0].key == key && d.queue[0].due.Equal(state.due) {
+		d.signal()
+	}
 }
 
 // stopped reports whether Orders is closing, so close waits for at most releaseWorkers releases.

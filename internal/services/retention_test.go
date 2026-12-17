@@ -82,6 +82,15 @@ func TestFirstMartOrderSurvivesRetention(t *testing.T) {
 	})
 }
 
+// createdAt is order i's creation time in the pacing tests: 50 orders
+// together, then a gap, then one every step.
+func createdAt(base time.Time, i int, gap, step time.Duration) time.Time {
+	if i < 50 {
+		return base
+	}
+	return base.Add(gap + time.Duration(i-50)*step)
+}
+
 func TestTrimPacesReleasesAsOrdersArrived(t *testing.T) {
 	// Serial: a burst of releaseWorkers new connections can fill Windows'
 	// listen backlog, and beside other tests the retried connects pass the
@@ -122,7 +131,7 @@ func TestTrimPacesReleasesAsOrdersArrived(t *testing.T) {
 				before = time.Now()
 			}
 			id := fmt.Sprintf("ORD-%04d", d.next)
-			d.list = append(d.list, Order{ID: id, Status: "placed", CreatedAt: base.Add(time.Duration(i) * spacing)})
+			d.list = append(d.list, Order{ID: id, Status: "placed", CreatedAt: createdAt(base, i, 1500*time.Millisecond, spacing)})
 			d.index[id] = len(d.list) - 1
 			d.reservations[id] = fmt.Sprintf("key-%04d", i)
 			d.next++
@@ -134,10 +143,11 @@ func TestTrimPacesReleasesAsOrdersArrived(t *testing.T) {
 		for i := range measureOrders {
 			key := fmt.Sprintf("key-%04d", i)
 			due := d.pendingRelease[key].due
-			if earliest := before.Add(time.Duration(i) * spacing); due.Before(earliest) {
+			offset := createdAt(base, i, 1500*time.Millisecond, spacing).Sub(base)
+			if earliest := before.Add(offset); due.Before(earliest) {
 				t.Errorf("%s due %v, before %v", key, due, earliest)
 			}
-			if latest := after.Add(time.Duration(i) * spacing); due.After(latest) {
+			if latest := after.Add(offset); due.After(latest) {
 				t.Errorf("%s due %v, after %v", key, due, latest)
 			}
 		}
@@ -156,7 +166,7 @@ func TestTrimPacesReleasesAsOrdersArrived(t *testing.T) {
 			t.Errorf("%s was never released", key)
 			continue
 		}
-		if earliest := before.Add(time.Duration(i) * spacing); at.Before(earliest) {
+		if earliest := before.Add(createdAt(base, i, 1500*time.Millisecond, spacing).Sub(base)); at.Before(earliest) {
 			t.Errorf("%s released at %v, ahead of its due %v", key, at, earliest)
 		}
 	}
@@ -169,7 +179,8 @@ func TestTrimPacesReleasesAsOrdersArrived(t *testing.T) {
 }
 
 // A batch that spans more than maxReleaseDelay is spread over maxReleaseDelay
-// in arrival order: the last order waits maxReleaseDelay.
+// by arrival offset: orders placed together go together, and a long gap stays
+// a gap.
 func TestTrimCapsReleasePace(t *testing.T) {
 	t.Parallel()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders, Measure: true})
@@ -177,7 +188,6 @@ func TestTrimCapsReleasePace(t *testing.T) {
 	if !ok {
 		t.Fatalf("orders data is %T", s.data)
 	}
-	spacing := time.Hour / measureOrders
 	base := time.Now()
 	d.locked(func() {
 		var before, after time.Time
@@ -186,7 +196,7 @@ func TestTrimCapsReleasePace(t *testing.T) {
 				before = time.Now()
 			}
 			id := fmt.Sprintf("ORD-%04d", d.next)
-			d.list = append(d.list, Order{ID: id, Status: "placed", CreatedAt: base.Add(time.Duration(i) * spacing)})
+			d.list = append(d.list, Order{ID: id, Status: "placed", CreatedAt: createdAt(base, i, time.Hour, time.Minute)})
 			d.index[id] = len(d.list) - 1
 			d.reservations[id] = fmt.Sprintf("key-%04d", i)
 			d.next++
@@ -198,7 +208,11 @@ func TestTrimCapsReleasePace(t *testing.T) {
 		for i := range measureOrders {
 			key := fmt.Sprintf("key-%04d", i)
 			due := d.pendingRelease[key].due
-			share := maxReleaseDelay * time.Duration(i) / (measureOrders - 1)
+			minutes := 0
+			if i >= 50 {
+				minutes = 60 + i - 50
+			}
+			share := maxReleaseDelay * time.Duration(minutes) / time.Duration(60+measureOrders-1-50)
 			if earliest := before.Add(share - time.Microsecond); due.Before(earliest) {
 				t.Errorf("%s due %v, before %v", key, due, earliest)
 			}

@@ -181,3 +181,48 @@ func TestCompensationDrainsSlowReleasesTogether(t *testing.T) {
 		awaitRelease(t, released, fmt.Sprintf("slow-%03d", i), 2*time.Second-time.Since(started))
 	}
 }
+
+func TestFailedReleaseQueuesOneRetry(t *testing.T) {
+	t.Parallel()
+	d, _ := releaseServer(t, func(w http.ResponseWriter, _ *http.Request, _ string) bool {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return false
+	})
+	d.locked(func() {
+		d.pendingRelease["refused"] = backoff{}
+		d.attempt("refused", d.epoch)
+		if d.queue.Len() != 1 {
+			t.Fatalf("a failed try queued %d tries, want one", d.queue.Len())
+		}
+		if !d.queue[0].due.Equal(d.pendingRelease["refused"].due) {
+			t.Errorf("queued try due %v, want the pending release's %v", d.queue[0].due, d.pendingRelease["refused"].due)
+		}
+	})
+}
+
+// "later" holds the worker asleep for thirty seconds: the retried "refused",
+// due in one, reaches Inventory only if queuing it woke the worker.
+func TestFailedReleaseRetryWakesWorker(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	tries := 0
+	d, released := releaseServer(t, func(w http.ResponseWriter, _ *http.Request, key string) bool {
+		if key != "refused" {
+			return true
+		}
+		mu.Lock()
+		tries++
+		failed := tries <= 2
+		mu.Unlock()
+		if failed {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return false
+		}
+		return true
+	})
+	d.locked(func() {
+		d.pendAt("later", time.Now().Add(maxReleaseDelay))
+		d.pend("refused")
+	})
+	awaitRelease(t, released, "refused", 3*time.Second)
+}

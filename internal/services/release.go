@@ -26,6 +26,15 @@ const (
 	releaseTick = 100 * time.Millisecond
 )
 
+// outcome is how a release ended. Inventory answered, another release or a reset had the key, or no answer came.
+type outcome int
+
+const (
+	settled outcome = iota
+	skipped
+	unconfirmed
+)
+
 type refund struct {
 	customer string
 	amount   int64
@@ -58,9 +67,20 @@ func (d *orders) reconcile() {
 	}
 }
 
+// release drops key's reservation and queues a retry when no answer came.
 func (d *orders) release(ctx context.Context, key string, deadline time.Time) bool {
+	result := d.drop(ctx, key, deadline)
+	if result == unconfirmed {
+		d.pend(key)
+	}
+	return result == settled
+}
+
+// drop asks Inventory to release key's reservation and settles its refund on
+// an answer. drop queues no retry.
+func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outcome {
 	if d.releasing[key] {
-		return false
+		return skipped
 	}
 	// Compensation survives caller cancellation and uses one stable identity.
 	detached := context.WithoutCancel(ctx)
@@ -85,19 +105,21 @@ func (d *orders) release(ctx context.Context, key string, deadline time.Time) bo
 		}
 	})
 	if d.epoch != epoch {
-		return status != 0
+		if status != 0 {
+			return settled
+		}
+		return skipped
 	}
 	delete(d.releasing, key)
 	if status == 0 {
-		d.pend(key)
-		return false
+		return unconfirmed
 	}
 	if payment, found := d.refunds[key]; found && status == http.StatusOK && releasedHold(answer) {
 		d.wallets[payment.customer] += payment.amount
 	}
 	delete(d.refunds, key)
 	delete(d.pendingRelease, key)
-	return true
+	return settled
 }
 
 // releasedHold reports that Inventory released a held reservation. Inventory
