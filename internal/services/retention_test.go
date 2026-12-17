@@ -115,7 +115,7 @@ func TestTrimPacesReleasesAsOrdersArrived(t *testing.T) {
 	}
 	spacing := cleanupTimeout / measureOrders
 	base := time.Now()
-	var before time.Time
+	var before, after time.Time
 	d.locked(func() {
 		for i := range 2 * measureOrders {
 			if i == 2*measureOrders-1 {
@@ -127,6 +127,19 @@ func TestTrimPacesReleasesAsOrdersArrived(t *testing.T) {
 			d.reservations[id] = fmt.Sprintf("key-%04d", i)
 			d.next++
 			d.trim()
+			if i == 2*measureOrders-1 {
+				after = time.Now()
+			}
+		}
+		for i := range measureOrders {
+			key := fmt.Sprintf("key-%04d", i)
+			due := d.pendingRelease[key].due
+			if earliest := before.Add(time.Duration(i) * spacing); due.Before(earliest) {
+				t.Errorf("%s due %v, before %v", key, due, earliest)
+			}
+			if latest := after.Add(time.Duration(i) * spacing); due.After(latest) {
+				t.Errorf("%s due %v, after %v", key, due, latest)
+			}
 		}
 	})
 	select {
@@ -155,8 +168,8 @@ func TestTrimPacesReleasesAsOrdersArrived(t *testing.T) {
 	})
 }
 
-// A dropped order waits at most maxReleaseDelay for its release, however
-// long ago the orders before it were placed.
+// A batch that spans more than maxReleaseDelay is spread over maxReleaseDelay
+// in arrival order: the last order waits maxReleaseDelay.
 func TestTrimCapsReleasePace(t *testing.T) {
 	t.Parallel()
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders, Measure: true})
@@ -182,15 +195,55 @@ func TestTrimCapsReleasePace(t *testing.T) {
 				after = time.Now()
 			}
 		}
-		for i := 10; i < measureOrders; i++ {
+		for i := range measureOrders {
 			key := fmt.Sprintf("key-%04d", i)
 			due := d.pendingRelease[key].due
-			if earliest := before.Add(maxReleaseDelay); due.Before(earliest) {
+			share := maxReleaseDelay * time.Duration(i) / (measureOrders - 1)
+			if earliest := before.Add(share - time.Microsecond); due.Before(earliest) {
 				t.Errorf("%s due %v, before %v", key, due, earliest)
 			}
-			if latest := after.Add(maxReleaseDelay); due.After(latest) {
+			if latest := after.Add(share + time.Microsecond); due.After(latest) {
 				t.Errorf("%s due %v, after %v", key, due, latest)
 			}
+		}
+	})
+}
+
+// A dropped order whose wallet refund is uncertain is released at once.
+func TestTrimReleasesRefundsAtOnce(t *testing.T) {
+	t.Parallel()
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders, Measure: true})
+	d, ok := s.data.(*orders)
+	if !ok {
+		t.Fatalf("orders data is %T", s.data)
+	}
+	spacing := cleanupTimeout / measureOrders
+	base := time.Now()
+	d.locked(func() {
+		d.refunds["key-0500"] = refund{"cust-001", 100}
+		var before, after time.Time
+		for i := range 2 * measureOrders {
+			if i == 2*measureOrders-1 {
+				before = time.Now()
+			}
+			id := fmt.Sprintf("ORD-%04d", d.next)
+			d.list = append(d.list, Order{ID: id, Customer: "cust-001", Payment: paymentWallet, Total: 100, Status: "placed", CreatedAt: base.Add(time.Duration(i) * spacing)})
+			d.index[id] = len(d.list) - 1
+			d.reservations[id] = fmt.Sprintf("key-%04d", i)
+			d.next++
+			d.trim()
+			if i == 2*measureOrders-1 {
+				after = time.Now()
+			}
+		}
+		if due := d.pendingRelease["key-0500"].due; due.Before(before) {
+			t.Errorf("key-0500 due %v, before %v", due, before)
+		}
+		if due := d.pendingRelease["key-0500"].due; due.After(after) {
+			t.Errorf("key-0500 due %v, after %v", due, after)
+		}
+		if due, earliest := d.pendingRelease["key-0501"].due, before.Add(501*(cleanupTimeout/measureOrders)); due.Before(earliest) {
+			t.Errorf("key-0501 due %v, before %v", due, earliest)
 		}
 	})
 }

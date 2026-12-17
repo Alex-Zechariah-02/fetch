@@ -146,15 +146,22 @@ func (d *orders) trim() {
 	}
 	now := time.Now()
 	first := d.list[d.seeded].CreatedAt
+	span := d.list[d.seeded+kept-1].CreatedAt.Sub(first)
 	for _, order := range d.list[d.seeded : d.seeded+kept] {
 		key := d.reservations[order.ID]
 		if holdsStock(order.Status) {
-			if _, uncertain := d.refunds[key]; order.Payment == paymentWallet && !uncertain {
+			_, uncertain := d.refunds[key]
+			if order.Payment == paymentWallet && !uncertain {
 				d.wallets[order.Customer] += order.Total
 			}
 			if key != "" {
-				// releases follow the pace the orders came in, not one burst.
-				d.pendAt(key, now.Add(min(max(order.CreatedAt.Sub(first), 0), maxReleaseDelay)))
+				// A release with an uncertain refund goes now, before Inventory forgets
+				// the hold. The others follow the pace the orders came in.
+				due := now
+				if !uncertain {
+					due = now.Add(pace(order.CreatedAt.Sub(first), span))
+				}
+				d.pendAt(key, due)
 			}
 		}
 		delete(d.reservations, order.ID)
@@ -162,4 +169,16 @@ func (d *orders) trim() {
 	d.list = slices.Delete(d.list, d.seeded, d.seeded+kept)
 	d.reindex()
 	d.pageEpoch++
+}
+
+// pace is how long after trim a dropped order's release waits: the order's
+// arrival offset in its batch, scaled into maxReleaseDelay when the batch
+// spans longer, so releases follow the pace the orders came in.
+func pace(offset, span time.Duration) time.Duration {
+	offset = max(offset, 0)
+	if span > maxReleaseDelay {
+		// float64, since offset times maxReleaseDelay overflows int64 nanoseconds.
+		offset = time.Duration(float64(offset) / float64(span) * float64(maxReleaseDelay))
+	}
+	return min(offset, maxReleaseDelay)
 }
