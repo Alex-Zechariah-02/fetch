@@ -134,11 +134,13 @@ if (tokens && tokens.customers.length < customers) {
 // refusals would be counted as results: stop instead. setup checks it once,
 // as the run starts: k6 also runs this file for each virtual user it adds
 // mid-run, where the whole run would be counted again from that moment.
+// k6 --no-setup skips setup, so each request stops the run without its mark.
 const runSeconds = steps.length > 0 ? warmup + steps.length * step : warmup + seconds(env('DURATION', '120s'));
 export function setup() {
   if (tokens && !(Date.parse(tokens.expires) > Date.now() + runSeconds * 1000)) {
     throw new Error(`the first token expires at ${tokens.expires}, before the ${runSeconds} s run ends`);
   }
+  return { expiryChecked: true };
 }
 // The customers in a seeded shuffle (Fisher-Yates).
 const order = Array.from({ length: customers }, (_, i) => i);
@@ -196,7 +198,10 @@ function origin(path) {
 }
 
 const random = stream(seed ^ 0x5bd1e995);
-export function request() {
+export function request(data) {
+  if (tokens && !(data && data.expiryChecked)) {
+    exec.test.abort('setup did not check the token expiry: run without --no-setup');
+  }
   const n = exec.scenario.iterationInTest;
   const kind = cycle[n % cycle.length];
   const who = caller(kind.as, n);
