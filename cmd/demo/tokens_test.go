@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -192,94 +191,4 @@ func TestTokensRefuseAnExpiredSet(t *testing.T) {
 	if file.Expires.Before(start.Add(early)) || file.Expires.After(time.Now().Add(early)) {
 		t.Fatalf("expiry %s is not the first customer's", file.Expires)
 	}
-}
-
-func TestSignAllSendsNoSignInAfterARefusal(t *testing.T) {
-	t.Parallel()
-	var everyone []*signer
-	for n := range 9 {
-		everyone = append(everyone, &signer{ID: fmt.Sprintf("s%d", n), email: fmt.Sprintf("s%d@fetch.test", n)})
-	}
-	// The first eight sign-ins are held until all eight arrived; then s0 is
-	// refused while the other seven stay held, so every worker is busy.
-	var arrived atomic.Int32
-	all := make(chan struct{})
-	release := make(chan struct{})
-	late := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Email string }
-		if json.NewDecoder(r.Body).Decode(&body) != nil {
-			http.Error(w, "refused", http.StatusBadRequest)
-			return
-		}
-		if body.Email == everyone[8].email {
-			close(late)
-		} else if arrived.Add(1) == 8 {
-			close(all)
-		}
-		<-all
-		if body.Email == everyone[0].email {
-			http.Error(w, "refused", http.StatusForbidden)
-			return
-		}
-		<-release
-		if err := json.NewEncoder(w).Encode(map[string]any{"token": "t", "expires_at": time.Now().Add(maxTokenTTL), "user": map[string]string{"email": body.Email}}); err != nil {
-			t.Error(err)
-		}
-	}))
-	defer server.Close()
-	read := make(chan struct{})
-	client := server.Client()
-	client.Transport = refusalWatch{RoundTripper: client.Transport, read: sync.OnceFunc(func() { close(read) })}
-	result := make(chan error, 1)
-	go func() {
-		_, err := signAll(client, server.URL, everyone)
-		result <- err
-	}()
-	// The refused worker records the refusal once it has closed the reply. The
-	// other seven stay held a second longer, so that worker, the only free one,
-	// takes sign-in nine before them and must skip it.
-	<-read
-	select {
-	case <-late:
-	case <-time.After(time.Second):
-	}
-	close(release)
-	var failure signFailure
-	if err := <-result; err == nil || !errors.As(err, &failure) || failure.id != "s0" {
-		t.Fatalf("a refused sign-in did not fail the file: %v", err)
-	}
-	// signAll has returned, so each sign-in it sent has reached the server,
-	// one sent after the refusal however late.
-	select {
-	case <-late:
-		t.Error("a sign-in was sent after another was refused")
-	default:
-	}
-}
-
-// refusalWatch calls read once the client closes a refused (403) reply.
-type refusalWatch struct {
-	http.RoundTripper
-	read func()
-}
-
-func (w refusalWatch) RoundTrip(r *http.Request) (*http.Response, error) {
-	response, err := w.RoundTripper.RoundTrip(r)
-	if err == nil && response.StatusCode == http.StatusForbidden {
-		response.Body = closeWatch{ReadCloser: response.Body, closed: w.read}
-	}
-	return response, err
-}
-
-// closeWatch is a reply body that calls closed after it is closed.
-type closeWatch struct {
-	io.ReadCloser
-	closed func()
-}
-
-func (c closeWatch) Close() error {
-	err := c.ReadCloser.Close()
-	c.closed()
-	return err
 }

@@ -52,8 +52,8 @@ func (l traced) Close() error {
 // refused connect that err holds, and returns err.
 func refusal(t testing.TB, err error) error {
 	t.Helper()
-	var dial *net.OpError
-	if !errors.As(err, &dial) || dial.Addr == nil || !errors.Is(dial, syscall.ECONNREFUSED) && !errors.Is(dial, wsaRefused) {
+	dial := refused(err)
+	if dial == nil {
 		return err
 	}
 	_, port, split := net.SplitHostPort(dial.Addr.String())
@@ -63,6 +63,25 @@ func refusal(t testing.TB, err error) error {
 	}
 	t.Logf("connect to port %s refused; host TCP states:\n%s", port, tcpStates(port))
 	return err
+}
+
+// refused is the first network operation in err's tree, joined errors
+// included, whose connect the host refused, or nil.
+func refused(err error) *net.OpError {
+	var dial *net.OpError
+	if errors.As(err, &dial) && dial.Addr != nil && (errors.Is(dial.Err, syscall.ECONNREFUSED) || errors.Is(dial.Err, wsaRefused)) {
+		return dial
+	}
+	var joined interface{ Unwrap() []error }
+	if !errors.As(err, &joined) {
+		return nil
+	}
+	for _, branch := range joined.Unwrap() {
+		if found := refused(branch); found != nil {
+			return found
+		}
+	}
+	return nil
 }
 
 // tcpStates is the host's TCP table rows (netstat on Windows, ss elsewhere)
