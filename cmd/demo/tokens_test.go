@@ -97,7 +97,7 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "tokens.json")
 	address := strings.TrimPrefix(server.URL, "https://")
 	start := time.Now()
-	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", out}); err != nil {
+	if err := refusal(t, tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", out})); err != nil {
 		t.Fatal(err)
 	}
 	finish := time.Now()
@@ -126,14 +126,14 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 		t.Fatalf("expiry %s outside the sign-in window", file.Expires)
 	}
 	// The token file is new: an existing one is never replaced.
-	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", out, "-customers", "1"}); err == nil || !errors.Is(err, errTokenExists) {
+	if err := refusal(t, tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", out, "-customers", "1"})); err == nil || !errors.Is(err, errTokenExists) {
 		t.Fatalf("existing token file: %v", err)
 	}
 	if after, err := os.ReadFile(out); err != nil || string(after) != string(data) {
 		t.Fatal("a refused run changed the token file")
 	}
 	// Fetch's certificate must name the address (or -name): another name is refused.
-	err = tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "n.json"), "-customers", "1", "-name", "127.0.0.9"})
+	err = refusal(t, tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "n.json"), "-customers", "1", "-name", "127.0.0.9"}))
 	var host x509.HostnameError
 	if err == nil || !errors.As(err, &host) || host.Host != "127.0.0.9" {
 		t.Fatalf("certificate for another name: %v", err)
@@ -145,13 +145,13 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	if few.Limited.ID != "load-1000" {
 		t.Fatalf("limited %s", few.Limited.ID)
 	}
-	if err := tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "zero.json"), "-customers", "0"}); err == nil || !errors.Is(err, errTokensUsage) {
+	if err := refusal(t, tokens([]string{"-accounts", address, "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "zero.json"), "-customers", "0"})); err == nil || !errors.Is(err, errTokensUsage) {
 		t.Fatalf("zero customers: %v", err)
 	}
 
 	// A server whose certificate another CA issued is not Fetch's.
 	other := accountsServer(t, filepath.Join(writeDeployment(t, "other"), "fetch"), &sync.Map{}, lasting(maxTokenTTL))
-	err = tokens([]string{"-accounts", strings.TrimPrefix(other.URL, "https://"), "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "x.json")})
+	err = refusal(t, tokens([]string{"-accounts", strings.TrimPrefix(other.URL, "https://"), "-certs", filepath.Join(root, "gateway"), "-out", filepath.Join(t.TempDir(), "x.json")}))
 	var authority x509.UnknownAuthorityError
 	if err == nil || !errors.As(err, &authority) {
 		t.Fatalf("another CA's server: %v", err)
@@ -228,14 +228,20 @@ func TestSignAllSendsNoSignInAfterARefusal(t *testing.T) {
 		}
 	}))
 	defer server.Close()
+	read := make(chan struct{})
+	client := server.Client()
+	client.Transport = refusalWatch{RoundTripper: client.Transport, read: sync.OnceFunc(func() { close(read) })}
 	result := make(chan error, 1)
 	go func() {
-		_, err := signAll(server.Client(), server.URL, everyone)
+		_, err := signAll(client, server.URL, everyone)
 		result <- err
 	}()
+	// The refused worker records the refusal once it has closed the reply. The
+	// other seven stay held a second longer, so that worker, the only free one,
+	// takes sign-in nine before them and must skip it.
+	<-read
 	select {
 	case <-late:
-		t.Error("a sign-in was sent after another was refused")
 	case <-time.After(time.Second):
 	}
 	close(release)
@@ -243,4 +249,37 @@ func TestSignAllSendsNoSignInAfterARefusal(t *testing.T) {
 	if err := <-result; err == nil || !errors.As(err, &failure) || failure.id != "s0" {
 		t.Fatalf("a refused sign-in did not fail the file: %v", err)
 	}
+	// signAll has returned, so each sign-in it sent has reached the server,
+	// one sent after the refusal however late.
+	select {
+	case <-late:
+		t.Error("a sign-in was sent after another was refused")
+	default:
+	}
+}
+
+// refusalWatch calls read once the client closes a refused (403) reply.
+type refusalWatch struct {
+	http.RoundTripper
+	read func()
+}
+
+func (w refusalWatch) RoundTrip(r *http.Request) (*http.Response, error) {
+	response, err := w.RoundTripper.RoundTrip(r)
+	if err == nil && response.StatusCode == http.StatusForbidden {
+		response.Body = closeWatch{ReadCloser: response.Body, closed: w.read}
+	}
+	return response, err
+}
+
+// closeWatch is a reply body that calls closed after it is closed.
+type closeWatch struct {
+	io.ReadCloser
+	closed func()
+}
+
+func (c closeWatch) Close() error {
+	err := c.ReadCloser.Close()
+	c.closed()
+	return err
 }
