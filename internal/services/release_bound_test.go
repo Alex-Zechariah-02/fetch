@@ -228,10 +228,14 @@ func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
 		}
 	})
 	deadline := time.After(5 * time.Second)
+filling:
 	for {
 		h.mu.Lock()
 		count := len(h.started)
 		h.mu.Unlock()
+		if count > 256 {
+			t.Fatalf("%d releases started, want 256", count)
+		}
 		if count == 256 {
 			break
 		}
@@ -245,6 +249,7 @@ func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
 			if late != 256 {
 				t.Fatalf("%d releases started, want 256", late)
 			}
+			break filling
 		}
 	}
 	<-time.After(2 * releaseTick)
@@ -257,10 +262,14 @@ func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
 	}
 	h.free <- struct{}{}
 	deadline = time.After(5 * time.Second)
+refilling:
 	for {
 		h.mu.Lock()
 		count := len(h.started)
 		h.mu.Unlock()
+		if count > 257 {
+			t.Fatalf("%d releases started, want 257", count)
+		}
 		if count == 257 {
 			break
 		}
@@ -273,6 +282,7 @@ func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
 			if late != 257 {
 				t.Fatalf("%d releases started, want 257", late)
 			}
+			break refilling
 		}
 	}
 	h.mu.Lock()
