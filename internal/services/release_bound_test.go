@@ -167,7 +167,10 @@ func TestLostReleaseAnswerSettlesOnce(t *testing.T) {
 	})
 }
 
-// holding is an Inventory transport that holds each release open until the test frees the release.
+// holding is an Inventory transport that holds each key's first release open
+// until the test frees it, past the client's timeout and the release
+// deadline. A repeat call of a key answers at once, so only the test frees a
+// slot.
 type holding struct {
 	mu      sync.Mutex
 	active  int
@@ -179,6 +182,10 @@ type holding struct {
 func (h *holding) RoundTrip(r *http.Request) (*http.Response, error) {
 	key := strings.TrimPrefix(r.URL.Path, "/internal/reservations/")
 	h.mu.Lock()
+	if h.started[key] {
+		h.mu.Unlock()
+		return held(r), nil
+	}
 	h.started[key] = true
 	h.active++
 	h.mu.Unlock()
@@ -186,23 +193,21 @@ func (h *holding) RoundTrip(r *http.Request) (*http.Response, error) {
 	case h.begun <- struct{}{}:
 	default:
 	}
-	select {
-	case <-h.free:
-	case <-r.Context().Done():
-		h.mu.Lock()
-		h.active--
-		h.mu.Unlock()
-		return nil, r.Context().Err()
-	}
+	<-h.free
 	h.mu.Lock()
 	h.active--
 	h.mu.Unlock()
+	return held(r), nil
+}
+
+// held is the answer to a release that holding lets go.
+func held(r *http.Request) *http.Response {
 	return &http.Response{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{},
 		Request:    r,
 		Body:       io.NopCloser(strings.NewReader(`{"held":true}`)),
-	}, nil
+	}
 }
 
 func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
