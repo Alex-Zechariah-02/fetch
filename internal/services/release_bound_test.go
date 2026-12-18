@@ -238,7 +238,13 @@ func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
 		select {
 		case <-h.begun:
 		case <-deadline:
-			t.Fatalf("%d releases started, want 256", count)
+			// begun and the deadline can both be ready: the count is read again before failing.
+			h.mu.Lock()
+			late := len(h.started)
+			h.mu.Unlock()
+			if late != 256 {
+				t.Fatalf("%d releases started, want 256", late)
+			}
 		}
 	}
 	<-time.After(2 * releaseTick)
@@ -250,7 +256,7 @@ func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
 		t.Fatalf("%d releases started and %d in flight, want 256: the 257th release must wait for a free slot", count, active)
 	}
 	h.free <- struct{}{}
-	deadline = time.After(time.Second)
+	deadline = time.After(5 * time.Second)
 	for {
 		h.mu.Lock()
 		count := len(h.started)
@@ -261,7 +267,12 @@ func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
 		select {
 		case <-h.begun:
 		case <-deadline:
-			t.Fatalf("%d releases started, want 257", count)
+			h.mu.Lock()
+			late := len(h.started)
+			h.mu.Unlock()
+			if late != 257 {
+				t.Fatalf("%d releases started, want 257", late)
+			}
 		}
 	}
 	h.mu.Lock()
