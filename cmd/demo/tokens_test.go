@@ -25,14 +25,14 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
-// accountsServer is a stand-in Accounts over TLS that admits only clients
-// with a certificate of folder's CA, records each sign-in's visitor, and
-// issues tokens that expire after life.
 // lasting gives every account's token the same life.
 func lasting(life time.Duration) func(string) time.Duration {
 	return func(string) time.Duration { return life }
 }
 
+// accountsServer is a stand-in Accounts over TLS that admits only clients
+// with a certificate of folder's CA, records each sign-in's visitor, and
+// issues tokens that expire after life.
 func accountsServer(t *testing.T, folder string, visitors *sync.Map, life func(email string) time.Duration) *httptest.Server {
 	t.Helper()
 	certificate, err := tls.LoadX509KeyPair(filepath.Join(folder, serverCertFile), filepath.Join(folder, serverKeyFile))
@@ -65,6 +65,7 @@ func accountsServer(t *testing.T, folder string, visitors *sync.Map, life func(e
 	// The refused handshakes of the other-CA case are expected; they are not logged.
 	server.Config.ErrorLog = log.New(io.Discard, "", 0)
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clients}
+	trace(t, server)
 	server.StartTLS()
 	t.Cleanup(server.Close)
 	return server

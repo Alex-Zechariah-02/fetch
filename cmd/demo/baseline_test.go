@@ -20,7 +20,7 @@ import (
 func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 	t.Helper()
 	var changes []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		route := r.Method + " " + r.URL.Path
 		switch route {
 		case "POST /admin/session":
@@ -66,6 +66,8 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
+	trace(t, server)
+	server.Start()
 	t.Cleanup(server.Close)
 	return adminAt(strings.TrimPrefix(server.URL, "http://")), &changes
 }
