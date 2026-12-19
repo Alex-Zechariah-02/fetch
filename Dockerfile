@@ -16,7 +16,7 @@ COPY client/index.html client/tsconfig.json client/vite.config.ts ./
 COPY client/src ./src
 RUN npm run build
 
-FROM golang:1.27.5-trixie@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001 AS programs
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS programs
 # The toolchain is go.mod's toolchain line, so the build never downloads one.
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
 WORKDIR /src
