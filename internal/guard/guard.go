@@ -200,6 +200,10 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	// already discarded the identity headers).
 	r.Header.Del("X-Request-Id")
 	credentials := r.Header.Values("Authorization")
+	// RFC 9110 section 7.8, a server ignores Upgrade in an HTTP/1.0 request, as the gateway does.
+	if !r.ProtoAtLeast(1, 1) {
+		r.Header.Del("Upgrade")
+	}
 	// A proxy and the API must read the same target: origin- or absolute-form, no CONNECT or Upgrade.
 	origin := strings.HasPrefix(r.RequestURI, "/")
 	if (!origin && !absoluteForm(r)) || r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" {

@@ -1,6 +1,7 @@
 // The shared request vectors of package policytest answered by built-in
 // protection: path canonicality, body media and document checks, token
 // validity times and the body ceiling each get the gateway's answer.
+// Connection and Upgrade vectors get the gateway's answer too.
 
 package guard
 
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,34 +22,151 @@ import (
 	"github.com/go-jose/go-jose/v4"
 )
 
-func TestTargetVectors(t *testing.T) {
-	t.Parallel()
+func vectorGuard(t *testing.T, operations []Operation) *Guard {
+	t.Helper()
 	dir := t.TempDir()
 	log, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer log.close()
-	table, err := newTable([]Operation{
-		{ID: "all", API: "orders", Method: http.MethodGet, Target: "/*", Count: 100, Window: time.Minute},
-	})
+	t.Cleanup(log.close)
+	table, err := newTable(operations)
 	if err != nil {
 		t.Fatal(err)
 	}
 	g := &Guard{api: "orders", log: log, table: table, limiter: newLimiter(), blockedPath: filepath.Join(dir, BlockedFile)}
 	empty := map[string]bool{}
 	g.blocked.Store(&empty)
-	handler := g.Wrap(http.HandlerFunc(ok))
+	return g
+}
+
+func TestTargetVectors(t *testing.T) {
+	t.Parallel()
+	g := vectorGuard(t, []Operation{
+		{ID: "root", API: "orders", Method: http.MethodGet, Target: "/", Count: 100, Window: time.Minute},
+		{ID: "all", API: "orders", Method: http.MethodGet, Target: "/*", Count: 100, Window: time.Minute},
+	})
+	calls := 0
+	handler := g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		ok(w, r)
+	}))
+	pathRefusals := func() uint64 {
+		g.refusals.mu.Lock()
+		defer g.refusals.mu.Unlock()
+		return g.refusals.reasons["path_not_canonical"]
+	}
 	for _, tc := range policytest.Targets() {
 		r := httptest.NewRequest(http.MethodGet, tc.Target, nil)
 		r.RemoteAddr = "192.0.2.1:1234"
 		w := httptest.NewRecorder()
+		beforeCalls := calls
+		beforeRefusals := pathRefusals()
 		handler.ServeHTTP(w, r)
-		switch {
-		case tc.Canonical && w.Code == http.StatusBadRequest:
-			t.Errorf("%s: status=400, want other than 400", tc.Target)
-		case !tc.Canonical && w.Code != http.StatusBadRequest:
+		if tc.Canonical {
+			if w.Code != http.StatusOK {
+				t.Errorf("%s: status=%d, want 200", tc.Target, w.Code)
+			}
+			if calls != beforeCalls+1 {
+				t.Errorf("%s: handler calls changed by %d, want 1", tc.Target, calls-beforeCalls)
+			}
+			continue
+		}
+		if w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status=%d, want 400", tc.Target, w.Code)
+		}
+		if calls != beforeCalls {
+			t.Errorf("%s: handler calls changed by %d, want 0", tc.Target, calls-beforeCalls)
+		}
+		if got := pathRefusals(); got != beforeRefusals+1 {
+			t.Errorf("%s: path_not_canonical=%d, want %d", tc.Target, got, beforeRefusals+1)
+		}
+	}
+}
+
+func TestConnectionVectors(t *testing.T) {
+	t.Parallel()
+	g := vectorGuard(t, []Operation{
+		{ID: "note", API: "orders", Method: http.MethodPost, Target: "/orders/note", Count: 100, Window: time.Minute, MaxBytes: MaxBody, Schema: map[string]any{}},
+		{ID: "read", API: "orders", Method: http.MethodGet, Target: "/orders/note", Count: 100, Window: time.Minute},
+	})
+	calls := 0
+	handler := g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		ok(w, r)
+	}))
+	for _, tc := range policytest.Connections() {
+		var r *http.Request
+		if tc.Body {
+			r = httptest.NewRequest(http.MethodPost, "/orders/note", strings.NewReader(`{}`))
+			r.Header.Set("Content-Type", "application/json")
+		} else {
+			r = httptest.NewRequest(http.MethodGet, "/orders/note", nil)
+		}
+		for _, field := range tc.Fields {
+			r.Header.Add("Connection", field)
+		}
+		before := calls
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if tc.Refused {
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("%s: status=%d, want 400", tc.Name, w.Code)
+			}
+			if calls != before {
+				t.Errorf("%s: handler calls changed by %d, want 0", tc.Name, calls-before)
+			}
+			continue
+		}
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: status=%d, want 200", tc.Name, w.Code)
+		}
+		if calls != before+1 {
+			t.Errorf("%s: handler calls changed by %d, want 1", tc.Name, calls-before)
+		}
+	}
+}
+
+func TestUpgradeVectors(t *testing.T) {
+	t.Parallel()
+	g := vectorGuard(t, []Operation{
+		{ID: "read", API: "orders", Method: http.MethodGet, Target: "/orders/note", Count: 100, Window: time.Minute},
+	})
+	calls := 0
+	upgrade := ""
+	handler := g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		upgrade = r.Header.Get("Upgrade")
+		ok(w, r)
+	}))
+	for _, tc := range policytest.Upgrades() {
+		r := httptest.NewRequest(http.MethodGet, "/orders/note", nil)
+		r.Proto = "HTTP/1." + strconv.Itoa(tc.Minor)
+		r.ProtoMajor = 1
+		r.ProtoMinor = tc.Minor
+		if tc.Value != "" {
+			r.Header.Set("Upgrade", tc.Value)
+		}
+		before := calls
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if tc.Refused {
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("%s: status=%d, want 400", tc.Name, w.Code)
+			}
+			if calls != before {
+				t.Errorf("%s: handler calls changed by %d, want 0", tc.Name, calls-before)
+			}
+			continue
+		}
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: status=%d, want 200", tc.Name, w.Code)
+		}
+		if calls != before+1 {
+			t.Errorf("%s: handler calls changed by %d, want 1", tc.Name, calls-before)
+		}
+		if upgrade != "" {
+			t.Errorf("%s: handler got Upgrade %q, want empty", tc.Name, upgrade)
 		}
 	}
 }

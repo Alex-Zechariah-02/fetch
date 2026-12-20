@@ -35,6 +35,9 @@ func TestIngressAndCanonicalPathRefusals(t *testing.T) {
 	send := func(method, rawURI, path, upgrade string) int {
 		r := &http.Request{
 			Method:     method,
+			Proto:      "HTTP/1.1",
+			ProtoMajor: 1,
+			ProtoMinor: 1,
 			RequestURI: rawURI,
 			URL:        &url.URL{Path: path},
 			Header:     http.Header{},

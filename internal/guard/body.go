@@ -83,6 +83,10 @@ func readBody(r *http.Request, body []byte, rule *rule) *refusal {
 	if reason != "" {
 		return &refusal{http.StatusBadRequest, codeBadRequest, reason, stageBody}
 	}
+	// The gateway refuses a checked field named in Connection, and Fetch declares no header schemas.
+	if policy.Nominated(r.Header, nil, true) {
+		return &refusal{http.StatusBadRequest, codeBadRequest, "connection_nominated", stageValidation}
+	}
 	if rule.schema.Validate(document) != nil {
 		return &refusal{http.StatusBadRequest, codeBadRequest, "schema_mismatch", stageValidation}
 	}
