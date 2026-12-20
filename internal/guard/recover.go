@@ -106,7 +106,7 @@ func (l *securityLog) ready() bool {
 		}
 		l.tried = time.Now()
 		if state == healthDown {
-			if err := l.reopen(); err != nil {
+			if err := l.replace(); err != nil {
 				fmt.Fprintf(os.Stderr, "security log file not replaced yet: %v\n", err)
 				return false
 			}
@@ -171,6 +171,22 @@ func (l *securityLog) reopen() error {
 	return nil
 }
 
+// replace opens the replacement active file. When the disk has no space
+// for it, the general reserve is released and the open tried once more; a
+// space failure that remains is counted and wakes the archiver, so
+// eviction can free space while the log is down.
+func (l *securityLog) replace() error {
+	err := l.reopen()
+	if err != nil && spaceError(err) && l.releaseReserve() {
+		err = l.reopen()
+	}
+	if err != nil && spaceError(err) {
+		l.spaceFails.Add(1)
+		l.archive.signal()
+	}
+	return err
+}
+
 // lose counts the records of a refused batch nobody waits for, and the
 // loss count it carried, as lost.
 func (l *securityLog) lose(batch []entry, carried uint64) {
@@ -217,17 +233,25 @@ func (l *securityLog) commitEviction(ctx context.Context, r *record) error {
 // writeEviction writes a single log.evicted record on the writer goroutine.
 // Under noSpace it deletes and syncs the eviction reserve first, then writes
 // and syncs the record without clearing noSpace.
+// A down log's file is replaced first so the record lands in the replacement.
 func (l *securityLog) writeEviction(e entry) error {
-	if s := l.currentHealth(); s == healthDown || s == healthFull {
+	state := l.currentHealth()
+	if state == healthFull {
 		return errLogFailed
 	}
-	if l.currentHealth() != healthNoSpace {
+	if state != healthNoSpace && state != healthDown {
 		err := l.write([]entry{e})
 		if err == nil || l.currentHealth() != healthNoSpace {
 			return err
 		}
 	}
 	l.releaseEvictReserve()
+	if state == healthDown || l.file == nil {
+		if err := l.reopen(); err != nil {
+			return err
+		}
+		l.moveHealth(healthDown, healthNoSpace)
+	}
 	if err := l.persist(e.line); err != nil {
 		if !spaceError(err) {
 			return l.fail(err)

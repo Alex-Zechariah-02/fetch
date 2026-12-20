@@ -187,13 +187,15 @@ func header(path string) (r record, err error) {
 	defer func() {
 		err = errors.Join(err, zr.Close())
 	}()
-	sized := false
+	sized, first, last := false, false, false
 	for field := range strings.FieldsSeq(zr.Comment) {
 		key, value, _ := strings.Cut(field, "=")
 		switch key {
 		case "first":
+			first = true
 			r.First, err = time.Parse(time.RFC3339Nano, value)
 		case "last":
+			last = true
 			r.Last, err = time.Parse(time.RFC3339Nano, value)
 		case "sha256":
 			r.Digest = value
@@ -210,6 +212,9 @@ func header(path string) (r record, err error) {
 	}
 	if r.Digest == "" || !sized {
 		return record{}, errors.New("archive header names no original size and SHA-256")
+	}
+	if !first || !last {
+		return record{}, errors.New("archive header names no first and last record times")
 	}
 	return r, nil
 }
