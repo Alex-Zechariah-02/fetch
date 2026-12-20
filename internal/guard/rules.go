@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -82,7 +83,7 @@ func compileSchema(id string, schema map[string]any) (*jsonschema.Schema, error)
 	if err != nil {
 		return nil, err
 	}
-	document, reason := decodeJSON(raw)
+	document, reason := policy.DecodeJSON(raw)
 	if reason != "" {
 		return nil, fmt.Errorf("operation %s: schema: %s", id, reason)
 	}
@@ -121,41 +122,6 @@ func (t *table) match(path, method string) (found *rule, allow string, status in
 		methods = append(methods, r.Method)
 	}
 	return nil, strings.Join(methods, ", "), http.StatusMethodNotAllowed
-}
-
-// canonical accepts only a path with one meaning for every reader: printable
-// ASCII without backslash or percent, no dot segments, no empty segment but a
-// trailing one, and no escaped slash, backslash, dot or NUL in the target.
-func canonical(r *http.Request) bool {
-	escaped := strings.ToLower(r.URL.EscapedPath())
-	for _, banned := range []string{"%2f", "%5c", "%2e", "%00"} {
-		if strings.Contains(escaped, banned) {
-			return false
-		}
-	}
-	path := r.URL.Path
-	if !strings.HasPrefix(path, "/") {
-		return false
-	}
-	// One pass: the character ban, and each segment (between slashes) checked
-	// as it ends, with no allocation.
-	start := 1
-	for i := 1; i <= len(path); i++ {
-		if i < len(path) {
-			if c := path[i]; c < 0x21 || c > 0x7e || c == '\\' || c == '%' {
-				return false
-			}
-			if path[i] != '/' {
-				continue
-			}
-		}
-		segment := path[start:i]
-		if segment == "." || segment == ".." || segment == "" && i != len(path) {
-			return false
-		}
-		start = i + 1
-	}
-	return true
 }
 
 // absoluteForm accepts an absolute-form target (RFC 9112 section 3.2.2) with

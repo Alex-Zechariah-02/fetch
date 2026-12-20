@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/go-jose/go-jose/v4"
 )
 
@@ -184,7 +185,7 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 }
 
 func TestCompactRefusesAnOversizedTokenWithoutAllocating(t *testing.T) {
-	token := strings.Repeat("a.", maxTokenBytes)
+	token := strings.Repeat("a.", policy.MaxTokenBytes)
 	allocs := testing.AllocsPerRun(100, func() {
 		if compact(token) {
 			t.Fatal("an oversized token was accepted")

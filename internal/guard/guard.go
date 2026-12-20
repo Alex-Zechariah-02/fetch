@@ -17,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 // Files of the settings folder every API of a run shares: the trusted keys
@@ -221,7 +223,7 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 		return
 	}
 	defer g.inFlight.Add(-1)
-	if !canonical(r) {
+	if _, ok := policy.CanonicalPath(r); !ok {
 		g.summarised(c, http.StatusBadRequest, codeBadRequest, "path_not_canonical")
 		return
 	}

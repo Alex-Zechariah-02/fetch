@@ -9,7 +9,7 @@ toolchain go1.27.5
 ignore ./client
 
 require (
-	github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261120042836-a911d1de9dad
+	github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261220165838-8da608017ec1
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	golang.org/x/crypto v0.62.0
@@ -24,6 +24,7 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.2.2 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	modernc.org/libc v1.83.3 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

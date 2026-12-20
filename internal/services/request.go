@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
 
@@ -22,7 +23,7 @@ func decodeBody(r *http.Request, body []byte, limit int, value any) *result {
 		v := failure(http.StatusRequestEntityTooLarge, "payload_too_large", "The request body is too large.", "")
 		return &v
 	}
-	if !guard.JSONMedia(r.Header.Values("Content-Type")) {
+	if !policy.IsJSONMedia(r.Header.Values("Content-Type")) {
 		v := failure(http.StatusUnsupportedMediaType, "unsupported_media_type", "Send a JSON request body.", "")
 		return &v
 	}

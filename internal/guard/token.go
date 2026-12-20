@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/go-jose/go-jose/v4"
 	josejson "github.com/go-jose/go-jose/v4/json"
 )
@@ -34,8 +35,6 @@ const (
 )
 
 const (
-	// 4096 bytes caps the header memory and parsing cost of one request.
-	maxTokenBytes = 4096
 	// 64 roles caps the sorting, logging and header building one token causes.
 	maxRoles = 64
 	maxRole  = 64
@@ -90,10 +89,10 @@ func bearer(fields []string) (string, string) {
 	return token, ""
 }
 
-// compact accepts at most maxTokenBytes of three non-empty base64url
+// compact accepts at most policy.MaxTokenBytes of three non-empty base64url
 // segments, the compact JWS form every reader expects.
 func compact(token string) bool {
-	if len(token) > maxTokenBytes {
+	if len(token) > policy.MaxTokenBytes {
 		return false
 	}
 	header, rest, _ := strings.Cut(token, ".")
@@ -168,11 +167,9 @@ func checkHeader(segment string) (string, string) {
 	return kid, ""
 }
 
-// clockLeeway is the gateway's default gateway.jwt.clock_skew.
-const clockLeeway = 60 * time.Second
-
 // checkClaims applies the claim profile to a verified payload: the token is
-// valid before "exp" and from "nbf" onwards (RFC 7519), with clockLeeway.
+// valid before "exp" and from "nbf" onwards (RFC 7519), with the gateway's
+// default clock skew.
 func checkClaims(payload []byte, now time.Time) (identity, string) {
 	var claims map[string]any
 	if josejson.Unmarshal(payload, &claims) != nil || claims == nil {
@@ -197,10 +194,10 @@ func checkClaims(payload []byte, now time.Time) (identity, string) {
 	}
 	// The gateway's default leeway for clock difference with the issuer, on
 	// both times, so built-in protection and the gateway accept the same tokens.
-	if !now.Before(expires.Add(clockLeeway)) {
+	if !now.Before(expires.Add(policy.DefaultClockSkew)) {
 		return identity{}, "expired"
 	}
-	if now.Before(notBefore.Add(-clockLeeway)) {
+	if now.Before(notBefore.Add(-policy.DefaultClockSkew)) {
 		return identity{}, "not_yet_valid"
 	}
 	return identity{subject: subject, roles: roles}, ""

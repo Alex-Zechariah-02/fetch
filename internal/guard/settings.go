@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 )
 
@@ -38,7 +39,7 @@ func readJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
-	if _, reason := decodeJSON(data); reason != "" {
+	if _, reason := policy.DecodeJSON(data); reason != "" {
 		return errors.New(reason)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))

@@ -6,26 +6,17 @@ package guard
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
-	"mime"
 	"net/http"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
-// Bounds of a decoded JSON document, as the gateway applies them, so a body
-// either protected setup admits the other admits too.
-const (
-	maxDepth        = 16
-	maxValues       = 4096
-	maxNumberLength = 32
-	maxExponent     = 3
-	// MaxBody is the global ceiling, in bytes, over every operation's own:
-	// the demo gateway's max_body_bytes.
-	MaxBody = 16384
-)
+// MaxBody is the global ceiling, in bytes, over every operation's own:
+// the demo gateway's max_body_bytes.
+const MaxBody = 16384
 
 // refusal is a request refused by a body check: status, code and the reason
 // the security log keeps.
@@ -82,13 +73,13 @@ func readBody(r *http.Request, body []byte, rule *rule) *refusal {
 	if int64(len(body)) > limit {
 		return &refusal{http.StatusRequestEntityTooLarge, codeTooLarge, "too_large", stageBody}
 	}
-	if !JSONMedia(r.Header.Values("Content-Type")) {
+	if !policy.IsJSONMedia(r.Header.Values("Content-Type")) {
 		return &refusal{http.StatusUnsupportedMediaType, codeMediaType, "media_type", stageBody}
 	}
 	if !identityEncoding(r.Header.Values("Content-Encoding")) {
 		return &refusal{http.StatusUnsupportedMediaType, codeMediaType, "content_encoding", stageBody}
 	}
-	document, reason := decodeJSON(body)
+	document, reason := policy.DecodeJSON(body)
 	if reason != "" {
 		return &refusal{http.StatusBadRequest, codeBadRequest, reason, stageBody}
 	}
@@ -101,152 +92,11 @@ func readBody(r *http.Request, body []byte, rule *rule) *refusal {
 	return nil
 }
 
-// JSONMedia accepts exactly one Content-Type field naming application/json,
-// optionally with charset=utf-8.
-// Two fields or another parameter would leave the body's media type ambiguous.
-func JSONMedia(fields []string) bool {
-	if len(fields) != 1 {
-		return false
-	}
-	// The two spellings every client sends are accepted without parsing.
-	if fields[0] == "application/json" || fields[0] == "application/json; charset=utf-8" {
-		return true
-	}
-	media, parameters, err := mime.ParseMediaType(fields[0])
-	if err != nil || media != "application/json" {
-		return false
-	}
-	for name, value := range parameters {
-		if name != "charset" || !strings.EqualFold(value, "utf-8") {
-			return false
-		}
-	}
-	return true
-}
-
 func identityEncoding(fields []string) bool {
 	if len(fields) == 0 {
 		return true
 	}
 	return len(fields) == 1 && strings.EqualFold(strings.TrimSpace(fields[0]), "identity")
-}
-
-// decodeJSON decodes exactly one JSON value into the form the schema library
-// validates. It refuses invalid UTF-8, lone surrogate escapes, repeated
-// member names, trailing data, nesting deeper than maxDepth, more than
-// maxValues values and long number literals: encoding/json alone would keep
-// the last repeated member and replace bad text, so the check and the
-// handler could read different documents. It returns the refusal reason.
-func decodeJSON(data []byte) (any, string) {
-	if !utf8.Valid(data) || LoneSurrogate(data) {
-		return nil, "invalid_encoding"
-	}
-	type containerKind int
-	const (
-		object containerKind = iota
-		array
-	)
-	type containerPhase int
-	const (
-		expectName containerPhase = iota
-		expectValue
-	)
-	type container struct {
-		kind    containerKind
-		phase   containerPhase
-		members map[string]any
-		items   []any
-		name    string
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	stack := make([]container, 0, maxDepth)
-	values := 0
-	for {
-		token, err := decoder.Token()
-		if err != nil {
-			return nil, "malformed_json"
-		}
-		var top *container
-		if len(stack) > 0 {
-			top = &stack[len(stack)-1]
-		}
-		if delim, isDelim := token.(json.Delim); top != nil && top.kind == object && top.phase == expectName && (!isDelim || delim != '}') {
-			name, ok := token.(string)
-			if !ok {
-				return nil, "malformed_json"
-			}
-			if _, exists := top.members[name]; exists {
-				return nil, "duplicate_member"
-			}
-			top.name, top.phase = name, expectValue
-			continue
-		}
-		values++
-		var value any
-		switch t := token.(type) {
-		case json.Delim:
-			if t == '{' || t == '[' {
-				if values > maxValues || len(stack) == maxDepth {
-					return nil, "limit_exceeded"
-				}
-				opened := container{kind: array, phase: expectValue, items: []any{}}
-				if t == '{' {
-					opened.kind = object
-					opened.phase = expectName
-					opened.members = map[string]any{}
-				}
-				stack = append(stack, opened)
-				continue
-			}
-			values-- // a closing delimiter is not a new value
-			closed := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			switch closed.kind {
-			case object:
-				value = closed.members
-			case array:
-				value = closed.items
-			}
-		case json.Number:
-			if values > maxValues {
-				return nil, "limit_exceeded"
-			}
-			if !boundedNumber(t) {
-				return nil, "number_not_comparable"
-			}
-			value = t
-		default:
-			if values > maxValues {
-				return nil, "limit_exceeded"
-			}
-			value = t
-		}
-		if len(stack) == 0 {
-			if _, err := decoder.Token(); err != io.EOF {
-				return nil, "trailing_data"
-			}
-			return value, ""
-		}
-		parent := &stack[len(stack)-1]
-		switch parent.kind {
-		case object:
-			parent.members[parent.name] = value
-			parent.phase = expectName
-		case array:
-			parent.items = append(parent.items, value)
-		}
-	}
-}
-
-// boundedNumber accepts number literals the schema library compares cheaply.
-func boundedNumber(number json.Number) bool {
-	literal := string(number)
-	if len(literal) > maxNumberLength {
-		return false
-	}
-	_, exponent, found := strings.Cut(strings.ToLower(literal), "e")
-	return !found || len(strings.TrimLeft(exponent, "+-")) <= maxExponent
 }
 
 // LoneSurrogate reports a \u escape of a UTF-16 surrogate that is not part of
