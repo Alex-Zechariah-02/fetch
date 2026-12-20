@@ -144,6 +144,18 @@ func packedComment(r record) string {
 	return fmt.Sprintf("first=%s last=%s sha256=%s bytes=%d", r.First.Format(time.RFC3339Nano), r.Last.Format(time.RFC3339Nano), r.Digest, r.Bytes)
 }
 
+type unreadable struct {
+	err error
+}
+
+func (e unreadable) Error() string {
+	return "cannot be described: " + e.err.Error()
+}
+
+func (e unreadable) Unwrap() error {
+	return e.err
+}
+
 // stored describes a file as it is stored: a compressed file from its
 // header, with Bytes its stored size and Digest the SHA-256 of the stored bytes.
 func stored(f logFile) (r record, err error) {

@@ -39,6 +39,7 @@ func (r *archiver) trim(ctx context.Context) error {
 	if r.log.rotation.Load() != rotation {
 		return nil
 	}
+	kept := map[string]bool{}
 	for _, rule := range []struct {
 		reason string
 		pick   func([]logFile, uint64) eviction
@@ -50,16 +51,23 @@ func (r *archiver) trim(ctx context.Context) error {
 		{reasonPressure, r.underPressure},
 	} {
 		for len(files) > 0 && ctx.Err() == nil {
-			picked := rule.pick(files, r.spaceSeen)
+			available := slices.DeleteFunc(slices.Clone(files), func(f logFile) bool { return kept[f.path()] })
+			picked := rule.pick(available, r.spaceSeen)
 			at := picked.at
 			if at < 0 {
 				break
 			}
-			if err := r.evict(ctx, files[at], rule.reason, picked.seen); err != nil {
-				fmt.Fprintf(os.Stderr, "security log file %s not evicted yet: %v\n", files[at].name, err)
+			index := slices.IndexFunc(files, func(f logFile) bool { return f.path() == available[at].path() })
+			if err := r.evict(ctx, files[index], rule.reason, picked.seen); err != nil {
+				if _, ok := errors.AsType[unreadable](err); ok {
+					fmt.Fprintf(os.Stderr, "security log file %s kept: %v\n", files[index].name, err)
+					kept[files[index].path()] = true
+					continue
+				}
+				fmt.Fprintf(os.Stderr, "security log file %s not evicted yet: %v\n", files[index].name, err)
 				return nil
 			}
-			files = slices.Delete(files, at, at+1)
+			files = slices.Delete(files, index, index+1)
 		}
 	}
 	return nil
@@ -114,7 +122,7 @@ const reasonPressure = "disk_pressure"
 func (r *archiver) evict(ctx context.Context, f logFile, reason string, seen uint64) error {
 	e, err := stored(f)
 	if err != nil {
-		return err
+		return unreadable{err}
 	}
 	where := targetLive
 	if f.archived {

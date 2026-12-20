@@ -220,6 +220,10 @@
     {
       "id": "restart-at-eviction",
       "rule": "An eviction record waits while the writer cannot take it, and its wait ends. The record is withdrawn: it is never written and its file stays. The log closes. The log opens again on the same folders with an archive budget of 1 byte. The archiver evicts that file with exactly one eviction record naming it, and the file is gone."
+    },
+    {
+      "id": "unreadable-file-kept",
+      "rule": "The archive holds two packed files. The oldest, orders-security-2026-12-19T23-59-59.999.log.gz, holds bytes that are not gzip. The newer is the pack case, packed. The log opens with an archive budget of 1 byte. The archiver keeps the oldest file and evicts the newer one: exactly one eviction record names the newer file's plain name, and the newer file is gone. A file that the archiver cannot describe never stops the eviction of the other files."
     }
   ]
 }
