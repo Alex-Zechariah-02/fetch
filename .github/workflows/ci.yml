@@ -15,11 +15,65 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  GOIMPORTS_PKG: golang.org/x/tools/cmd/goimports@v0.54.0
+  GOVULNCHECK_PKG: golang.org/x/vuln/cmd/govulncheck@v1.9.0
+  STATICCHECK_PKG: honnef.co/go/tools/cmd/staticcheck@v0.8.2
+  GOSEC_PKG: github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+
 jobs:
-  go:
+  checks:
     runs-on: ubuntu-24.04
-    # Every job has a time limit, so a hung test, download or deployment frees its runner.
-    timeout-minutes: 45
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/ci-tools
+            ~/.cache/staticcheck
+          key: ${{ runner.os }}-fetch-tools-${{ hashFiles('go.mod') }}-${{ env.GOIMPORTS_PKG }}-${{ env.GOVULNCHECK_PKG }}-${{ env.STATICCHECK_PKG }}-${{ env.GOSEC_PKG }}
+          restore-keys: |
+            ${{ runner.os }}-fetch-tools-${{ hashFiles('go.mod') }}-
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cache/ci-tools"
+          export GOBIN="$HOME/.cache/ci-tools"
+          export PATH="$GOBIN:$PATH"
+          install_if() { [ -x "$GOBIN/$1" ] || go install "$2"; }
+          install_if goimports "$GOIMPORTS_PKG" & p_i1=$!
+          install_if govulncheck "$GOVULNCHECK_PKG" & p_i2=$!
+          install_if staticcheck "$STATICCHECK_PKG" & p_i3=$!
+          install_if gosec "$GOSEC_PKG" & p_i4=$!
+          go mod verify > "$RUNNER_TEMP/mod.log" 2>&1 & p_mod=$!
+          (git ls-files -z '*.go' | xargs -0 -r gofmt -l > "$RUNNER_TEMP/unfmt.txt"; [ ! -s "$RUNNER_TEMP/unfmt.txt" ] || { cat "$RUNNER_TEMP/unfmt.txt"; exit 1; }) > "$RUNNER_TEMP/gofmt.log" 2>&1 & p_fmt=$!
+          go fix -diff ./... > "$RUNNER_TEMP/fix.log" 2>&1 & p_fix=$!
+          go vet ./... > "$RUNNER_TEMP/vet.log" 2>&1 & p_vet=$!
+          wait "$p_i1"
+          (git ls-files -z '*.go' | xargs -0 -r goimports -l > "$RUNNER_TEMP/imp.txt"; [ ! -s "$RUNNER_TEMP/imp.txt" ] || { cat "$RUNNER_TEMP/imp.txt"; exit 1; }) > "$RUNNER_TEMP/imports.log" 2>&1 & p_imp=$!
+          wait "$p_i2"
+          govulncheck ./... > "$RUNNER_TEMP/vuln.log" 2>&1 & p_vuln=$!
+          wait "$p_i3"
+          staticcheck ./... > "$RUNNER_TEMP/staticcheck.log" 2>&1 & p_sc=$!
+          wait "$p_i4"
+          gosec -quiet -exclude-dir=client -exclude-dir=cmd/demo -exclude-dir=cmd/measure ./... > "$RUNNER_TEMP/gosec.log" 2>&1 & p_gs=$!
+          fail=0
+          for pair in "mod:$p_mod" "gofmt:$p_fmt" "fix:$p_fix" "vet:$p_vet" "imports:$p_imp" "vuln:$p_vuln" "staticcheck:$p_sc" "gosec:$p_gs"; do
+            name=${pair%%:*}; pid=${pair#*:}
+            if ! wait "$pid"; then echo "=== $name FAILED ==="; cat "$RUNNER_TEMP/$name.log"; fail=1; fi
+          done
+          exit "$fail"
+
+  go-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
       EAT_PORT_OFFSET: "1000"
     defaults:
@@ -34,60 +88,71 @@ jobs:
         with:
           go-version-file: fetch/go.mod
           cache-dependency-path: fetch/go.sum
-      # The APIWard commit is the one go.mod names (checked by go.sum): the
-      # hash a pseudo-version ends with, or a release tag. Module proxy
-      # metadata is not trusted for it.
+      # The APIWard commit is the one go.mod names (checked by go.sum).
       - id: pin
         run: |
           version=$(go list -m -f '{{.Version}}' github.com/Alex-Zechariah-02/apiward)
-          if [[ $version =~ [.-][0-9]{14}-([0-9a-f]{12})$ ]]; then
-            echo "ref=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
-          else
-            echo "ref=$version" >> "$GITHUB_OUTPUT"
-          fi
+          if [[ $version =~ [.-][0-9]{14}-([0-9a-f]{12})$ ]]; then echo "ref=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"; else echo "ref=$version" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Alex-Zechariah-02/apiward
           path: apiward
           fetch-depth: 0
           persist-credentials: false
-      # An abbreviated or ambiguous hash fails here rather than checking out
-      # another commit.
       - env:
           REF: ${{ steps.pin.outputs.ref }}
         run: |
           commit=$(git -C "$GITHUB_WORKSPACE/apiward" rev-parse --verify --end-of-options "$REF^{commit}")
           git -C "$GITHUB_WORKSPACE/apiward" checkout --quiet --detach "$commit"
-      - run: go mod verify
-      # pipefail stops the step when git or gofmt fails; every file name reaches gofmt intact.
-      - shell: bash
-        run: |
-          git ls-files -z '*.go' | xargs -0 -r gofmt -l > "$RUNNER_TEMP/unformatted.txt"
-          if [ -s "$RUNNER_TEMP/unformatted.txt" ]; then cat "$RUNNER_TEMP/unformatted.txt"; exit 1; fi
-      # The Go team's own fixers: a pending rewrite fails the step.
-      - run: go fix -diff ./...
-      # The Go team's import grouping: a listed file fails the step.
-      - shell: bash
-        run: |
-          git ls-files -z '*.go' | xargs -0 -r go run golang.org/x/tools/cmd/goimports@v0.54.0 -l > "$RUNNER_TEMP/imports.txt"
-          if [ -s "$RUNNER_TEMP/imports.txt" ]; then cat "$RUNNER_TEMP/imports.txt"; exit 1; fi
-      - run: go vet ./...
       - run: go test ./... -count=1
-      # The test binary's own limit ends a deadlock with a goroutine dump before the job limit cuts it off.
-      - run: go test -race ./... -count=1 -timeout 30m
 
-  vuln:
+  go-race:
+    name: go-race (${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
-    # A stalled module download or vulnerability scan is cancelled, freeing the runner.
-    timeout-minutes: 15
+    timeout-minutes: 35
+    env:
+      EAT_PORT_OFFSET: "1000"
+      SHARD: ${{ matrix.shard }}
+    defaults:
+      run:
+        working-directory: fetch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: fetch
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+          go-version-file: fetch/go.mod
+          cache-dependency-path: fetch/go.sum
+      - id: pin
+        if: matrix.shard == 2
+        run: |
+          version=$(go list -m -f '{{.Version}}' github.com/Alex-Zechariah-02/apiward)
+          if [[ $version =~ [.-][0-9]{14}-([0-9a-f]{12})$ ]]; then echo "ref=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"; else echo "ref=$version" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.shard == 2
+        with:
+          repository: Alex-Zechariah-02/apiward
+          path: apiward
+          fetch-depth: 0
+          persist-credentials: false
+      - if: matrix.shard == 2
+        env:
+          REF: ${{ steps.pin.outputs.ref }}
+        run: |
+          commit=$(git -C "$GITHUB_WORKSPACE/apiward" rev-parse --verify --end-of-options "$REF^{commit}")
+          git -C "$GITHUB_WORKSPACE/apiward" checkout --quiet --detach "$commit"
+      - shell: bash
+        run: |
+          go list ./... > "$RUNNER_TEMP/packages.txt"
+          if [ "$SHARD" = "1" ]; then grep '/internal/services$' "$RUNNER_TEMP/packages.txt" > "$RUNNER_TEMP/race.txt"; else grep -v '/internal/services$' "$RUNNER_TEMP/packages.txt" > "$RUNNER_TEMP/race.txt"; fi
+          mapfile -t packages < "$RUNNER_TEMP/race.txt"
+          go test -race "${packages[@]}" -count=1 -timeout 30m
 
   image:
     runs-on: ubuntu-24.04
@@ -96,52 +161,61 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: /tmp/.buildx-cache
+          key: ${{ runner.os }}-fetch-buildx-${{ hashFiles('Dockerfile', 'go.sum', 'client/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-fetch-buildx-
       # Build only, never pushed: the image must build and carry its commit.
-      - run: docker build --build-arg "REVISION=$GITHUB_SHA" --tag fetch:ci .
+      - shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx create --name ci --driver docker-container --use
+          cache_from=()
+          if [ -f /tmp/.buildx-cache/index.json ]; then cache_from=(--cache-from "type=local,src=/tmp/.buildx-cache"); fi
+          docker buildx build --load --build-arg "REVISION=$GITHUB_SHA" "${cache_from[@]}" --cache-to "type=local,dest=/tmp/.buildx-cache-new,mode=max" --tag fetch:ci .
+          rm -rf /tmp/.buildx-cache
+          mv /tmp/.buildx-cache-new /tmp/.buildx-cache
       - run: test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' fetch:ci)" = "$GITHUB_SHA"
 
-  lint:
+  client-checks:
     runs-on: ubuntu-24.04
-    # A stalled linter download or scan is cancelled, freeing the runner.
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: fetch/client
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: fetch
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          go-version-file: go.mod
-      # Correctness checks beyond go vet (settings: staticcheck.conf).
-      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-      # Security checks on the shipped services and guard code, every rule on;
-      # each accepted finding carries a #nosec with its reason. cmd/demo and
-      # cmd/measure run local build and process commands and read
-      # operator-supplied paths by design, and client holds the TypeScript shop.
-      - run: >-
-          go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -quiet
-          -exclude-dir=client
-          -exclude-dir=cmd/demo
-          -exclude-dir=cmd/measure
-          ./...
+          node-version: 26.15.1
+          cache: npm
+          cache-dependency-path: fetch/client/package-lock.json
+      - run: npm ci && npm run check && npm run build
+      - run: npm audit --json | node audit.mjs high
 
   client:
-    # The browser tests run one at a time against one stack per spec file, so
-    # two machines share the files, balanced by their recorded run times; the
-    # checks that need run only once go with the first.
-    name: client (${{ matrix.shard }}/2)
+    # Six balanced shards keep every browser job under a minute of tests while
+    # the catch-all last shard ensures any newly added spec always runs.
+    name: client (${{ matrix.shard }}/6)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-24.04
-    # A wedged browser test or a stalled package download is cancelled, freeing the runner.
     timeout-minutes: 30
     env:
       EAT_PORT_OFFSET: "3000"
       SHARD: ${{ matrix.shard }}
-      # The second shard runs every spec file not listed here, so a new file
-      # always runs.
-      SHARD1_FILES: e2e/orders.spec.ts e2e/staff.spec.ts e2e/dev.spec.ts e2e/environment.spec.ts
+      SHARD1_FILES: e2e/orders.spec.ts
+      SHARD2_FILES: e2e/failures.spec.ts
+      SHARD3_FILES: e2e/staff.spec.ts e2e/dev.spec.ts e2e/environment.spec.ts
+      SHARD4_FILES: e2e/answers.spec.ts e2e/lifetimes.spec.ts
+      SHARD5_FILES: e2e/site.spec.ts e2e/serving.spec.ts
     defaults:
       run:
         working-directory: fetch/client
@@ -154,26 +228,16 @@ jobs:
         with:
           go-version-file: fetch/go.mod
           cache-dependency-path: fetch/go.sum
-      # The browser tests build the gateway and its Dashboard from APIWard.
-      # The APIWard commit is the one go.mod names (checked by go.sum): the
-      # hash a pseudo-version ends with, or a release tag. Module proxy
-      # metadata is not trusted for it.
       - id: pin
         run: |
           version=$(go list -m -f '{{.Version}}' github.com/Alex-Zechariah-02/apiward)
-          if [[ $version =~ [.-][0-9]{14}-([0-9a-f]{12})$ ]]; then
-            echo "ref=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
-          else
-            echo "ref=$version" >> "$GITHUB_OUTPUT"
-          fi
+          if [[ $version =~ [.-][0-9]{14}-([0-9a-f]{12})$ ]]; then echo "ref=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"; else echo "ref=$version" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Alex-Zechariah-02/apiward
           path: apiward
           fetch-depth: 0
           persist-credentials: false
-      # An abbreviated or ambiguous hash fails here rather than checking out
-      # another commit.
       - env:
           REF: ${{ steps.pin.outputs.ref }}
         run: |
@@ -181,30 +245,21 @@ jobs:
           git -C "$GITHUB_WORKSPACE/apiward" checkout --quiet --detach "$commit"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # The same release as the image build stage.
           node-version: 26.15.1
           cache: npm
           cache-dependency-path: |
             fetch/client/package-lock.json
             apiward/dashboard/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm run build
-      # high: a high or critical advisory fails the job; lower ones go with the routine updates.
-      # audit.mjs lists each allowed advisory with its reason and end.
-      - if: matrix.shard == 1
-        run: npm audit --json | node audit.mjs high
-      # The tests run in the runner image's Chrome (playwright.config.ts).
-      # Failure traces hold page contents and test credentials, so they stay
-      # on the machine that ran the tests and are not uploaded.
-      # Files are found by Playwright's own default pattern, nested folders
-      # too, so no test file falls outside every shard; a shard that selects
-      # nothing fails, since Playwright given no file would run them all.
+      - run: npm ci && npm run build
       - run: |
           files=()
           mapfile -t found < <(find e2e -type f -regextype posix-extended -regex '.*\.(spec|test)\.[cm]?[jt]sx?' | sort)
           for file in "${found[@]}"; do
-            case " $SHARD1_FILES " in *" $file "*) listed=1 ;; *) listed=2 ;; esac
+            listed=6
+            for n in 1 2 3 4 5; do
+              var="SHARD${n}_FILES"
+              case " ${!var} " in *" $file "*) listed=$n ;; esac
+            done
             if [ "$listed" = "$SHARD" ]; then files+=("$file"); fi
           done
           if [ "${#files[@]}" -eq 0 ]; then echo "shard $SHARD selected no test file" >&2; exit 1; fi
@@ -213,7 +268,6 @@ jobs:
   deps:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    # A stalled dependency review is cancelled, freeing the runner.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -221,5 +275,4 @@ jobs:
           persist-credentials: false
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         with:
-          # Development dependencies build the shipped shop.
           fail-on-scopes: runtime, development, unknown

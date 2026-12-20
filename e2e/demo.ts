@@ -103,7 +103,7 @@ export class Demo {
     // All output is kept: a run prints little, and a failure quotes it whole.
     child.stdout.on('data', (chunk: string) => (this.output += chunk))
     child.stderr.on('data', (chunk: string) => (this.output += chunk))
-    // The processes start one after another; 60 s allows a slow runner, polled every 100 ms.
+    // The processes start one after another; 60 s allows a slow runner, polled every 25 ms.
     const deadline = Date.now() + 60_000
     while (!this.output.includes('gateway   process')) {
       if (child.exitCode !== null || child.signalCode !== null) throw new Error(`demo run exited: ${this.output}`)
@@ -111,7 +111,7 @@ export class Demo {
         await this.stop().catch(() => undefined)
         throw new Error(`demo run not ready: ${this.output}`)
       }
-      await new Promise((r) => setTimeout(r, 100))
+      await new Promise((r) => setTimeout(r, 25))
     }
     this.pids = {}
     for (const match of this.output.matchAll(/^\s+(\w+)\s+process (\d+)$/gm)) {

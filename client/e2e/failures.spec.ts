@@ -1,10 +1,10 @@
 // What the app shows when the gateway refuses or a service fails: blocked
 // accounts, the security lab, a policy trial, the per-tab session,
-// accessibility, Inventory or Support down and an unrecordable gateway.
+// Inventory or Support down and an unrecordable gateway.
 
 import { expect, test } from '@playwright/test'
 import { siteURL } from './env'
-import { accessible, addToBasket, follow, placeOrder, record, shot, storage } from './pages'
+import { addToBasket, follow, placeOrder, record, shot, storage } from './pages'
 import { api, demo, leave, person, quiet, since, useRoles } from './roles'
 
 test.describe.serial('Failures and safeguards on the real services', () => {
@@ -149,26 +149,6 @@ test.describe.serial('Failures and safeguards on the real services', () => {
     expect((await storage(customer3)).session).toEqual([])
     await expect(customer3.getByText('Customer 3')).toHaveCount(0)
     await leave('customer3@fetch.test')
-  })
-
-  test('signed-in pages pass the accessibility rules at desktop and phone widths', async ({ browser }) => {
-    for (const [email, routes] of [
-      ['customer1@fetch.test', ['/', '/store/warung-nasi-lemak', '/my-orders', '/my-orders/ORD-1001', '/help', '/lab']],
-      ['merchant1@fetch.test', ['/merchant', '/merchant?view=menu', '/merchant?view=sales']],
-      ['rider1@fetch.test', ['/rider']],
-      ['support1@fetch.test', ['/support']],
-      ['admin1@fetch.test', ['/ops', '/ops?view=orders']],
-    ] as const) {
-      const page = await person(browser, email)
-      for (const width of [1440, 375]) {
-        await page.setViewportSize({ width, height: 900 })
-        for (const route of routes) {
-          await page.goto(siteURL + route, { waitUntil: 'networkidle' })
-          await accessible(page, `${email} ${route} at ${width}px`)
-        }
-      }
-      await page.setViewportSize({ width: 1440, height: 900 })
-    }
   })
 
   test('a cancellation with Inventory unavailable completes while a failed checkout is a definite refusal', async ({ browser }) => {

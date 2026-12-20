@@ -3,6 +3,6 @@
 import { prepare } from '../../e2e/backend'
 import { webRoot } from './env'
 
-export default function setup(): void {
-  prepare(webRoot)
+export default async function setup(): Promise<void> {
+  await prepare(webRoot)
 }

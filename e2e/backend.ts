@@ -1,11 +1,11 @@
 // Builds the programs the browser suites run (the gateway from the APIWard
 // checkout beside this repository; the services, Accounts and demo tool from
 // this one) from immutable source snapshots, and builds a website folder.
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { list, text, texts } from './json'
 export { adminURL, controls, httpOrigin, offsetPort, siteURL } from './ports'
@@ -45,6 +45,23 @@ function run(command: string, args: string[], cwd: string): string {
   return result.stdout
 }
 
+function runAsync(command: string, args: string[], cwd: string): Promise<string> {
+  return new Promise((resolveDone, rejectDone) => {
+    const child = spawn(command, args, { cwd, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => (out += chunk))
+    child.stderr.on('data', (chunk: string) => (err += chunk))
+    child.on('error', (error) => rejectDone(new Error(`${command} ${args.join(' ')}: ${error}`)))
+    child.on('close', (code) => {
+      if (code !== 0) rejectDone(new Error(`${command} ${args.join(' ')}: ${err || out || `exit ${code}`}`))
+      else resolveDone(out)
+    })
+  })
+}
+
 function digest(data: string | Buffer): string {
   return createHash('sha256').update(data).digest('hex')
 }
@@ -63,12 +80,20 @@ interface BackendIdentity {
 }
 
 // prepare is the body of each suite's Playwright global setup: it builds the
-// programs and the web root once per run and names both folders in the
-// environment, which every worker inherits. The folders are removed when the
-// run's main process exits.
-export function prepare(web: () => string): void {
-  process.env.E2E_BIN = build()
-  process.env.E2E_WEB = web()
+// programs and the web root once per run (concurrently) and names both folders
+// in the environment, which every worker inherits. The folders are removed
+// when the run's main process exits.
+export async function prepare(web: () => string): Promise<void> {
+  const binPromise = build()
+  let webDir: string
+  try {
+    webDir = web()
+  } catch (err) {
+    await binPromise.catch(() => {})
+    throw err
+  }
+  process.env.E2E_BIN = await binPromise
+  process.env.E2E_WEB = webDir
 }
 
 // prepared returns what prepare built: the programs and the web root every
@@ -140,7 +165,7 @@ function snapshot(checkout: (typeof checkouts)[number], mode: 'head' | 'worktree
 // Both modes compile an isolated immutable snapshot. The default retains the
 // clean committed-source workflow; worktree mode explicitly includes local
 // backend changes and records every input file, never just a commit label.
-function build(): string {
+async function build(): Promise<string> {
   const mode = process.env.E2E_BACKEND_SOURCE ?? 'head'
   if (mode !== 'head' && mode !== 'worktree') throw new Error('E2E_BACKEND_SOURCE must be head or worktree')
   if (!existsSync(join(apiwardRoot, 'cmd', 'apiward'))) throw new Error(`${apiwardRoot} is not an APIWard checkout: clone github.com/Alex-Zechariah-02/apiward beside this repository`)
@@ -156,16 +181,14 @@ function build(): string {
     diff_sha256: digest(snapshots.map((taken) => taken.diff).join('')),
     files,
   }
-  // The programs a deployment runs, plus a fault-injection gateway for the failure tests.
-  const programs = [
-    { name: 'apiward', dir: 'apiward', args: ['./cmd/apiward'] },
-    { name: 'services', dir: 'fetch', args: ['./cmd/services'] },
-    { name: 'accounts', dir: 'fetch', args: ['./cmd/accounts'] },
-    { name: 'demo', dir: 'fetch', args: ['./cmd/demo'] },
-    { name: 'apiward-fault', dir: 'apiward', args: ['-tags', 'faultinject', './cmd/apiward'] },
+  // Compile the gateway, its fault-injection variant, and the three Fetch programs concurrently.
+  const builds = [
+    { dir: 'apiward', args: ['build', '-trimpath', '-o', join(bin, 'apiward' + executable), './cmd/apiward'] },
+    { dir: 'apiward', args: ['build', '-trimpath', '-tags', 'faultinject', '-o', join(bin, 'apiward-fault' + executable), './cmd/apiward'] },
+    { dir: 'fetch', args: ['build', '-trimpath', '-o', bin + sep, './cmd/services', './cmd/accounts', './cmd/demo'] },
   ]
   try {
-    for (const program of programs) run('go', ['build', '-trimpath', '-o', join(bin, program.name + executable), ...program.args], join(source, program.dir))
+    await Promise.all(builds.map((item) => runAsync('go', item.args, join(source, item.dir))))
     writeFileSync(join(bin, 'source.json'), JSON.stringify(identity, null, 2))
     // One line per build, only when a run asks for evidence; the suite builds once per run.
     if (process.env.E2E_EVIDENCE) appendFileSync(process.env.E2E_EVIDENCE, JSON.stringify({ kind: 'backend-build', ...identity }) + '\n')
