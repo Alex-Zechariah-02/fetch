@@ -21,7 +21,6 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 )
 
@@ -128,12 +127,17 @@ func evictedBeforeUnlink(t *testing.T, c conformance) {
 // archiver evicts through the eviction reserve into the replacement file,
 // whose records read evicted, recovered, admitted in that order.
 func fullDiskWhileDown(t *testing.T, c conformance) {
-	var l *securityLog
-	var full atomic.Bool
+	// The writer meets both faults itself: after the next rotation the active
+	// file opens read-only, so its next write fails; then the replacement file
+	// cannot open while the eviction reserve exists.
+	var fault atomic.Int32 // 0 none, 1 read-only next active file, 2 full disk
 	cfg := small(Storage{ArchiveBytes: 1 << 30, Reserve: 1 << 20})
 	cfg.openFile = func(name string, flags int, mode os.FileMode) (*os.File, error) {
-		if l != nil && name == l.path && full.Load() {
-			if _, err := os.Stat(evictReserveName(name)); err == nil {
+		if filepath.Base(name) == c.Active {
+			if fault.CompareAndSwap(1, 2) {
+				return os.OpenFile(name, flags&^(os.O_RDWR|os.O_WRONLY)|os.O_RDONLY, mode)
+			}
+			if _, err := os.Stat(evictReserveName(name)); err == nil && fault.Load() == 2 {
 				return nil, &os.PathError{Op: "open", Path: name, Err: fullDisk()}
 			}
 		}
@@ -155,13 +159,8 @@ func fullDiskWhileDown(t *testing.T, c conformance) {
 		_, err2 := os.Stat(filepath.Join(dir, "orders-security.evict.reserve"))
 		return len(files) >= 1 && err1 == nil && err2 == nil
 	})
-	full.Store(true)
-	if err := l.fail(&os.PathError{Op: "write", Err: syscall.EIO}); !errors.Is(err, errLogFailed) {
-		t.Fatalf("log failure response: %v", err)
-	}
-	if err := admit(l, "AFTER"); err == nil {
-		t.Fatal("a record admitted while the log was down")
-	}
+	fault.Store(1)
+	waitUntil(t, "a write to fail", func() bool { return admit(l, strings.Repeat("M", 1024)) != nil })
 	waitUntil(t, "admission to resume after recovery", func() bool {
 		return admit(l, "AFTER") == nil
 	})
