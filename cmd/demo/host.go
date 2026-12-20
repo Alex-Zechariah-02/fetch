@@ -15,6 +15,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
+	"sync"
 	"syscall"
 )
 
@@ -45,11 +47,17 @@ func localHost(home string, direct bool, addresses []string, input *bufio.Reader
 		shopURL:   "http://" + dataListen + "/",
 		baseline:  baselinePolicy(),
 		build: func(source sources) (builtPrograms, error) {
-			programs, err := buildPrograms(source, filepath.Join(home, "bin"))
-			if err != nil {
-				return programs, err
-			}
-			return programs, buildWebsites(source, web)
+			var programs builtPrograms
+			var programsErr, websitesErr error
+			var wait sync.WaitGroup
+			wait.Go(func() {
+				programs, programsErr = buildPrograms(source, filepath.Join(home, "bin"))
+			})
+			wait.Go(func() {
+				websitesErr = buildWebsites(source, web)
+			})
+			wait.Wait()
+			return programs, errors.Join(programsErr, websitesErr)
 		},
 		create: func(programs builtPrograms, out io.Writer) error {
 			return createDemo(state, web, programs.gateway, upAdmin, out)
@@ -87,6 +95,25 @@ func (h gatewayHost) inspect() (firstRun bool, err error) {
 func (h gatewayHost) choose() (string, error) {
 	fmt.Println("First run: choose the password for the Dashboard administrator", upAdmin+".")
 	return choosePasswordFrom(h.input)
+}
+
+// enrolmentLine starts the line of apiward install's output that holds the
+// first administrator's secret, as APIWard prints it
+// (internal/operator/commands.go there); TestEnrolmentSecret and the
+// gateway's own demo test fail if the wording changes.
+const enrolmentLine = "enrolment secret for " + upAdmin + ","
+
+// enrolmentSecret reads the first administrator's one-time enrolment secret
+// from the gateway's install output.
+func enrolmentSecret(install string) (string, error) {
+	for line := range strings.Lines(install) {
+		if strings.HasPrefix(line, enrolmentLine) {
+			if _, secret, found := strings.Cut(strings.TrimSpace(line), ": "); found && secret != "" {
+				return secret, nil
+			}
+		}
+	}
+	return "", errors.New("the apiward install output holds no enrolment secret")
 }
 
 // up builds the host's programs and websites from the current sources,

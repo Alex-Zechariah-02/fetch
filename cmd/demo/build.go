@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
@@ -23,21 +24,40 @@ type builtPrograms struct{ gateway, services, accounts string }
 // buildPrograms builds the gateway, services and Accounts programs into bin,
 // every time, so the demonstration always runs the current sources.
 func buildPrograms(source sources, bin string) (builtPrograms, error) {
-	gateway, err := buildProgram("apiward", source.apiward, bin)
-	if err != nil {
+	if err := os.MkdirAll(bin, 0o700); err != nil {
 		return builtPrograms{}, err
 	}
-	services, accounts, err := buildServices(source.fetch, bin)
-	return builtPrograms{gateway, services, accounts}, err
+	var gateway, services, accounts string
+	var gatewayErr, servicesErr error
+	var wait sync.WaitGroup
+	wait.Go(func() {
+		gateway, gatewayErr = buildProgram("apiward", source.apiward, bin)
+	})
+	wait.Go(func() {
+		services, accounts, servicesErr = buildServices(source.fetch, bin)
+	})
+	wait.Wait()
+	if err := errors.Join(gatewayErr, servicesErr); err != nil {
+		return builtPrograms{}, err
+	}
+	return builtPrograms{gateway, services, accounts}, nil
 }
 
 // buildServices builds this repository's services and Accounts programs.
 func buildServices(fetch, bin string) (services, accounts string, err error) {
-	if services, err = buildProgram("services", fetch, bin); err != nil {
+	if err := os.MkdirAll(bin, 0o700); err != nil {
 		return "", "", err
 	}
-	accounts, err = buildProgram("accounts", fetch, bin)
-	return services, accounts, err
+	var servicesErr, accountsErr error
+	var wait sync.WaitGroup
+	wait.Go(func() {
+		services, servicesErr = buildProgram("services", fetch, bin)
+	})
+	wait.Go(func() {
+		accounts, accountsErr = buildProgram("accounts", fetch, bin)
+	})
+	wait.Wait()
+	return services, accounts, errors.Join(servicesErr, accountsErr)
 }
 
 // fetchPrograms are the services and Accounts programs and the shop's folder
@@ -88,10 +108,16 @@ const adminFolder = "admin"
 // (this repository's client folder) into web: adminFolder is served by the
 // gateway, demo/ by the demo process.
 func buildWebsites(source sources, web string) error {
-	if err := buildWebsite(filepath.Join(source.apiward, "dashboard"), filepath.Join(web, adminFolder)); err != nil {
-		return err
-	}
-	return buildWebsite(filepath.Join(source.fetch, "client"), filepath.Join(web, "demo"))
+	var dashboardErr, clientErr error
+	var wait sync.WaitGroup
+	wait.Go(func() {
+		dashboardErr = buildWebsite(filepath.Join(source.apiward, "dashboard"), filepath.Join(web, adminFolder))
+	})
+	wait.Go(func() {
+		clientErr = buildWebsite(filepath.Join(source.fetch, "client"), filepath.Join(web, "demo"))
+	})
+	wait.Wait()
+	return errors.Join(dashboardErr, clientErr)
 }
 
 // installed reports whether folder holds a finished npm install no older than its
@@ -158,25 +184,6 @@ func npm(dir string, args ...string) error {
 		return &npmError{args: args, dir: dir, err: err, output: log}
 	}
 	return nil
-}
-
-// enrolmentLine starts the line of apiward install's output that holds the
-// first administrator's secret, as APIWard prints it
-// (internal/operator/commands.go there); TestEnrolmentSecret and the
-// gateway's own demo test fail if the wording changes.
-const enrolmentLine = "enrolment secret for " + upAdmin + ","
-
-// enrolmentSecret reads the first administrator's one-time enrolment secret
-// from the gateway's install output.
-func enrolmentSecret(install string) (string, error) {
-	for line := range strings.Lines(install) {
-		if strings.HasPrefix(line, enrolmentLine) {
-			if _, secret, found := strings.Cut(strings.TrimSpace(line), ": "); found && secret != "" {
-				return secret, nil
-			}
-		}
-	}
-	return "", errors.New("the apiward install output holds no enrolment secret")
 }
 
 type upstreamMismatch struct{ before, now []string }
