@@ -37,8 +37,18 @@ func (r *releases) count(key string) int {
 	return r.keys[key]
 }
 
+// answerReleased answers a release as Inventory does when the release freed
+// no held stock: 200 with a readable held member.
+func answerReleased(t *testing.T, w http.ResponseWriter) {
+	t.Helper()
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write([]byte(`{"released": true, "held": false}`)); err != nil {
+		t.Errorf("answering a release: %v", err)
+	}
+}
+
 // releaseServer is a stand-in Inventory whose answer to each release is
-// decided by answer; it counts every key it released with 200.
+// decided by answer; it counts every key it released with answerReleased.
 func releaseServer(t *testing.T, answer func(w http.ResponseWriter, r *http.Request, key string) bool) (*orders, *releases) {
 	released := &releases{keys: map[string]int{}, changed: make(chan struct{}, 1)}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +61,7 @@ func releaseServer(t *testing.T, answer func(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		released.add(key)
-		w.WriteHeader(http.StatusOK)
+		answerReleased(t, w)
 	}))
 	t.Cleanup(server.Close)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})

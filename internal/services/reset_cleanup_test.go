@@ -29,6 +29,10 @@ func inventoryReleases(t *testing.T, status int) (string, func() []string) {
 		mu.Lock()
 		keys = append(keys, key)
 		mu.Unlock()
+		if status == http.StatusOK {
+			answerReleased(t, w)
+			return
+		}
 		w.WriteHeader(status)
 	}))
 	t.Cleanup(server.Close)

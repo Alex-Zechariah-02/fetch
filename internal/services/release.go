@@ -114,8 +114,14 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 	if status == 0 {
 		return unconfirmed
 	}
-	if payment, found := d.refunds[key]; found && status == http.StatusOK && releasedHold(answer) {
-		d.wallets[payment.customer] += payment.amount
+	if status == http.StatusOK {
+		held, known := releasedHold(answer)
+		if !known {
+			return unconfirmed
+		}
+		if payment, found := d.refunds[key]; found && held {
+			d.wallets[payment.customer] += payment.amount
+		}
 	}
 	delete(d.refunds, key)
 	delete(d.pendingRelease, key)
@@ -125,14 +131,16 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 // releasedHold reports that Inventory released a held reservation. Inventory
 // also answers 200 for a key it no longer knows, whose stock a lost commit
 // answer may have consumed.
-func releasedHold(data []byte) bool {
+// known is false when the answer carries no readable boolean held member,
+// and the caller retries the release then; otherwise held is its value.
+func releasedHold(data []byte) (held, known bool) {
 	var answer struct {
-		Held bool `json:"held"`
+		Held *bool `json:"held"`
 	}
-	if err := json.Unmarshal(data, &answer); err != nil {
-		return false
+	if err := json.Unmarshal(data, &answer); err != nil || answer.Held == nil {
+		return false, false
 	}
-	return answer.Held
+	return *answer.Held, true
 }
 
 // settle shares one deadline across the releases so a reset can answer when

@@ -53,7 +53,7 @@ func TestCompensationStartsPacedReleasesTogether(t *testing.T) {
 		if full {
 			once.Do(func() { close(done) })
 		}
-		w.WriteHeader(http.StatusOK)
+		answerReleased(t, w)
 	}))
 	t.Cleanup(server.Close)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL, Measure: true})

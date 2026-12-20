@@ -28,7 +28,7 @@ func TestCompensationReachesEveryPendingRelease(t *testing.T) {
 		case released <- key:
 		default:
 		}
-		w.WriteHeader(http.StatusOK)
+		answerReleased(t, w)
 	}))
 	t.Cleanup(server.Close)
 	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
