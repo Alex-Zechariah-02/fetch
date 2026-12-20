@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -95,23 +96,28 @@ func TestRetentionSettlesUnknownWalletDelivery(t *testing.T) {
 		commit  bool
 		balance string
 		forget  bool
+		restart bool
 	}{
 		{name: "held", balance: `"balance_sen":10000`},
 		{name: "consumed", commit: true, balance: `"balance_sen":4620`},
 		{name: "forgotten", commit: true, forget: true, balance: `"balance_sen":4620`},
+		{name: "restarted", commit: true, restart: true, balance: `"balance_sen":10000`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			secrets := newSecrets()
-			stock := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory"), Measure: true})
+			config := Config{Name: "inventory", Keys: secrets.keys("inventory"), Measure: true}
+			var stock atomic.Pointer[Service]
+			stock.Store(newService(t, config))
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				current := stock.Load()
 				if !strings.HasSuffix(r.URL.Path, "/commit") {
-					stock.ServeHTTP(w, r)
+					current.ServeHTTP(w, r)
 					return
 				}
 				if tc.commit {
 					committed := httptest.NewRecorder()
-					stock.ServeHTTP(committed, r)
+					current.ServeHTTP(committed, r)
 					if committed.Code != http.StatusOK {
 						t.Errorf("commit before reply failure: %d %s", committed.Code, committed.Body)
 					}
@@ -125,9 +131,12 @@ func TestRetentionSettlesUnknownWalletDelivery(t *testing.T) {
 				t.Fatalf("delivery with an unknown outcome: %d %s", w.Code, w.Body)
 			}
 			if tc.forget {
-				if w := controlAnswer(stock, http.MethodPost, "/reset"); w.Code != http.StatusOK {
+				if w := controlAnswer(stock.Load(), http.MethodPost, "/reset"); w.Code != http.StatusOK {
 					t.Fatalf("Inventory reset: %d %s", w.Code, w.Body)
 				}
+			}
+			if tc.restart {
+				stock.Store(newService(t, config))
 			}
 			almostRetained(t, orders)
 			if w := testCheckout(orders, cashCheckout); w.Code != http.StatusCreated {

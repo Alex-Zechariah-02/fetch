@@ -1,4 +1,4 @@
-// Stock reservations for checkout: reserve, release, commit and reconcile.
+// Stock reservations for checkout: reserve, commit and reconcile.
 
 package services
 
@@ -68,8 +68,8 @@ type reservation struct {
 	response reservationResult
 	state    reservationState
 	owner    string
-	// freed: the release that made this tombstone returned held stock.
-	freed bool
+	// tomb: how this reservation's release record came to be; zero while it holds stock or after a commit.
+	tomb tomb
 }
 
 func validOwner(owner string) bool {
@@ -174,71 +174,6 @@ func (d *inventory) leaveHeld(key string, entry reservation) {
 	}
 }
 
-func (d *inventory) release(key string) result {
-	if !idempotencyKey(key) {
-		return failure(http.StatusBadRequest, "invalid_request", "A valid reservation identity is required.", "")
-	}
-	entry, found := d.reservations[key]
-	if found && entry.state == reservationCommitted {
-		return failure(http.StatusConflict, "invalid_transition", "This reservation was already consumed.", "")
-	}
-	if found && entry.state == reservationReleased {
-		return result{status: http.StatusOK, body: map[string]any{"released": true, "held": entry.freed}}
-	}
-	wasHeld := found && entry.state == reservationHeld
-	if wasHeld {
-		for _, line := range entry.stocked {
-			line.stock.Reserved -= line.quantity
-		}
-	}
-	// A release may arrive before a timed-out prepare. Keep a tombstone so
-	// that delayed request cannot reserve orphaned stock afterwards.
-	entry.freed = wasHeld
-	entry.state = reservationReleased
-	d.reservations[key] = entry
-	if wasHeld {
-		d.leaveHeld(key, entry)
-	} else if !found {
-		// A tombstone joins the same bounded memory as a completed reservation.
-		for _, old := range d.recent.add(key, reservationSize(0), time.Now()) {
-			delete(d.reservations, old)
-		}
-	}
-	return result{status: http.StatusOK, body: map[string]any{"released": true, "held": wasHeld}}
-}
-
-// tombstones keeps each remembered release tombstone, with its arrival time, so a prepare delayed past a reset still finds it.
-// A reservation the reset finds held is released by the reset: it becomes a tombstone that freed its hold, so a later
-// release answers held and Orders refunds what it owes. It joins the bounded key memory as any tombstone does, so
-// repeated holds and resets forget the oldest tombstones once they are older than releaseWindow.
-func (d *inventory) tombstones() (map[string]reservation, arrivals) {
-	kept := map[string]reservation{}
-	recent := measured(d.measure, 0)
-	recent.life = releaseWindow
-	for _, arrival := range d.recent.keys[d.recent.head:] {
-		entry, found := d.reservations[arrival.key]
-		if !found || entry.state != reservationReleased {
-			continue
-		}
-		entry.stocked = nil
-		kept[arrival.key] = entry
-		recent.keys = append(recent.keys, arrival)
-		recent.bytes += arrival.size
-	}
-	now := time.Now()
-	for key, entry := range d.reservations {
-		if entry.state != reservationHeld {
-			continue
-		}
-		entry.state, entry.freed, entry.stocked = reservationReleased, true, nil
-		kept[key] = entry
-		for _, old := range recent.add(key, reservationSize(len(entry.response.Items)), now) {
-			delete(kept, old)
-		}
-	}
-	return kept, recent
-}
-
 func (d *inventory) reconcile(body []byte) result {
 	var request struct {
 		Owner string `json:"owner"`
@@ -263,6 +198,7 @@ func (d *inventory) reconcile(body []byte) result {
 			line.stock.Reserved -= line.quantity
 		}
 		entry.state = reservationReleased
+		entry.tomb = tombClaimed
 		d.reservations[key] = entry
 		d.leaveHeld(key, entry)
 		released++

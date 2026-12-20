@@ -1,0 +1,120 @@
+// Restarted Inventory regressions exercise a release whose answer is lost
+// across an Inventory replacement, and the held and known members it answers.
+
+package services
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func TestRestartedInventoryRefundsOnce(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		commit  bool
+		lost    int
+		balance string
+	}{
+		{name: "lost-release-answer", lost: 1, balance: `"balance_sen":10000`},
+		{name: "lost-retry-answer", lost: 2, balance: `"balance_sen":10000`},
+		{name: "consumed", commit: true, balance: `"balance_sen":4620`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			secrets := newSecrets()
+			config := Config{Name: "inventory", Keys: secrets.keys("inventory"), Measure: true}
+			var stock atomic.Pointer[Service]
+			stock.Store(newService(t, config))
+			var replacement *Service
+			if tc.lost > 0 {
+				replacement = newService(t, config)
+			}
+			var deletes atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				current := stock.Load()
+				if strings.HasSuffix(r.URL.Path, "/commit") {
+					if tc.commit {
+						committed := httptest.NewRecorder()
+						current.ServeHTTP(committed, r)
+						if committed.Code != http.StatusOK {
+							t.Errorf("commit before reply failure: %d %s", committed.Code, committed.Body)
+						}
+					}
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				if r.Method != http.MethodDelete || !strings.HasPrefix(r.URL.Path, "/internal/reservations/") {
+					current.ServeHTTP(w, r)
+					return
+				}
+				released := httptest.NewRecorder()
+				current.ServeHTTP(released, r)
+				answers := deletes.Add(1)
+				if answers <= int32(tc.lost) {
+					if answers == 1 {
+						stock.Store(replacement)
+					}
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				w.WriteHeader(released.Code)
+				if _, err := released.Body.WriteTo(w); err != nil {
+					t.Errorf("Inventory release reply: %v", err)
+				}
+			}))
+			t.Cleanup(server.Close)
+			orders := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL, Measure: true})
+			pickedUp(t, orders)
+			if w := orderAction(orders, "deliver", "rider-01", "RIDER"); w.Code != http.StatusServiceUnavailable {
+				t.Fatalf("delivery with an unknown outcome: %d %s", w.Code, w.Body)
+			}
+			almostRetained(t, orders)
+			if w := testCheckout(orders, cashCheckout); w.Code != http.StatusCreated {
+				t.Fatalf("checkout triggering retention: %d %s", w.Code, w.Body)
+			}
+			awaitSettlement(t, orders)
+			w := serviceRequest(orders, fixture{method: http.MethodGet, path: "/orders/wallet", subject: "cust-003", roles: "CUSTOMER"})
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.balance) {
+				t.Fatalf("expiry settled the wallet incorrectly after an unknown delivery: %d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+func TestReleaseAnswersKnown(t *testing.T) {
+	t.Parallel()
+	secrets := newSecrets()
+	s := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
+	release := func(key string) (held, known bool) {
+		w := ownerRequest(s, http.MethodDelete, "/internal/reservations/"+key, "", "", "")
+		var answer struct {
+			Held  bool `json:"held"`
+			Known bool `json:"known"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &answer) != nil {
+			t.Fatalf("release %s: %d %s", key, w.Code, w.Body)
+		}
+		return answer.Held, answer.Known
+	}
+	for i := range 2 {
+		held, known := release("release-known-01")
+		if held || known {
+			t.Fatalf("unknown release %d: held %t, known %t", i, held, known)
+		}
+	}
+	body := `{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`
+	if w := ownerRequest(s, http.MethodPost, "/internal/reservations", body, "release-known-02", firstOwner); w.Code != http.StatusOK {
+		t.Fatalf("reservation: %d %s", w.Code, w.Body)
+	}
+	for i := range 2 {
+		held, known := release("release-known-02")
+		if !held || !known {
+			t.Fatalf("held release %d: held %t, known %t", i, held, known)
+		}
+	}
+}

@@ -38,11 +38,11 @@ func (r *releases) count(key string) int {
 }
 
 // answerReleased answers a release as Inventory does when the release freed
-// no held stock: 200 with a readable held member.
+// no held stock: 200 with readable held and known members.
 func answerReleased(t *testing.T, w http.ResponseWriter) {
 	t.Helper()
 	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write([]byte(`{"released": true, "held": false}`)); err != nil {
+	if _, err := w.Write([]byte(`{"released": true, "held": false, "known": true}`)); err != nil {
 		t.Errorf("answering a release: %v", err)
 	}
 }

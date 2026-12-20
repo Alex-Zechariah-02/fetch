@@ -206,7 +206,7 @@ func held(r *http.Request) *http.Response {
 		StatusCode: http.StatusOK,
 		Header:     http.Header{},
 		Request:    r,
-		Body:       io.NopCloser(strings.NewReader(`{"held":true}`)),
+		Body:       io.NopCloser(strings.NewReader(`{"held":true,"known":true}`)),
 	}
 }
 

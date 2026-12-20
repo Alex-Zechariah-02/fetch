@@ -115,11 +115,11 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 		return unconfirmed
 	}
 	if status == http.StatusOK {
-		held, known := releasedHold(answer)
-		if !known {
+		refundDue, readable := releaseAnswer(answer)
+		if !readable {
 			return unconfirmed
 		}
-		if payment, found := d.refunds[key]; found && held {
+		if payment, found := d.refunds[key]; found && refundDue {
 			d.wallets[payment.customer] += payment.amount
 		}
 	}
@@ -128,19 +128,20 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 	return settled
 }
 
-// releasedHold reports that Inventory released a held reservation. Inventory
-// also answers 200 for a key it no longer knows, whose stock a lost commit
-// answer may have consumed.
-// known is false when the answer carries no readable boolean held member,
-// and the caller retries the release then; otherwise held is its value.
-func releasedHold(data []byte) (held, known bool) {
+// releaseAnswer reads Inventory's release answer. readable is false when the
+// body is not JSON, or when held or known is missing or not a boolean.
+// refund is true when held is true, or when held and known are both false:
+// known false means Inventory has no record that the delivery consumed the
+// stock, and the order at Orders never reached delivered.
+func releaseAnswer(data []byte) (refund, readable bool) {
 	var answer struct {
-		Held *bool `json:"held"`
+		Held  *bool `json:"held"`
+		Known *bool `json:"known"`
 	}
-	if err := json.Unmarshal(data, &answer); err != nil || answer.Held == nil {
+	if err := json.Unmarshal(data, &answer); err != nil || answer.Held == nil || answer.Known == nil {
 		return false, false
 	}
-	return *answer.Held, true
+	return *answer.Held || !*answer.Known, true
 }
 
 // settle shares one deadline across the releases so a reset can answer when
