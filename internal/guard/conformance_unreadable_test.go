@@ -9,12 +9,25 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 // unreadable-file-kept: the archiver keeps a packed file it cannot describe
 // and still evicts the newer packed file, whose record is the only one.
 func unreadableFileKept(t *testing.T, c conformance) {
+	unreadableEviction(t, c, false)
+}
+
+// unreadable-file-counted: the kept file's bytes count against the archive
+// budget, so the newer packed file is evicted when both together exceed it.
+func unreadableFileCounted(t *testing.T, c conformance) {
+	unreadableEviction(t, c, true)
+}
+
+// unreadableEviction runs the unreadable-file scenario; counted sets an
+// archive budget that only evicts the newer file when the kept file counts.
+func unreadableEviction(t *testing.T, c conformance, counted bool) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "log")
 	archive := filepath.Join(root, "archive")
@@ -31,21 +44,29 @@ func unreadableFileKept(t *testing.T, c conformance) {
 	if _, err := pack(src, archive, 1<<30); err != nil {
 		t.Fatal(err)
 	}
+	gz := filepath.Join(archive, c.Pack.Name+packedSuffix)
+	budget := int64(1)
+	if counted {
+		info, err := os.Stat(gz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		budget = max(4096, info.Size()) + 1
+	}
 	if err := os.Remove(src); err != nil {
 		t.Fatal(err)
 	}
 	unreadableName := "orders-security-2026-12-19T23-59-59.999.log.gz"
 	unreadablePath := filepath.Join(archive, unreadableName)
-	if err := os.WriteFile(unreadablePath, []byte("not gzip"), 0o600); err != nil {
+	if err := os.WriteFile(unreadablePath, []byte(strings.Repeat("not gzip", 512)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, c.Active)
-	l, err := openLog(t.Context(), path, logSettings(Storage{Archive: archive, ArchiveBytes: 1, MinFree: 1}))
+	l, err := openLog(t.Context(), path, logSettings(Storage{Archive: archive, ArchiveBytes: budget, MinFree: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.close()
-	gz := filepath.Join(archive, c.Pack.Name+packedSuffix)
 	waitUntil(t, "the packed file to be evicted", func() bool {
 		_, err := os.Stat(gz)
 		return errors.Is(err, fs.ErrNotExist)

@@ -241,3 +241,15 @@ func oldestOver(files []logFile, archived bool, bound int64) int {
 	}
 	return first
 }
+
+// keptBytes returns the sum of bytes of each file whose path() is in kept
+// and whose archived field equals archived.
+func keptBytes(files []logFile, kept map[string]bool, archived bool) int64 {
+	var sum int64
+	for _, f := range files {
+		if kept[f.path()] && f.archived == archived {
+			sum += f.bytes
+		}
+	}
+	return sum
+}

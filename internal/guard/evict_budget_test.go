@@ -33,7 +33,7 @@ func TestArchiveBudgetRetainsItsDisabledMode(t *testing.T) {
 		{2, -1},
 	} {
 		r := archiver{dir: "archive", budget: scenario.budget}
-		if got := r.overArchive(files, 0); got.at != scenario.want {
+		if got := r.overArchive(files, 0, 0); got.at != scenario.want {
 			t.Errorf("archive budget %d: selected %d, want %d", scenario.budget, got.at, scenario.want)
 		}
 	}

@@ -224,6 +224,10 @@
     {
       "id": "unreadable-file-kept",
       "rule": "The archive holds two packed files. The oldest, orders-security-2026-12-19T23-59-59.999.log.gz, holds bytes that are not gzip. The newer is the pack case, packed. The log opens with an archive budget of 1 byte. The archiver keeps the oldest file and evicts the newer one: exactly one eviction record names the newer file's plain name, and the newer file is gone. A file that the archiver cannot describe never stops the eviction of the other files."
+    },
+    {
+      "id": "unreadable-file-counted",
+      "rule": "The archive holds two packed files. The oldest, orders-security-2026-12-19T23-59-59.999.log.gz, holds 4096 bytes that are not gzip. The newer is the pack case, packed. The log opens with an archive budget of one byte more than the larger of the two files, so each file fits the budget alone and the two together exceed it. The archiver keeps the oldest file and counts its bytes against the budget, so it evicts the newer one: exactly one eviction record names the newer file's plain name, and the newer file is gone."
     }
   ]
 }

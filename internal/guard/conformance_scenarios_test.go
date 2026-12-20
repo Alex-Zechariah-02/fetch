@@ -29,10 +29,11 @@ import (
 func TestConformanceScenarios(t *testing.T) {
 	t.Parallel()
 	drivers := map[string]func(*testing.T, conformance){
-		"evicted-before-unlink": evictedBeforeUnlink,
-		"full-disk-while-down":  fullDiskWhileDown,
-		"restart-at-eviction":   restartAtEviction,
-		"unreadable-file-kept":  unreadableFileKept,
+		"evicted-before-unlink":   evictedBeforeUnlink,
+		"full-disk-while-down":    fullDiskWhileDown,
+		"restart-at-eviction":     restartAtEviction,
+		"unreadable-file-kept":    unreadableFileKept,
+		"unreadable-file-counted": unreadableFileCounted,
 	}
 	c := loadConformance(t)
 	listed := map[string]bool{}

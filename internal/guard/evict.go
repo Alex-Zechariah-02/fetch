@@ -44,9 +44,11 @@ func (r *archiver) trim(ctx context.Context) error {
 		reason string
 		pick   func([]logFile, uint64) eviction
 	}{
-		{"archive_budget", r.overArchive},
+		{"archive_budget", func(c []logFile, seen uint64) eviction {
+			return r.overArchive(c, seen, keptBytes(files, kept, true))
+		}},
 		{"log_budget", func(fs []logFile, seen uint64) eviction {
-			return eviction{at: oldestOver(fs, false, logFiles*r.log.limit-active), seen: seen}
+			return eviction{at: oldestOver(fs, false, logFiles*r.log.limit-active-keptBytes(files, kept, false)), seen: seen}
 		}},
 		{reasonPressure, r.underPressure},
 	} {
@@ -73,11 +75,14 @@ func (r *archiver) trim(ctx context.Context) error {
 	return nil
 }
 
-func (r *archiver) overArchive(files []logFile, seen uint64) eviction {
+// overArchive picks the oldest archived file while the archive holds more
+// than its bound; kept is the bytes of the archived files that this pass
+// keeps, which count against the bound but are never picked.
+func (r *archiver) overArchive(files []logFile, seen uint64, kept int64) eviction {
 	if r.budget <= 0 {
 		return eviction{at: -1, seen: seen}
 	}
-	return eviction{at: oldestOver(files, true, r.budget), seen: seen}
+	return eviction{at: oldestOver(files, true, r.budget-kept), seen: seen}
 }
 
 // underPressure picks the oldest file on a disk below its threshold, or -1.
