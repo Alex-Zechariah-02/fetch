@@ -188,7 +188,11 @@ async function build(): Promise<string> {
     { dir: 'fetch', args: ['build', '-trimpath', '-o', bin + sep, './cmd/services', './cmd/accounts', './cmd/demo'] },
   ]
   try {
-    await Promise.all(builds.map((item) => runAsync('go', item.args, join(source, item.dir))))
+    // Wait for every build to settle before finally removes source, so a
+    // failing build never deletes files while sibling go builds still read them.
+    const results = await Promise.allSettled(builds.map((item) => runAsync('go', item.args, join(source, item.dir))))
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected').map((r) => String(r.reason))
+    if (failures.length > 0) throw new Error(failures.join('\n'))
     writeFileSync(join(bin, 'source.json'), JSON.stringify(identity, null, 2))
     // One line per build, only when a run asks for evidence; the suite builds once per run.
     if (process.env.E2E_EVIDENCE) appendFileSync(process.env.E2E_EVIDENCE, JSON.stringify({ kind: 'backend-build', ...identity }) + '\n')

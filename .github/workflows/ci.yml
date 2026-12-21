@@ -39,8 +39,6 @@ jobs:
             ~/.cache/ci-tools
             ~/.cache/staticcheck
           key: ${{ runner.os }}-fetch-tools-${{ hashFiles('go.mod') }}-${{ env.GOIMPORTS_PKG }}-${{ env.GOVULNCHECK_PKG }}-${{ env.STATICCHECK_PKG }}-${{ env.GOSEC_PKG }}
-          restore-keys: |
-            ${{ runner.os }}-fetch-tools-${{ hashFiles('go.mod') }}-
       - shell: bash
         run: |
           set -euo pipefail
