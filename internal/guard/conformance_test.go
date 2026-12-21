@@ -1,6 +1,6 @@
-// The shared log conformance list (testdata/logconformance.json) run
+// The shared log conformance cases (securitylog/securitylogtest) run
 // against this log's rotated names, file listing order and packed headers;
-// the gateway's audit log runs the same list and must agree on every case.
+// the gateway's audit log runs the same cases and must agree on every case.
 
 package guard
 

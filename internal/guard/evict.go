@@ -20,8 +20,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
-// trim evicts until every bound holds or nothing is left to evict; a
-// listing failure is returned so the pass reports it.
+// trim evicts until every bound holds or nothing is left to evict. A listing
+// failure, or the eviction failure that ends the pass, is returned so the pass
+// prints it; the next pass retries.
 func (r *archiver) trim(ctx context.Context) error {
 	rotation := r.log.rotation.Load()
 	if rotation%2 != 0 {
@@ -30,7 +31,7 @@ func (r *archiver) trim(ctx context.Context) error {
 	files, err := r.listed()
 	active := r.log.written.Load()
 	if err != nil {
-		return err
+		return fmt.Errorf("security log files not listed for eviction yet: %w", err)
 	}
 	if r.log.rotation.Load() != rotation {
 		return nil
@@ -47,22 +48,39 @@ func (r *archiver) trim(ctx context.Context) error {
 				return r.underPressure(c, r.spaceSeen)
 			}},
 		},
-		Evict: func(files []securitylog.File, at int, reason string, picked securitylog.Choice) error {
-			return r.evict(ctx, files[at], reason, picked.Seen)
+		Evict: func(files []securitylog.File, at int, reason string, seen uint64) error {
+			return evictionError(files[at], r.evict(ctx, files[at], reason, seen))
 		},
-		Report: reportEviction,
+		Report: reportKept,
 	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "security log eviction stopped; retried at the next pass: %v\n", err)
-		return nil
-	}
-	return nil
+	return err
 }
 
-// reportEviction prints a file the pass keeps because it cannot describe
-// it; trim prints the failure that ends a pass.
-func reportEviction(f securitylog.File, err error) {
-	if _, ok := errors.AsType[securitylog.Unreadable](err); ok {
+// evictError is a failed eviction that ends the pass; it names the file, so
+// the archiver prints "security log file <name> not evicted yet: <cause>".
+type evictError struct {
+	name string
+	err  error
+}
+
+func (e evictError) Error() string {
+	return "security log file " + e.name + " not evicted yet: " + e.err.Error()
+}
+
+func (e evictError) Unwrap() error { return e.err }
+
+// evictionError names f in a failed eviction. An unreadable file's error
+// stays as it is: the pass keeps that file and goes on (reportKept).
+func evictionError(f securitylog.File, err error) error {
+	if err == nil || errors.Is(err, securitylog.ErrUnreadable) {
+		return err
+	}
+	return evictError{name: f.Name, err: err}
+}
+
+// reportKept prints a file the pass keeps because it cannot describe it.
+func reportKept(f securitylog.File, err error) {
+	if errors.Is(err, securitylog.ErrUnreadable) {
 		fmt.Fprintf(os.Stderr, "security log file %s kept: %v\n", f.Name, err)
 	}
 }
@@ -119,7 +137,7 @@ const reasonPressure = "disk_pressure"
 func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string, seen uint64) error {
 	e, err := stored(f)
 	if err != nil {
-		return securitylog.Unreadable{Err: err}
+		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
 	where := targetLive
 	if f.Archived {

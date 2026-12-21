@@ -124,7 +124,7 @@ func (r *archiver) pass(ctx context.Context) {
 	}
 	if !r.log.refuse {
 		if err := r.trim(ctx); err != nil {
-			fmt.Fprintf(os.Stderr, "security log files not listed for eviction yet: %v\n", err)
+			fmt.Fprintln(os.Stderr, err)
 		}
 	}
 	r.keepReserve()

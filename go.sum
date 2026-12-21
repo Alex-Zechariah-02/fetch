@@ -1,5 +1,5 @@
-github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261221071405-e87feb19ffa9 h1:zaK+HL0J+rwkYJnwacp3x8nK/qP/4+0Iobh48UCcRsM=
-github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261221071405-e87feb19ffa9/go.mod h1:EISX0ibKIRYEqWxxw95ZLOvOumuUyzqhjEu5cx2w7bM=
+github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261221112639-d08008312d0c h1:7JLUHIUsdUG9gRkwU9Qe8g9KHgDFrr86EUm41kEl4Kw=
+github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261221112639-d08008312d0c/go.mod h1:EISX0ibKIRYEqWxxw95ZLOvOumuUyzqhjEu5cx2w7bM=
 github.com/dlclark/regexp2 v1.12.0 h1:0j4c5qQmnC6XOWNjP3PIXURXN2gWx76rd3KvgdPkCz8=
 github.com/dlclark/regexp2 v1.12.0/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cnmRbL6yW8=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
