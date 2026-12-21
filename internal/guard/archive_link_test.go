@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // An archive set to <live>/link/.. where link points at a folder's child is
@@ -46,7 +48,7 @@ func TestArchiveLinkParentKeepsRotatedFile(t *testing.T) {
 	s.Archive = filepath.Join(live, "link") + string(filepath.Separator) + ".."
 	r := newArchiver(l, s, cfg.pause)
 	r.pass(t.Context())
-	file, err := os.Open(filepath.Join(other, "orders-security.log.1"+packedSuffix))
+	file, err := os.Open(filepath.Join(other, "orders-security.log.1"+securitylog.PackedSuffix))
 	if err != nil {
 		t.Fatalf("rotated file not compressed into the resolved archive folder: %v", err)
 	}

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestRefuseModeKeepsActiveFileWhenFolderUnlisted(t *testing.T) {
@@ -34,7 +36,7 @@ func TestRefuseModeKeepsActiveFileWhenFolderUnlisted(t *testing.T) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	rotated, err := listRotated(dir, "orders-security.log")
+	rotated, err := securitylog.Scan(dir, "orders-security.log")
 	if err != nil {
 		t.Fatal(err)
 	}

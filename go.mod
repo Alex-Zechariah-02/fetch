@@ -9,7 +9,7 @@ toolchain go1.27.5
 ignore ./client
 
 require (
-	github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261220212547-54d2411f603d
+	github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261221071405-e87feb19ffa9
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	golang.org/x/crypto v0.62.0

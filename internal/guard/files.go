@@ -14,12 +14,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
-)
 
-const packedSuffix = ".gz"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+)
 
 // folderFull reports, under refuse, that the log folder has no room for
 // another file: its rotated files and two files' room past logFiles ×
@@ -31,7 +29,7 @@ func (l *securityLog) folderFull() (bool, error) {
 	}
 	var held int64
 	for _, f := range files {
-		held += min(f.bytes, l.limit)
+		held += min(f.Bytes, l.limit)
 	}
 	return held+2*l.limit > logFiles*l.limit, nil
 }
@@ -42,25 +40,12 @@ func (l *securityLog) api() string {
 	return name
 }
 
-// logFile is one rotated file.
-type logFile struct {
-	name, dir string
-	at        time.Time
-	number    int // set for an earlier version's <name>.<n>
-	bytes     int64
-	packed    bool
-	archived  bool // archived: listed from the archive folder
-}
-
-func (f logFile) path() string  { return filepath.Join(f.dir, f.name) }
-func (f logFile) plain() string { return strings.TrimSuffix(f.name, packedSuffix) }
-
 // rotatedFiles lists the rotated files of active in its folder and in
 // archive ("" for none), oldest first, one per plain name as merge
 // decides. Live copies come first so an interrupted move can finish. A
 // missing archive adds nothing.
-func rotatedFiles(active, archive string) ([]logFile, error) {
-	files, err := listRotated(filepath.Dir(active), filepath.Base(active))
+func rotatedFiles(active, archive string) ([]securitylog.File, error) {
+	files, err := securitylog.Scan(filepath.Dir(active), active)
 	if err != nil {
 		return nil, err
 	}
@@ -71,14 +56,14 @@ func rotatedFiles(active, archive string) ([]logFile, error) {
 		}
 		files = append(files, archived...)
 	}
-	slices.SortStableFunc(files, func(a, b logFile) int {
-		packed := func(f logFile) int {
-			if f.packed {
+	slices.SortStableFunc(files, func(a, b securitylog.File) int {
+		packed := func(f securitylog.File) int {
+			if f.Packed {
 				return 1
 			}
 			return 0
 		}
-		return cmp.Or(olderFirst(a, b), cmp.Compare(packed(a), packed(b)))
+		return cmp.Or(securitylog.HighFirst.Compare(a, b), cmp.Compare(packed(a), packed(b)))
 	})
 	return merge(files), nil
 }
@@ -87,15 +72,15 @@ func rotatedFiles(active, archive string) ([]logFile, error) {
 // folders only for copies of the same content (an interrupted move): a
 // different archived file of that name still counts toward the archive's
 // bound.
-func merge(files []logFile) []logFile {
-	kept := map[string]logFile{}
-	return slices.DeleteFunc(files, func(f logFile) bool {
-		k, found := kept[f.plain()]
+func merge(files []securitylog.File) []securitylog.File {
+	kept := map[string]securitylog.File{}
+	return slices.DeleteFunc(files, func(f securitylog.File) bool {
+		k, found := kept[f.Plain()]
 		if !found {
-			kept[f.plain()] = f
+			kept[f.Plain()] = f
 			return false
 		}
-		return f.dir == k.dir || sameContent(k, f)
+		return f.Dir == k.Dir || sameContent(k, f)
 	})
 }
 
@@ -103,19 +88,19 @@ func merge(files []logFile) []logFile {
 // files by their stored bytes, a packed file against a plain kept by the
 // original's digest in its header. An unreadable file answers false, so
 // both copies count toward their folders' bounds.
-func sameContent(kept, f logFile) bool {
-	if !f.packed {
+func sameContent(kept, f securitylog.File) bool {
+	if !f.Packed {
 		return false
 	}
-	sum, err := digest(kept.path())
+	sum, err := digest(kept.Path())
 	if err != nil {
 		return false
 	}
-	if kept.packed {
-		other, err := digest(f.path())
+	if kept.Packed {
+		other, err := digest(f.Path())
 		return err == nil && sum == other
 	}
-	r, err := header(f.path())
+	r, err := header(f.Path())
 	return err == nil && sum == r.Digest
 }
 
@@ -139,7 +124,7 @@ func digest(path string) (sum string, err error) {
 
 // listArchived lists the rotated files of base in the resolved archive
 // folder, marked archived; a missing folder holds none.
-func listArchived(archive, base string) ([]logFile, error) {
+func listArchived(archive, base string) ([]securitylog.File, error) {
 	dir, err := resolveFolder(archive)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -147,12 +132,12 @@ func listArchived(archive, base string) ([]logFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := listRotated(dir, base)
+	files, err := securitylog.Scan(dir, base)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	for i := range files {
-		files[i].archived = true
+		files[i].Archived = true
 	}
 	return files, err
 }
@@ -160,96 +145,4 @@ func listArchived(archive, base string) ([]logFile, error) {
 // resolveFolder is dir with every link resolved, so a path joined to it names the file that os.Stat of dir names.
 func resolveFolder(dir string) (string, error) {
 	return filepath.EvalSymlinks(dir)
-}
-
-// olderFirst orders earlier-version files first (higher numbers are older),
-// then by rotation time.
-func olderFirst(a, b logFile) int {
-	switch {
-	case a.number > 0 && b.number > 0:
-		return cmp.Compare(b.number, a.number)
-	case a.number > 0:
-		return -1
-	case b.number > 0:
-		return 1
-	}
-	return a.at.Compare(b.at)
-}
-
-// listRotated lists the rotated files of base found in dir.
-func listRotated(dir, base string) ([]logFile, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	ext := filepath.Ext(base)
-	stem := strings.TrimSuffix(base, ext) + "-"
-	var files []logFile
-	for _, entry := range entries {
-		f, ok := parseRotated(entry.Name(), base, stem, ext)
-		// Only regular files are rotated files: opening a FIFO named like one blocks the archiver.
-		if !ok || !entry.Type().IsRegular() {
-			continue
-		}
-		info, err := entry.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // moved while listed
-		}
-		if err != nil {
-			return nil, err
-		}
-		f.dir, f.bytes = dir, info.Size()
-		files = append(files, f)
-	}
-	return files, nil
-}
-
-// parseRotated reads name as a rotated file of base.
-func parseRotated(name, base, stem, ext string) (logFile, bool) {
-	plain, packed := strings.CutSuffix(name, packedSuffix)
-	f := logFile{name: name, packed: packed}
-	if suffix, found := strings.CutPrefix(plain, base+"."); found {
-		n, err := strconv.Atoi(suffix)
-		f.number = n
-		return f, err == nil && n >= 1 && strconv.Itoa(n) == suffix
-	}
-	middle, found := strings.CutPrefix(plain, stem)
-	if !found || !strings.HasSuffix(middle, ext) {
-		return logFile{}, false
-	}
-	at, err := time.Parse(rotatedLayout, strings.TrimSuffix(middle, ext))
-	f.at = at
-	return f, err == nil
-}
-
-// oldestOver picks the oldest file of one folder (the archive when archived,
-// else the log folder) while that folder's files hold more than bound bytes, or -1.
-func oldestOver(files []logFile, archived bool, bound int64) int {
-	var held int64
-	first := -1
-	for i, f := range files {
-		if f.archived != archived {
-			continue
-		}
-		held += f.bytes
-		if first < 0 {
-			first = i
-		}
-	}
-	if first < 0 || held <= bound {
-		return -1
-	}
-	return first
-}
-
-// keptBytes returns the sum of bytes of each file whose path() is in kept
-// and whose archived field equals archived.
-func keptBytes(files []logFile, kept map[string]bool, archived bool) int64 {
-	var sum int64
-	for _, f := range files {
-		if kept[f.path()] && f.archived == archived {
-			sum += f.bytes
-		}
-	}
-	return sum
 }

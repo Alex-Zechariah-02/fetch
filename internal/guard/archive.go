@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // archiveCheck is how often the archiver looks without a rotation.
@@ -46,7 +48,7 @@ type archiver struct {
 }
 
 func newArchiver(l *securityLog, s Storage, pause time.Duration) *archiver {
-	general, evict := reserveSplit(s.Reserve)
+	general, evict := securitylog.SplitReserve(s.Reserve)
 	r := &archiver{log: l, live: filepath.Dir(l.path), dir: s.Archive, budget: s.ArchiveBytes, minFree: float64(s.MinFree) / 100,
 		reserve: s.Reserve, generalReserve: general, evictReserve: evict, pause: pause, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	if s.Reserve > 0 {
@@ -112,11 +114,11 @@ func (r *archiver) pass(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if f.dir != r.live {
+		if f.Dir != r.live {
 			continue
 		}
 		if err := r.archive(ctx, f); err != nil {
-			fmt.Fprintf(os.Stderr, "security log file %s not archived yet: %v\n", f.name, err)
+			fmt.Fprintf(os.Stderr, "security log file %s not archived yet: %v\n", f.Name, err)
 			break
 		}
 	}
@@ -126,7 +128,7 @@ func (r *archiver) pass(ctx context.Context) {
 		}
 	}
 	r.keepReserve()
-	if err := r.measure(diskOf); err != nil {
+	if err := r.measure(securitylog.DiskOf); err != nil {
 		fmt.Fprintf(os.Stderr, "security log backlog not listed yet: %v\n", err)
 		return
 	}
@@ -136,7 +138,7 @@ func (r *archiver) pass(ctx context.Context) {
 // folder can be listed, the archive folder (even when write probes fail on a
 // full disk, so eviction can still free space). An unreadable archive falls
 // back to live files without stopping local compression, eviction or reserve.
-func (r *archiver) listed() ([]logFile, error) {
+func (r *archiver) listed() ([]securitylog.File, error) {
 	archive := r.dir
 	same, err := sameFolder(archive, r.live)
 	if err == nil {
@@ -185,7 +187,7 @@ func sameFolder(a, b string) (bool, error) {
 
 // archive compresses or moves one rotated file of the log folder, records
 // it and deletes the original.
-func (r *archiver) archive(ctx context.Context, f logFile) error {
+func (r *archiver) archive(ctx context.Context, f securitylog.File) error {
 	var e record
 	var err error
 	where := targetLive
@@ -206,7 +208,7 @@ func (r *archiver) archive(ctx context.Context, f logFile) error {
 			case err == nil:
 				where = targetArchive
 			case errors.Is(err, errNameTaken):
-				fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %v\n", f.name, err)
+				fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %v\n", f.Name, err)
 			case !errors.Is(err, errArchiveFull):
 				r.note(false)
 				return err
@@ -214,21 +216,21 @@ func (r *archiver) archive(ctx context.Context, f logFile) error {
 		}
 	}
 	if where == targetLive {
-		if f.packed {
+		if f.Packed {
 			return nil
 		}
-		e, err = pack(f.path(), r.live, unboundedArchive)
+		e, err = pack(f.Path(), r.live, unboundedArchive)
 		if err != nil {
 			return err
 		}
 	}
-	e.Kind, e.API, e.File, e.Target = kindArchived, r.log.api(), f.plain(), where
+	e.Kind, e.API, e.File, e.Target = kindArchived, r.log.api(), f.Plain(), where
 	// Not cancelled by halt: a record the writer took must be followed by
 	// the deletion; commit bounds the wait itself.
 	if err := r.log.commit(context.WithoutCancel(ctx), &e); err != nil {
 		return err
 	}
-	if err := os.Remove(f.path()); err != nil {
+	if err := os.Remove(f.Path()); err != nil {
 		return err
 	}
 	return syncDir(r.live)

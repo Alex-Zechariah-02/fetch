@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestRotationDoesNotCountTheRenamedFileAsActive(t *testing.T) {
@@ -115,7 +117,7 @@ func TestRecoveryKeepsOriginalSuspectAfterReplacementWriteFails(t *testing.T) {
 	if l.ready() {
 		t.Fatal("first replacement acknowledged an unwritable log")
 	}
-	rotated, err := listRotated(dir, filepath.Base(l.path))
+	rotated, err := securitylog.Scan(dir, filepath.Base(l.path))
 	if err != nil || len(rotated) != 1 {
 		t.Fatalf("original suspect was not rotated: %v (%v)", rotated, err)
 	}
@@ -126,8 +128,8 @@ func TestRecoveryKeepsOriginalSuspectAfterReplacementWriteFails(t *testing.T) {
 	go l.run()
 	l.close()
 	got := recovered(t, dir)
-	if got.File != rotated[0].name || got.Offset != int64(len(line)) {
-		t.Fatalf("second replacement reported suspect %q at %d, want %q at %d", got.File, got.Offset, rotated[0].name, len(line))
+	if got.File != rotated[0].Name || got.Offset != int64(len(line)) {
+		t.Fatalf("second replacement reported suspect %q at %d, want %q at %d", got.File, got.Offset, rotated[0].Name, len(line))
 	}
 }
 

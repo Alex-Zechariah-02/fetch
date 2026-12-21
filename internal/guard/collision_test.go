@@ -42,7 +42,7 @@ func TestArchivedCollisionCountsInBudget(t *testing.T) {
 		}
 		archived := 0
 		for _, f := range files {
-			if f.archived {
+			if f.Archived {
 				archived++
 			}
 		}
@@ -68,7 +68,7 @@ func TestArchivedCollisionCountsInBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(files) != 1 || files[0].dir != live {
+		if len(files) != 1 || files[0].Dir != live {
 			t.Fatalf("copies of one file listed apart: %+v, want the live copy", files)
 		}
 	})
@@ -90,7 +90,7 @@ func TestArchivedCollisionCountsInBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(files) != 1 || files[0].dir != live || files[0].packed {
+		if len(files) != 1 || files[0].Dir != live || files[0].Packed {
 			t.Fatalf("a live plain file and its packed copy listed apart: %+v, want the live plain file", files)
 		}
 	})

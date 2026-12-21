@@ -13,16 +13,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
-)
 
-type eviction struct {
-	at   int
-	seen uint64
-}
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+)
 
 // trim evicts until every bound holds or nothing is left to evict; a
 // listing failure is returned so the pass reports it.
@@ -39,63 +35,59 @@ func (r *archiver) trim(ctx context.Context) error {
 	if r.log.rotation.Load() != rotation {
 		return nil
 	}
-	kept := map[string]bool{}
-	for _, rule := range []struct {
-		reason string
-		pick   func([]logFile, uint64) eviction
-	}{
-		{"archive_budget", func(c []logFile, seen uint64) eviction {
-			return r.overArchive(c, seen, keptBytes(files, kept, true))
-		}},
-		{"log_budget", func(fs []logFile, seen uint64) eviction {
-			return eviction{at: oldestOver(fs, false, logFiles*r.log.limit-active-keptBytes(files, kept, false)), seen: seen}
-		}},
-		{reasonPressure, r.underPressure},
-	} {
-		for len(files) > 0 && ctx.Err() == nil {
-			available := slices.DeleteFunc(slices.Clone(files), func(f logFile) bool { return kept[f.path()] })
-			picked := rule.pick(available, r.spaceSeen)
-			at := picked.at
-			if at < 0 {
-				break
-			}
-			index := slices.IndexFunc(files, func(f logFile) bool { return f.path() == available[at].path() })
-			if err := r.evict(ctx, files[index], rule.reason, picked.seen); err != nil {
-				if _, ok := errors.AsType[unreadable](err); ok {
-					fmt.Fprintf(os.Stderr, "security log file %s kept: %v\n", files[index].name, err)
-					kept[files[index].path()] = true
-					continue
-				}
-				fmt.Fprintf(os.Stderr, "security log file %s not evicted yet: %v\n", files[index].name, err)
-				return nil
-			}
-			files = slices.Delete(files, index, index+1)
-		}
+	_, err = securitylog.Trim(ctx, files, securitylog.Pass{
+		Rules: []securitylog.Rule{
+			{Reason: "archive_budget", Pick: func(c []securitylog.File, kept func(bool) int64) securitylog.Choice {
+				return r.overArchive(c, r.spaceSeen, kept(true))
+			}},
+			{Reason: "log_budget", Pick: func(c []securitylog.File, kept func(bool) int64) securitylog.Choice {
+				return securitylog.Choice{At: securitylog.OldestOver(c, false, logFiles*r.log.limit-active-kept(false)), Seen: r.spaceSeen}
+			}},
+			{Reason: reasonPressure, Pick: func(c []securitylog.File, _ func(bool) int64) securitylog.Choice {
+				return r.underPressure(c, r.spaceSeen)
+			}},
+		},
+		Evict: func(files []securitylog.File, at int, reason string, picked securitylog.Choice) error {
+			return r.evict(ctx, files[at], reason, picked.Seen)
+		},
+		Report: reportEviction,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "security log eviction stopped; retried at the next pass: %v\n", err)
+		return nil
 	}
 	return nil
+}
+
+// reportEviction prints a file the pass keeps because it cannot describe
+// it; trim prints the failure that ends a pass.
+func reportEviction(f securitylog.File, err error) {
+	if _, ok := errors.AsType[securitylog.Unreadable](err); ok {
+		fmt.Fprintf(os.Stderr, "security log file %s kept: %v\n", f.Name, err)
+	}
 }
 
 // overArchive picks the oldest archived file while the archive holds more
 // than its bound; kept is the bytes of the archived files that this pass
 // keeps, which count against the bound but are never picked.
-func (r *archiver) overArchive(files []logFile, seen uint64, kept int64) eviction {
+func (r *archiver) overArchive(files []securitylog.File, seen uint64, kept int64) securitylog.Choice {
 	if r.budget <= 0 {
-		return eviction{at: -1, seen: seen}
+		return securitylog.Choice{At: -1, Seen: seen}
 	}
-	return eviction{at: oldestOver(files, true, r.budget-kept), seen: seen}
+	return securitylog.Choice{At: securitylog.OldestOver(files, true, r.budget-kept), Seen: seen}
 }
 
 // underPressure picks the oldest file on a disk below its threshold, or -1.
 // Each write refused for want of space also picks one file on the log disk,
 // whatever its free space reads (a quota or inode limit).
-func (r *archiver) underPressure(files []logFile, seen uint64) eviction {
+func (r *archiver) underPressure(files []securitylog.File, seen uint64) securitylog.Choice {
 	fails := r.log.spaceFails.Load()
-	liveDisk, liveErr := diskOf(r.live)
-	archiveDisk, archiveErr := diskOf(r.dir)
-	shared := liveErr == nil && archiveErr == nil && liveDisk.id == archiveDisk.id
+	liveDisk, liveErr := securitylog.DiskOf(r.live)
+	archiveDisk, archiveErr := securitylog.DiskOf(r.dir)
+	shared := liveErr == nil && archiveErr == nil && liveDisk.ID == archiveDisk.ID
 	for _, root := range []struct {
 		dir  string
-		disk disk
+		disk securitylog.Space
 		err  error
 		live bool
 	}{
@@ -105,52 +97,52 @@ func (r *archiver) underPressure(files []logFile, seen uint64) eviction {
 		state := r.log.currentHealth()
 		same, err := sameFolder(root.dir, r.live)
 		full := err == nil && same && (state == healthNoSpace || state == healthDown) && fails != seen
-		if root.err != nil || !full && !root.disk.below(r.minFree) {
+		if root.err != nil || !full && !root.disk.Below(r.minFree, 0) {
 			continue
 		}
 		for i, f := range files {
-			if shared || f.archived != root.live {
+			if shared || f.Archived != root.live {
 				if full {
-					return eviction{at: i, seen: fails}
+					return securitylog.Choice{At: i, Seen: fails}
 				}
-				return eviction{at: i, seen: seen}
+				return securitylog.Choice{At: i, Seen: seen}
 			}
 		}
 	}
-	return eviction{at: -1, seen: seen}
+	return securitylog.Choice{At: -1, Seen: seen}
 }
 
 // reasonPressure is the eviction reason that counts toward disk pressure.
 const reasonPressure = "disk_pressure"
 
 // evict records f, then deletes it.
-func (r *archiver) evict(ctx context.Context, f logFile, reason string, seen uint64) error {
+func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string, seen uint64) error {
 	e, err := stored(f)
 	if err != nil {
-		return unreadable{err}
+		return securitylog.Unreadable{Err: err}
 	}
 	where := targetLive
-	if f.archived {
+	if f.Archived {
 		where = targetArchive
 	}
-	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = kindEvicted, r.log.api(), f.plain(), f.bytes, reason, where
+	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = kindEvicted, r.log.api(), f.Plain(), f.Bytes, reason, where
 	// Not cancelled by halt: a record the writer already took is written,
 	// so the deletion it announces must follow.
 	if err := r.log.commitEviction(context.WithoutCancel(ctx), &e); err != nil {
 		return err
 	}
-	if err := os.Remove(f.path()); err != nil {
+	if err := os.Remove(f.Path()); err != nil {
 		return err
 	}
 	r.spaceSeen = seen
-	if f.archived {
-		r.stored.Add(-f.bytes)
+	if f.Archived {
+		r.stored.Add(-f.Bytes)
 	}
 	r.evictions.Add(1)
 	if reason == reasonPressure {
 		r.pressure.Add(1)
 	}
-	return syncDir(f.dir)
+	return syncDir(f.Dir)
 }
 
 // reserveName is the reserve file of the active file: <stem>.reserve.
@@ -161,21 +153,6 @@ func reserveName(active string) string {
 // evictReserveName is the eviction reserve file: <stem>.evict.reserve.
 func evictReserveName(active string) string {
 	return strings.TrimSuffix(active, filepath.Ext(active)) + ".evict.reserve"
-}
-
-// evictReserveCap is the dedicated eviction reserve taken from the budget;
-// at or below 1 MiB the budget is split evenly between both files.
-const evictReserveCap = 1 << 20
-
-func reserveSplit(budget int64) (general, evict int64) {
-	if budget <= 0 {
-		return 0, 0
-	}
-	if budget <= evictReserveCap {
-		evict = budget / 2
-		return budget - evict, evict
-	}
-	return budget - evictReserveCap, evictReserveCap
 }
 
 // keepReserve makes each reserve file when it is missing and the disk has
@@ -203,10 +180,10 @@ func (r *archiver) keepReserve() {
 		if at := item.released.Load(); at != nil && time.Since(*at) < r.pause {
 			continue
 		}
-		if d, err := diskOf(r.live); err != nil || d.below(r.minFree) || (d.total > 0 && d.free < 2*r.reserve) {
+		if d, err := securitylog.DiskOf(r.live); err != nil || d.Below(r.minFree, 0) || (d.Total > 0 && d.Free < 2*r.reserve) {
 			continue
 		}
-		if err := makeReserve(item.path, item.size); err != nil {
+		if err := securitylog.MakeReserve(item.path, item.size); err != nil {
 			fmt.Fprintf(os.Stderr, "security log reserve not made yet: %v\n", err)
 			continue
 		}
@@ -215,58 +192,17 @@ func (r *archiver) keepReserve() {
 	r.held.Store(held)
 }
 
-// makeReserve writes size zero bytes to path, synced, through a new temporary
-// file, so a partial reserve never counts as one and nothing is truncated in place.
-func makeReserve(path string, size int64) error {
-	temporary := path + ".tmp"
-	if err := os.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	// #nosec G304 -- a temporary in the configured security log folder
-	file, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	for at := int64(0); at < size && err == nil; {
-		var n int
-		n, err = file.WriteAt(zeros[:min(fillStep, size-at)], at)
-		at += int64(n)
-	}
-	if err == nil {
-		err = file.Sync()
-	}
-	if err = errors.Join(err, file.Close()); err == nil {
-		err = rename(temporary, path)
-	}
-	if err != nil {
-		return errors.Join(err, os.Remove(temporary))
-	}
-	return syncDir(filepath.Dir(path))
-}
-
 // release starts the refill pause before unlink makes the reserve absent.
 func release(path string, released *atomic.Pointer[time.Time], label string) bool {
-	if path == "" {
+	removed, err := securitylog.RemoveReserve(path, released)
+	if err != nil && !removed {
+		fmt.Fprintf(os.Stderr, "security log %s not released yet: %v\n", label, err)
 		return false
 	}
-	var previous *time.Time
-	if released != nil {
-		now := time.Now()
-		previous = released.Swap(&now)
-	}
-	if err := os.Remove(path); err != nil {
-		if released != nil {
-			released.Store(previous)
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "security log %s not released yet: %v\n", label, err)
-		}
-		return false
-	}
-	if err := syncDir(filepath.Dir(path)); err != nil {
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "security log %s folder sync failed: %v\n", label, err)
 	}
-	return true
+	return removed
 }
 
 // releaseReserve deletes the reserve file so a write that met no space can

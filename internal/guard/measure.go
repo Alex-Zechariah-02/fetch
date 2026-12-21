@@ -3,7 +3,7 @@
 package guard
 
 import (
-	"path/filepath"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // freeSpace is one disk reading of the log and archive folders, in bytes;
@@ -20,7 +20,7 @@ func (f *freeSpace) bytes() (log, archive int64) {
 	return f.log, f.archive
 }
 
-func (r *archiver) measure(readDisk func(string) (disk, error)) error {
+func (r *archiver) measure(readDisk func(string) (securitylog.Space, error)) error {
 	r.measureFree(readDisk)
 	if r.live == r.dir {
 		return r.measureArchive()
@@ -34,7 +34,7 @@ func (r *archiver) measure(readDisk func(string) (disk, error)) error {
 }
 
 // measureFree publishes one disk reading, reading each distinct folder once.
-func (r *archiver) measureFree(readDisk func(string) (disk, error)) {
+func (r *archiver) measureFree(readDisk func(string) (securitylog.Space, error)) {
 	free := map[string]int64{}
 	for _, path := range []string{r.live, r.dir} {
 		if _, read := free[path]; read {
@@ -42,21 +42,21 @@ func (r *archiver) measureFree(readDisk func(string) (disk, error)) {
 		}
 		d, err := readDisk(path)
 		if err != nil {
-			d = disk{free: -1}
+			d = securitylog.Space{Free: -1}
 		}
-		free[path] = d.free
+		free[path] = d.Free
 	}
 	r.free.Store(&freeSpace{log: free[r.live], archive: free[r.dir]})
 }
 
 func (r *archiver) measureArchive() error {
-	files, err := listRotated(r.dir, filepath.Base(r.log.path))
+	files, err := securitylog.Scan(r.dir, r.log.path)
 	if err != nil {
 		return err
 	}
 	var stored int64
 	for _, f := range files {
-		stored += f.bytes
+		stored += f.Bytes
 	}
 	r.stored.Store(stored)
 	return nil

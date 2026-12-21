@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // archived opens a log under a fresh folder that archives into its
@@ -55,7 +57,7 @@ func records(t *testing.T, dir string) []record {
 		}
 		defer file.Close()
 		var reader io.Reader = file
-		if strings.HasSuffix(path, packedSuffix) {
+		if strings.HasSuffix(path, securitylog.PackedSuffix) {
 			zr, err := gzip.NewReader(file)
 			if err != nil {
 				t.Fatalf("%s: %v", path, err)

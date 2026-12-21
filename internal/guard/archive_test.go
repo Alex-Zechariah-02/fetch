@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // When renaming the temporary copy into the archive folder fails, place
@@ -24,7 +26,7 @@ func TestPlaceRemovesTmpOnRenameFailure(t *testing.T) {
 	if _, err := pack(src, live, unboundedArchive); err != nil {
 		t.Fatal(err)
 	}
-	packedName := filepath.Base(src) + packedSuffix
+	packedName := filepath.Base(src) + securitylog.PackedSuffix
 	info, err := os.Stat(filepath.Join(live, packedName))
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +36,7 @@ func TestPlaceRemovesTmpOnRenameFailure(t *testing.T) {
 	if err := os.Mkdir(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f := logFile{name: packedName, dir: live, bytes: info.Size(), packed: true}
+	f := securitylog.File{Name: packedName, Dir: live, Bytes: info.Size(), Packed: true}
 	if _, err := place(f, archive); err == nil {
 		t.Fatal("place succeeded over a directory target")
 	}
@@ -54,12 +56,12 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Block target in archive so pack fails inside r.archive.
-	if err := os.Mkdir(filepath.Join(archive, filepath.Base(src)+packedSuffix), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(archive, filepath.Base(src)+securitylog.PackedSuffix), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	l := &securityLog{path: filepath.Join(live, "orders-security.log")}
 	r := newArchiver(l, Storage{Archive: archive}, defaultReservePause)
-	f := logFile{name: filepath.Base(src), dir: live}
+	f := securitylog.File{Name: filepath.Base(src), Dir: live}
 	if err := r.archive(t.Context(), f); err == nil {
 		t.Fatal("archive succeeded over a directory target")
 	}
@@ -97,7 +99,7 @@ func TestMeasureRecordsBothFreeSpacesWhenSameDir(t *testing.T) {
 	dir := t.TempDir()
 	l := &securityLog{path: filepath.Join(dir, "orders-security.log")}
 	r := newArchiver(l, Storage{Archive: dir}, defaultReservePause)
-	if err := r.measure(diskOf); err != nil {
+	if err := r.measure(securitylog.DiskOf); err != nil {
 		t.Fatal(err)
 	}
 	log, archive := r.free.Load().bytes()
@@ -121,9 +123,9 @@ func TestMeasureUsesOneObservationForEachDirectory(t *testing.T) {
 			if !shared {
 				free[archive] = 200
 			}
-			if err := r.measure(func(path string) (disk, error) {
+			if err := r.measure(func(path string) (securitylog.Space, error) {
 				free[path]--
-				return disk{free: free[path]}, nil
+				return securitylog.Space{Free: free[path]}, nil
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -157,7 +159,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 			if _, err := pack(filepath.Join(other, name), archive, unboundedArchive); err != nil {
 				t.Fatal(err)
 			}
-			before, err := os.ReadFile(filepath.Join(archive, name+packedSuffix))
+			before, err := os.ReadFile(filepath.Join(archive, name+securitylog.PackedSuffix))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -173,18 +175,18 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 				if err := os.Remove(local); err != nil {
 					t.Fatal(err)
 				}
-				file += packedSuffix
+				file += securitylog.PackedSuffix
 			}
 			info, err := os.Stat(filepath.Join(live, file))
 			if err != nil {
 				t.Fatal(err)
 			}
-			f := logFile{name: file, dir: live, bytes: info.Size(), packed: packed}
+			f := securitylog.File{Name: file, Dir: live, Bytes: info.Size(), Packed: packed}
 			r := newArchiver(&securityLog{path: filepath.Join(live, "orders-security.log")}, Storage{Archive: archive}, defaultReservePause)
 			if _, err := r.store(f, r.dir); err == nil {
 				t.Fatal("store replaced a different archived file of the same name")
 			}
-			after, err := os.ReadFile(filepath.Join(archive, name+packedSuffix))
+			after, err := os.ReadFile(filepath.Join(archive, name+securitylog.PackedSuffix))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -213,7 +215,7 @@ func TestArchiveAliasKeepsRotatedFile(t *testing.T) {
 	r := newArchiver(l, s, cfg.pause)
 	r.pass(t.Context())
 	r.pass(t.Context())
-	if _, err := os.Stat(filepath.Join(dir, "orders-security.log.1"+packedSuffix)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "orders-security.log.1"+securitylog.PackedSuffix)); err != nil {
 		t.Fatalf("rotated file compressed in the log folder was deleted: %v", err)
 	}
 }

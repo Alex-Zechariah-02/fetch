@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestArchiveProbeRefusesUnlistableFolder(t *testing.T) {
@@ -63,7 +65,7 @@ func TestRotationSkipsUnsearchableArchive(t *testing.T) {
 			t.Fatalf("%v", err)
 		}
 	}
-	files, err := listRotated(dir, "orders-security.log")
+	files, err := securitylog.Scan(dir, "orders-security.log")
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -81,11 +83,11 @@ func TestListingSkipsSpecialFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(live, name), []byte(`{"kind":"request.admitted","time":"2026-01-01T00:00:00Z"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(filepath.Join(archive, name+packedSuffix), 0o600); err != nil {
+	if err := syscall.Mkfifo(filepath.Join(archive, name+securitylog.PackedSuffix), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	type result struct {
-		files []logFile
+		files []securitylog.File
 		err   error
 	}
 	listed := make(chan result, 1)
@@ -98,7 +100,7 @@ func TestListingSkipsSpecialFiles(t *testing.T) {
 		if got.err != nil {
 			t.Fatal(got.err)
 		}
-		if len(got.files) != 1 || got.files[0].dir != live {
+		if len(got.files) != 1 || got.files[0].Dir != live {
 			t.Fatalf("rotatedFiles = %v, want the one rotated file of the log folder", got.files)
 		}
 	case <-time.After(5 * time.Second):
@@ -128,7 +130,7 @@ func TestRotationSkipsLoopedArchive(t *testing.T) {
 			t.Fatalf("%v", err)
 		}
 	}
-	files, err := listRotated(dir, "orders-security.log")
+	files, err := securitylog.Scan(dir, "orders-security.log")
 	if err != nil {
 		t.Fatalf("%v", err)
 	}

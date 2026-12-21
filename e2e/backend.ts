@@ -15,7 +15,7 @@ export const fetchRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const apiwardRoot = resolve(fetchRoot, '..', 'apiward')
 // Each snapshot holds only what the Go builds read: the program and package folders and module files.
 const checkouts = [
-  { name: 'apiward', root: apiwardRoot, inputs: ['cmd', 'internal', 'module', 'go.mod', 'go.sum'] },
+  { name: 'apiward', root: apiwardRoot, inputs: ['cmd', 'internal', 'module', 'securitylog', 'go.mod', 'go.sum'] },
   { name: 'fetch', root: fetchRoot, inputs: ['cmd', 'internal', 'go.mod', 'go.sum'] },
 ]
 const executable = process.platform === 'win32' ? '.exe' : ''

@@ -6,18 +6,20 @@ package guard
 import (
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestDiskOfNamesVolume(t *testing.T) {
-	d, err := diskOf(t.TempDir())
+	d, err := securitylog.DiskOf(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(d.id, `\\?\volume{`) {
-		t.Fatalf("disk identity %q is not a volume name", d.id)
+	if !strings.HasPrefix(d.ID, `\\?\volume{`) {
+		t.Fatalf("disk identity %q is not a volume name", d.ID)
 	}
 	// The space is read through that name, so the name must be one the space call accepts.
-	if d.total <= 0 || d.free < 0 || d.free > d.total {
-		t.Fatalf("space read through %q: free %d of %d", d.id, d.free, d.total)
+	if d.Total <= 0 || d.Free < 0 || d.Free > d.Total {
+		t.Fatalf("space read through %q: free %d of %d", d.ID, d.Free, d.Total)
 	}
 }

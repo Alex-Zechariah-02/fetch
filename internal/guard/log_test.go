@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // A log past its size bound rotates; each rotated file is compressed into
@@ -23,14 +25,14 @@ func TestLogRotates(t *testing.T) {
 		}
 	}
 	waitUntil(t, "the archive", func() bool {
-		files, err := listRotated(dir, "orders-security.log")
+		files, err := securitylog.Scan(dir, "orders-security.log")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return len(files) == 0
 	})
 	l.close()
-	packed, err := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
+	packed, err := securitylog.Scan(filepath.Join(dir, "archive"), "orders-security.log")
 	if err != nil || len(packed) < 2 {
 		t.Fatalf("%d archived files (%v)", len(packed), err)
 	}
@@ -61,14 +63,14 @@ func TestLogUpgradesEarlierFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the earlier files archived", func() bool {
-		files, err := listRotated(dir, "orders-security.log")
+		files, err := securitylog.Scan(dir, "orders-security.log")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return len(files) == 0
 	})
 	l.close()
-	archived, err := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
+	archived, err := securitylog.Scan(filepath.Join(dir, "archive"), "orders-security.log")
 	if err != nil || len(archived) != 3 || count(records(t, dir), "log.archived") != 3 {
 		t.Fatalf("%d archived files, %d records (%v)", len(archived), count(records(t, dir), "log.archived"), err)
 	}
@@ -116,7 +118,7 @@ func TestLogRotationFailure(t *testing.T) {
 	defer l.close()
 	// The folder holds a full set of rotated files already.
 	for i := range logFiles {
-		name := rotatedName(path, time.Now().Add(-time.Duration(i+1)*time.Hour))
+		name := securitylog.RotatedName(path, time.Now().Add(-time.Duration(i+1)*time.Hour))
 		if err := os.WriteFile(name, make([]byte, bound), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -135,12 +137,12 @@ func TestLogRotationFailure(t *testing.T) {
 	if refused == nil {
 		t.Fatal("commits past twice the bound were admitted")
 	}
-	moved, err := listRotated(dir, "orders-security.log")
+	moved, err := securitylog.Scan(dir, "orders-security.log")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range moved {
-		if err := os.Remove(f.path()); err != nil {
+		if err := os.Remove(f.Path()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -171,7 +173,7 @@ func TestLogEvictsRecordedFirst(t *testing.T) {
 		t.Fatal("no eviction record")
 	}
 	for name := range evicted {
-		if _, err := os.Stat(filepath.Join(dir, "archive", name+packedSuffix)); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "archive", name+securitylog.PackedSuffix)); err == nil {
 			t.Fatalf("%s recorded as evicted but present", name)
 		}
 	}

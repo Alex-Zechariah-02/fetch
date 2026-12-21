@@ -9,6 +9,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const unboundedArchive int64 = math.MaxInt64
@@ -17,8 +19,8 @@ var errArchiveFull = errors.New("security log archive capacity exhausted")
 
 var errNameTaken = errors.New("security log archive holds a different file of that name")
 
-func (r *archiver) store(f logFile, dir string) (record, error) {
-	name := f.plain() + packedSuffix
+func (r *archiver) store(f securitylog.File, dir string) (record, error) {
+	name := f.Plain() + securitylog.PackedSuffix
 	occupied, err := archiveSize(filepath.Join(dir, name))
 	if err != nil {
 		return record{}, err
@@ -30,10 +32,10 @@ func (r *archiver) store(f logFile, dir string) (record, error) {
 	}
 	var e record
 	switch {
-	case f.packed && f.bytes <= room:
+	case f.Packed && f.Bytes <= room:
 		e, err = place(f, dir)
-	case !f.packed && room > 0:
-		e, err = pack(f.path(), dir, room)
+	case !f.Packed && room > 0:
+		e, err = pack(f.Path(), dir, room)
 	default:
 		return record{}, errArchiveFull
 	}
@@ -81,23 +83,23 @@ func archiveSize(path string) (int64, error) {
 }
 
 // place copies a compressed file and returns the description in its header.
-func place(f logFile, dir string) (record, error) {
-	e, err := header(f.path())
+func place(f securitylog.File, dir string) (record, error) {
+	e, err := header(f.Path())
 	if err != nil {
 		return record{}, err
 	}
-	target := filepath.Join(dir, f.name)
+	target := filepath.Join(dir, f.Name)
 	if err := vacant(target, e.Digest); err != nil {
 		return record{}, err
 	}
 	temporary := target + ".tmp"
-	if err := copyFile(f.path(), temporary); err != nil {
+	if err := copyFile(f.Path(), temporary); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))
 	}
 	if err := rename(temporary, target); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))
 	}
-	e.Archived = f.bytes
+	e.Archived = f.Bytes
 	return e, syncDir(dir)
 }
 

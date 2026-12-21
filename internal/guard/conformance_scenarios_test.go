@@ -9,7 +9,6 @@ package guard
 import (
 	"bytes"
 	"compress/gzip"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -22,22 +21,24 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+	"github.com/Alex-Zechariah-02/apiward/securitylog/securitylogtest"
 )
 
 // Every scenario in the shared list has a driver here and every driver a
 // list entry; the map lives inside the test so neither side can drift.
 func TestConformanceScenarios(t *testing.T) {
 	t.Parallel()
-	drivers := map[string]func(*testing.T, conformance){
+	drivers := map[string]func(*testing.T){
 		"evicted-before-unlink":   evictedBeforeUnlink,
 		"full-disk-while-down":    fullDiskWhileDown,
 		"restart-at-eviction":     restartAtEviction,
 		"unreadable-file-kept":    unreadableFileKept,
 		"unreadable-file-counted": unreadableFileCounted,
 	}
-	c := loadConformance(t)
 	listed := map[string]bool{}
-	for _, s := range c.Scenarios {
+	for _, s := range securitylogtest.Scenarios() {
 		listed[s.ID] = true
 	}
 	for id := range drivers {
@@ -45,20 +46,20 @@ func TestConformanceScenarios(t *testing.T) {
 			t.Errorf("driver %q is not in the shared list", id)
 		}
 	}
-	for _, s := range c.Scenarios {
+	for _, s := range securitylogtest.Scenarios() {
 		drive, ok := drivers[s.ID]
 		if !ok {
 			t.Errorf("scenario %q has no driver", s.ID)
 			continue
 		}
-		t.Run(s.ID, func(t *testing.T) { drive(t, c) })
+		t.Run(s.ID, func(t *testing.T) { drive(t) })
 	}
 }
 
 // evicted-before-unlink: the oldest archived file is deleted only after its
 // synced record naming it, and an eviction the closed log refuses leaves
 // its file in place.
-func evictedBeforeUnlink(t *testing.T, c conformance) {
+func evictedBeforeUnlink(t *testing.T) {
 	l, dir := archived(t, small(Storage{ArchiveBytes: 1 << 30}))
 	defer l.close()
 	for range 9 {
@@ -67,7 +68,7 @@ func evictedBeforeUnlink(t *testing.T, c conformance) {
 		}
 	}
 	waitUntil(t, "two archived files", func() bool {
-		files, err := listRotated(filepath.Join(dir, "archive"), c.Active)
+		files, err := securitylog.Scan(filepath.Join(dir, "archive"), securitylogtest.Active)
 		return err == nil && len(files) >= 2
 	})
 	l.archive.halt()
@@ -75,9 +76,9 @@ func evictedBeforeUnlink(t *testing.T, c conformance) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var packed []logFile
+	var packed []securitylog.File
 	for _, f := range files {
-		if f.archived {
+		if f.Archived {
 			packed = append(packed, f)
 		}
 	}
@@ -85,25 +86,25 @@ func evictedBeforeUnlink(t *testing.T, c conformance) {
 		t.Fatalf("%d archived files, want at least 2", len(packed))
 	}
 	f0, f1 := packed[0], packed[1]
-	storedBytes, err := os.ReadFile(f0.path())
+	storedBytes, err := os.ReadFile(f0.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
-	head, err := header(f0.path())
+	head, err := header(f0.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := l.archive.evict(t.Context(), f0, "archive_budget", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(f0.path()); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(f0.Path()); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("evicted file still present: %v", err)
 	}
 	l.close()
 	if err := l.archive.evict(t.Context(), f1, "archive_budget", 0); err == nil {
 		t.Fatal("a closed log recorded an eviction")
 	}
-	if _, err := os.Stat(f1.path()); err != nil {
+	if _, err := os.Stat(f1.Path()); err != nil {
 		t.Fatalf("file deleted while its eviction record was refused: %v", err)
 	}
 	var evicted []record
@@ -117,10 +118,10 @@ func evictedBeforeUnlink(t *testing.T, c conformance) {
 	}
 	sum := sha256.Sum256(storedBytes)
 	e := evicted[0]
-	if e.File != f0.plain() || e.Bytes != int64(len(storedBytes)) || e.Digest != hex.EncodeToString(sum[:]) ||
+	if e.File != f0.Plain() || e.Bytes != int64(len(storedBytes)) || e.Digest != hex.EncodeToString(sum[:]) ||
 		!e.First.Equal(head.First) || !e.Last.Equal(head.Last) || e.Reason != "archive_budget" || e.Target != targetArchive {
 		t.Errorf("eviction record = %+v, want file %q, %d stored bytes and their SHA-256, the header's times, archive_budget, archive",
-			e, f0.plain(), len(storedBytes))
+			e, f0.Plain(), len(storedBytes))
 	}
 }
 
@@ -128,14 +129,14 @@ func evictedBeforeUnlink(t *testing.T, c conformance) {
 // want of space releases the general reserve and counts a space failure; the
 // archiver evicts through the eviction reserve into the replacement file,
 // whose records read evicted, recovered, admitted in that order.
-func fullDiskWhileDown(t *testing.T, c conformance) {
+func fullDiskWhileDown(t *testing.T) {
 	// The writer meets both faults itself: after the next rotation the active
 	// file opens read-only, so its next write fails; then the replacement file
 	// cannot open while the eviction reserve exists.
 	var fault atomic.Int32 // 0 none, 1 read-only next active file, 2 full disk
 	cfg := small(Storage{ArchiveBytes: 1 << 30, Reserve: 1 << 20})
 	cfg.openFile = func(name string, flags int, mode os.FileMode) (*os.File, error) {
-		if filepath.Base(name) == c.Active {
+		if filepath.Base(name) == securitylogtest.Active {
 			if fault.CompareAndSwap(1, 2) {
 				return os.OpenFile(name, flags&^(os.O_RDWR|os.O_WRONLY)|os.O_RDONLY, mode)
 			}
@@ -153,7 +154,7 @@ func fullDiskWhileDown(t *testing.T, c conformance) {
 		}
 	}
 	waitUntil(t, "an archived file and both reserves", func() bool {
-		files, err := listRotated(filepath.Join(dir, "archive"), c.Active)
+		files, err := securitylog.Scan(filepath.Join(dir, "archive"), securitylogtest.Active)
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatalf("listing the archive: %v", err)
 		}
@@ -203,70 +204,6 @@ func fullDiskWhileDown(t *testing.T, c conformance) {
 	}
 }
 
-// restart-at-eviction: an eviction record whose wait ends is withdrawn — it
-// is never written and its file stays; after a restart the archiver evicts
-// the file under its budget with exactly one record naming it.
-func restartAtEviction(t *testing.T, c conformance) {
-	dir := t.TempDir()
-	archive := filepath.Join(dir, "archive")
-	if err := os.Mkdir(archive, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	src := filepath.Join(dir, c.Pack.Name)
-	if err := os.WriteFile(src, []byte(c.Pack.Content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pack(src, archive, 1<<30); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(src); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, c.Active)
-	l := newLog(path, logSettings(Storage{}))
-	if err := l.open(); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), slowSave/2)
-	defer cancel()
-	err := l.commitEviction(ctx, &record{Kind: kindEvicted, File: c.Pack.Name})
-	if !errors.Is(err, errLogTimeout) {
-		t.Fatalf("eviction wait: %v, want timeout", err)
-	}
-	go l.run()
-	if err := admit(l, "GET"); err != nil {
-		t.Error(err)
-	}
-	// Let the writer consume the withdrawn entry before the queue closes.
-	waitUntil(t, "the eviction slot to empty", func() bool { return len(l.evictCh) == 0 })
-	l.close()
-	gz := filepath.Join(archive, c.Pack.Name+packedSuffix)
-	if _, err := os.Stat(gz); err != nil {
-		t.Fatalf("packed file lost while its record was withdrawn: %v", err)
-	}
-	if n := count(records(t, dir), kindEvicted); n != 0 {
-		t.Fatalf("%d log.evicted records, want none", n)
-	}
-	l, err = openLog(t.Context(), path, logSettings(Storage{Archive: archive, ArchiveBytes: 1, MinFree: 1}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, "the packed file to be evicted", func() bool {
-		_, err := os.Stat(gz)
-		return errors.Is(err, fs.ErrNotExist)
-	})
-	l.close()
-	var evicted []record
-	for _, r := range records(t, dir) {
-		if r.Kind == kindEvicted {
-			evicted = append(evicted, r)
-		}
-	}
-	if len(evicted) != 1 || evicted[0].File != c.Pack.Name {
-		t.Fatalf("%d log.evicted records %v, want exactly one naming %q", len(evicted), evicted, c.Pack.Name)
-	}
-}
-
 // fileRecords reads the records of one log file, plain or compressed, as
 // records() does for the whole folder.
 func fileRecords(t *testing.T, path string) []record {
@@ -277,7 +214,7 @@ func fileRecords(t *testing.T, path string) []record {
 	}
 	defer file.Close()
 	var reader io.Reader = file
-	if strings.HasSuffix(path, packedSuffix) {
+	if strings.HasSuffix(path, securitylog.PackedSuffix) {
 		zr, err := gzip.NewReader(file)
 		if err != nil {
 			t.Fatalf("%s: %v", path, err)

@@ -16,11 +16,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // describe reads a plain file once: its size, SHA-256 and the times of its
@@ -73,7 +74,7 @@ func pack(src, dir string, room int64) (record, error) {
 	if err != nil {
 		return record{}, err
 	}
-	target := filepath.Join(dir, filepath.Base(src)+packedSuffix)
+	target := filepath.Join(dir, filepath.Base(src)+securitylog.PackedSuffix)
 	if err := vacant(target, r.Digest); err != nil {
 		return record{}, err
 	}
@@ -116,7 +117,7 @@ func writePacked(src, temporary string, r record) (size int64, err error) {
 	if err != nil {
 		return 0, errors.Join(err, out.Close())
 	}
-	zw.Name, zw.Comment, zw.ModTime = filepath.Base(src), packedComment(r), r.Last
+	zw.Name, zw.Comment, zw.ModTime = filepath.Base(src), securitylog.Header{First: r.First, Last: r.Last, Digest: r.Digest, Bytes: r.Bytes}.Comment(), r.Last
 	_, err = io.Copy(zw, in)
 	if err == nil {
 		err = zw.Close()
@@ -140,33 +141,17 @@ func writePacked(src, temporary string, r record) (size int64, err error) {
 	return size, nil
 }
 
-func packedComment(r record) string {
-	return fmt.Sprintf("first=%s last=%s sha256=%s bytes=%d", r.First.Format(time.RFC3339Nano), r.Last.Format(time.RFC3339Nano), r.Digest, r.Bytes)
-}
-
-type unreadable struct {
-	err error
-}
-
-func (e unreadable) Error() string {
-	return "cannot be described: " + e.err.Error()
-}
-
-func (e unreadable) Unwrap() error {
-	return e.err
-}
-
 // stored describes a file as it is stored: a compressed file from its
 // header, with Bytes its stored size and Digest the SHA-256 of the stored bytes.
-func stored(f logFile) (r record, err error) {
-	if !f.packed {
-		return describe(f.path())
+func stored(f securitylog.File) (r record, err error) {
+	if !f.Packed {
+		return describe(f.Path())
 	}
-	r, err = header(f.path())
+	r, err = header(f.Path())
 	if err != nil {
 		return record{}, err
 	}
-	file, err := os.Open(f.path())
+	file, err := os.Open(f.Path())
 	if err != nil {
 		return record{}, err
 	}
@@ -177,7 +162,7 @@ func stored(f logFile) (r record, err error) {
 	if _, err := io.Copy(sum, file); err != nil {
 		return record{}, err
 	}
-	r.Bytes, r.Digest = f.bytes, hex.EncodeToString(sum.Sum(nil))
+	r.Bytes, r.Digest = f.Bytes, hex.EncodeToString(sum.Sum(nil))
 	return r, nil
 }
 
@@ -199,34 +184,9 @@ func header(path string) (r record, err error) {
 	defer func() {
 		err = errors.Join(err, zr.Close())
 	}()
-	sized, first, last := false, false, false
-	for field := range strings.FieldsSeq(zr.Comment) {
-		key, value, _ := strings.Cut(field, "=")
-		switch key {
-		case "first":
-			first = true
-			r.First, err = time.Parse(time.RFC3339Nano, value)
-		case "last":
-			last = true
-			r.Last, err = time.Parse(time.RFC3339Nano, value)
-		case "sha256":
-			r.Digest = value
-		case "bytes":
-			r.Bytes, err = strconv.ParseInt(value, 10, 64)
-			if err == nil && r.Bytes < 0 {
-				err = errors.New("negative size")
-			}
-			sized = true
-		}
-		if err != nil {
-			return record{}, fmt.Errorf("archive header %s: %w", key, err)
-		}
+	h, err := securitylog.ParseComment(zr.Comment, math.MaxInt64)
+	if err != nil {
+		return record{}, fmt.Errorf("archive header: %w", err)
 	}
-	if r.Digest == "" || !sized {
-		return record{}, errors.New("archive header names no original size and SHA-256")
-	}
-	if !first || !last {
-		return record{}, errors.New("archive header names no first and last record times")
-	}
-	return r, nil
+	return record{First: h.First, Last: h.Last, Digest: h.Digest, Bytes: h.Bytes}, nil
 }

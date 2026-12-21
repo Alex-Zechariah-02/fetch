@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 	"github.com/Alex-Zechariah-02/fetch/internal/timetest"
 )
 
@@ -113,7 +114,7 @@ func TestLogRotatesAtItsBound(t *testing.T) {
 			line = first
 			continue
 		}
-		rotated, err := listRotated(dir, "orders-security.log")
+		rotated, err := securitylog.Scan(dir, "orders-security.log")
 		if err != nil {
 			l.close()
 			t.Fatal(err)
@@ -126,7 +127,7 @@ func TestLogRotatesAtItsBound(t *testing.T) {
 			l.close()
 			t.Fatal(err)
 		}
-		rotated, err = listRotated(dir, "orders-security.log")
+		rotated, err = securitylog.Scan(dir, "orders-security.log")
 		if err != nil {
 			l.close()
 			t.Fatal(err)
@@ -140,7 +141,7 @@ func TestLogRotatesAtItsBound(t *testing.T) {
 			line = got - first
 			continue
 		}
-		info, err := os.Stat(rotated[0].path())
+		info, err := os.Stat(rotated[0].Path())
 		l.close()
 		if err != nil {
 			t.Fatal(err)

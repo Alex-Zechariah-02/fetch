@@ -11,14 +11,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
-)
 
-// rotatedLayout is the time in a rotated file's name; it holds no colon,
-// which Windows refuses in file names.
-const rotatedLayout = "2006-01-02T15-04-05.000"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+)
 
 // keepActive handles a failed rotation, such as a rotated file held open on
 // Windows or an active file moved away: the batch is already synced, so the
@@ -114,7 +111,7 @@ func (l *securityLog) setAside() (string, error) {
 		at = l.lastName.Add(time.Millisecond)
 	}
 	for {
-		name := rotatedName(l.path, at)
+		name := securitylog.RotatedName(l.path, at)
 		taken, err := l.taken(filepath.Base(name))
 		if err != nil {
 			return "", err
@@ -156,7 +153,7 @@ func (l *securityLog) nameFolders() []string {
 // archive folder, plain or compressed.
 func (l *securityLog) taken(name string) (bool, error) {
 	for _, dir := range l.nameFolders() {
-		for _, candidate := range []string{name, name + packedSuffix} {
+		for _, candidate := range []string{name, name + securitylog.PackedSuffix} {
 			_, err := os.Lstat(filepath.Join(dir, candidate))
 			if err == nil {
 				return true, nil
@@ -172,11 +169,4 @@ func (l *securityLog) taken(name string) (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-// rotatedName is the path a file rotated at at gets: <stem>-<time><ext>.
-func rotatedName(active string, at time.Time) string {
-	dir, base := filepath.Split(active)
-	ext := filepath.Ext(base)
-	return filepath.Join(dir, strings.TrimSuffix(base, ext)+"-"+at.UTC().Format(rotatedLayout)+ext)
 }

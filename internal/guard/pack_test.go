@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // stored rejects a compressed archive whose header carries malformed times.
@@ -32,7 +34,7 @@ func TestStoredRefusesBadHeaderTimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stored(logFile{name: name, dir: dir, bytes: info.Size(), packed: true}); err == nil {
+	if _, err := stored(securitylog.File{Name: name, Dir: dir, Bytes: info.Size(), Packed: true}); err == nil {
 		t.Fatal("stored accepted malformed header timestamps")
 	}
 }

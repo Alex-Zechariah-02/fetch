@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestPlaceRecordsUncompressedContent(t *testing.T) {
@@ -28,7 +30,7 @@ func TestPlaceRecordsUncompressedContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := logFile{name: filepath.Base(src) + packedSuffix, dir: live, bytes: packed.Archived, packed: true}
+	f := securitylog.File{Name: filepath.Base(src) + securitylog.PackedSuffix, Dir: live, Bytes: packed.Archived, Packed: true}
 	moved, err := place(f, archive)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +53,7 @@ func TestPlaceRefusesIncompleteHeader(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			live, archive := t.TempDir(), t.TempDir()
-			path := filepath.Join(live, "orders-security-2026-01-01T00-00-00.000.log"+packedSuffix)
+			path := filepath.Join(live, "orders-security-2026-01-01T00-00-00.000.log"+securitylog.PackedSuffix)
 			file, err := os.Create(path)
 			if err != nil {
 				t.Fatal(err)
@@ -66,7 +68,7 @@ func TestPlaceRefusesIncompleteHeader(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f := logFile{name: filepath.Base(path), dir: live, bytes: info.Size(), packed: true}
+			f := securitylog.File{Name: filepath.Base(path), Dir: live, Bytes: info.Size(), Packed: true}
 			if _, err := place(f, archive); err == nil {
 				t.Fatal("a file with an incomplete header was moved")
 			}

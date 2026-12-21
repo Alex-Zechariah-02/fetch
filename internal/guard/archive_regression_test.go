@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestRefuseArchiveHonorsBudgetWithinOnePass(t *testing.T) {
@@ -28,7 +30,7 @@ func TestRefuseArchiveHonorsBudgetWithinOnePass(t *testing.T) {
 	if got := r.stored.Load(); got <= 0 || got > r.budget {
 		t.Errorf("refuse-mode pass published %d bytes, want one compressed file within the %d-byte budget", got, r.budget)
 	}
-	if files, err := listRotated(dir, filepath.Base(path)); err != nil || len(files) != 1 {
+	if files, err := securitylog.Scan(dir, filepath.Base(path)); err != nil || len(files) != 1 {
 		t.Errorf("refuse-mode pass left %d rotations available in live, want 1: %v", len(files), err)
 	}
 }
@@ -46,8 +48,8 @@ func TestRotatedFilesPrefersLivePackedCopies(t *testing.T) {
 		t.Fatalf("listed %d distinct rotations, want 24: %v", len(files), err)
 	}
 	for _, f := range files {
-		if f.dir != live {
-			t.Fatalf("interrupted move of %s hid the live copy", f.name)
+		if f.Dir != live {
+			t.Fatalf("interrupted move of %s hid the live copy", f.Name)
 		}
 	}
 }
@@ -100,11 +102,11 @@ func TestUnreadableArchiveKeepsLocalMaintenance(t *testing.T) {
 	if r.usable.Load() {
 		t.Fatal("unreadable archive still marked usable")
 	}
-	files, err := listRotated(dir, filepath.Base(path))
+	files, err := securitylog.Scan(dir, filepath.Base(path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 1 || !files[0].packed {
+	if len(files) != 1 || !files[0].Packed {
 		t.Fatalf("live rotations after pass = %+v, want one packed local file", files)
 	}
 	if r.held.Load() <= 0 {

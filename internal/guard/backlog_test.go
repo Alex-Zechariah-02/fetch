@@ -6,13 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestMeasureCountsPackedBacklogAndArchivedBytes(t *testing.T) {
 	t.Parallel()
 	live, archive := t.TempDir(), t.TempDir()
 	plain := "orders-security.log.1"
-	name := plain + packedSuffix
+	name := plain + securitylog.PackedSuffix
 	writeRotation(t, live, plain)
 	src := filepath.Join(live, plain)
 	for _, dir := range []string{live, archive} {
@@ -33,7 +35,7 @@ func TestMeasureCountsPackedBacklogAndArchivedBytes(t *testing.T) {
 	if err := r.measureArchive(); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.measure(diskOf); err != nil {
+	if err := r.measure(securitylog.DiskOf); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.waiting.Load(); got != 1 {

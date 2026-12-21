@@ -11,23 +11,26 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+	"github.com/Alex-Zechariah-02/apiward/securitylog/securitylogtest"
 )
 
 // unreadable-file-kept: the archiver keeps a packed file it cannot describe
 // and still evicts the newer packed file, whose record is the only one.
-func unreadableFileKept(t *testing.T, c conformance) {
-	unreadableEviction(t, c, false)
+func unreadableFileKept(t *testing.T) {
+	unreadableEviction(t, false)
 }
 
 // unreadable-file-counted: the kept file's bytes count against the archive
 // budget, so the newer packed file is evicted when both together exceed it.
-func unreadableFileCounted(t *testing.T, c conformance) {
-	unreadableEviction(t, c, true)
+func unreadableFileCounted(t *testing.T) {
+	unreadableEviction(t, true)
 }
 
 // unreadableEviction runs the unreadable-file scenario; counted sets an
 // archive budget that only evicts the newer file when the kept file counts.
-func unreadableEviction(t *testing.T, c conformance, counted bool) {
+func unreadableEviction(t *testing.T, counted bool) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "log")
 	archive := filepath.Join(root, "archive")
@@ -37,14 +40,14 @@ func unreadableEviction(t *testing.T, c conformance, counted bool) {
 	if err := os.Mkdir(archive, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	src := filepath.Join(dir, c.Pack.Name)
-	if err := os.WriteFile(src, []byte(c.Pack.Content), 0o600); err != nil {
+	src := filepath.Join(dir, securitylogtest.Packed().Name)
+	if err := os.WriteFile(src, []byte(securitylogtest.Packed().Content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pack(src, archive, 1<<30); err != nil {
 		t.Fatal(err)
 	}
-	gz := filepath.Join(archive, c.Pack.Name+packedSuffix)
+	gz := filepath.Join(archive, securitylogtest.Packed().Name+securitylog.PackedSuffix)
 	budget := int64(1)
 	if counted {
 		info, err := os.Stat(gz)
@@ -61,7 +64,7 @@ func unreadableEviction(t *testing.T, c conformance, counted bool) {
 	if err := os.WriteFile(unreadablePath, []byte(strings.Repeat("not gzip", 512)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, c.Active)
+	path := filepath.Join(dir, securitylogtest.Active)
 	l, err := openLog(t.Context(), path, logSettings(Storage{Archive: archive, ArchiveBytes: budget, MinFree: 1}))
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +84,7 @@ func unreadableEviction(t *testing.T, c conformance, counted bool) {
 			evicted = append(evicted, r)
 		}
 	}
-	if len(evicted) != 1 || evicted[0].File != c.Pack.Name {
-		t.Fatalf("%d log.evicted records %v, want exactly one naming %q", len(evicted), evicted, c.Pack.Name)
+	if len(evicted) != 1 || evicted[0].File != securitylogtest.Packed().Name {
+		t.Fatalf("%d log.evicted records %v, want exactly one naming %q", len(evicted), evicted, securitylogtest.Packed().Name)
 	}
 }

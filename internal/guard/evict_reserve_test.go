@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // While the log refuses admissions for want of space (noSpace), an eviction
@@ -25,7 +27,7 @@ func TestGuardEvictionReserveRecoversFullDisk(t *testing.T) {
 		}
 	}
 	waitUntil(t, "archived files and both reserves", func() bool {
-		archivedFiles, err := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
+		archivedFiles, err := securitylog.Scan(filepath.Join(dir, "archive"), "orders-security.log")
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatalf("listing the archive: %v", err)
 		}
@@ -87,7 +89,7 @@ func TestGuardNoSpaceEvictsOneFile(t *testing.T) {
 		}
 	}
 	waitUntil(t, "three archived files and the eviction reserve", func() bool {
-		archivedFiles, err := listRotated(filepath.Join(dir, "archive"), "orders-security.log")
+		archivedFiles, err := securitylog.Scan(filepath.Join(dir, "archive"), "orders-security.log")
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatalf("listing the archive: %v", err)
 		}
@@ -120,12 +122,12 @@ func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 		t.Fatalf("log health %v, want no space", health)
 	}
 
-	path := rotatedName(log.path, time.Unix(0, 0)) + ".gz"
+	path := securitylog.RotatedName(log.path, time.Unix(0, 0)) + ".gz"
 	if err := os.WriteFile(path, []byte("invalid archive metadata"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	files, err := rotatedFiles(log.path, "")
-	if err != nil || len(files) != 1 || !files[0].packed {
+	if err != nil || len(files) != 1 || !files[0].Packed {
 		t.Fatalf("rotated files %v, error %v", files, err)
 	}
 	archiver := &archiver{live: dir, log: log}
@@ -135,7 +137,7 @@ func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("failed eviction removed its file: %v", err)
 	}
-	if selected := archiver.underPressure(files, archiver.spaceSeen).at; selected != 0 {
+	if selected := archiver.underPressure(files, archiver.spaceSeen).At; selected != 0 {
 		t.Fatalf("failed eviction left selection %d, want the pending file", selected)
 	}
 }
@@ -150,7 +152,7 @@ func TestMakeReserveNeverTruncatesInPlace(t *testing.T) {
 	if err := os.Link(victim, reserve+".tmp"); err != nil {
 		t.Fatal(err)
 	}
-	if err := makeReserve(reserve, 4096); err != nil {
+	if err := securitylog.MakeReserve(reserve, 4096); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(victim)

@@ -9,13 +9,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestReleaseStampsPauseBeforeReserveGoes(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orders-security.reserve")
 	for round := range 50 {
-		if err := makeReserve(path, 4096); err != nil {
+		if err := securitylog.MakeReserve(path, 4096); err != nil {
 			t.Fatal(err)
 		}
 		var released atomic.Pointer[time.Time]
