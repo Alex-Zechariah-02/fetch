@@ -140,6 +140,10 @@ func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 	if selected := archiver.underPressure(files, archiver.spaceSeen); selected != securitylog.Take(0, 1) {
 		t.Fatalf("failed eviction left selection %+v, want the pending file", selected)
 	}
+	// A failure's recovery between the counter reads can leave seen above the failures.
+	if selected := archiver.underPressure(files, 2); selected != (securitylog.Choice{}) {
+		t.Fatalf("an answered failure left selection %+v, want nothing", selected)
+	}
 }
 
 func TestMakeReserveNeverTruncatesInPlace(t *testing.T) {

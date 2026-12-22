@@ -115,7 +115,7 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 	} {
 		state := r.log.currentHealth()
 		same, err := sameFolder(root.dir, r.live)
-		full := err == nil && same && (state == healthNoSpace || state == healthDown) && fails != seen
+		full := err == nil && same && (state == healthNoSpace || state == healthDown) && fails > seen
 		if root.err != nil || !full && !root.disk.Below(r.minFree, 0) {
 			continue
 		}
