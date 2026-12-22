@@ -62,7 +62,7 @@ func (l *securityLog) open() error {
 	if err != nil {
 		return errors.Join(err, file.Close())
 	}
-	if err := syncDir(filepath.Dir(l.path)); err != nil {
+	if err := securitylog.SyncDir(filepath.Dir(l.path)); err != nil {
 		return errors.Join(err, file.Close())
 	}
 	l.file, l.size, l.filled = file, end, info.Size()
@@ -122,7 +122,7 @@ func (l *securityLog) setAside() (string, error) {
 		}
 		if !taken {
 			err := l.written.rotate(func() error {
-				if err := rename(l.path, name); err != nil {
+				if err := securitylog.Rename(l.path, name); err != nil {
 					return err
 				}
 				l.size, l.filled = 0, 0
@@ -132,7 +132,7 @@ func (l *securityLog) setAside() (string, error) {
 				return "", err
 			}
 			l.lastName = at
-			return filepath.Base(name), syncDir(filepath.Dir(l.path))
+			return filepath.Base(name), securitylog.SyncDir(filepath.Dir(l.path))
 		}
 		at = at.Add(time.Millisecond)
 	}

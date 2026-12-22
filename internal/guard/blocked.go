@@ -15,10 +15,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 
 	"github.com/Alex-Zechariah-02/apiward/policy"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // setBlocked replaces the blocked list as a whole.
@@ -125,7 +125,7 @@ func (f *settingsFile) replace(ctx context.Context, data []byte, enforce func(),
 		return err
 	}
 	enforce()
-	if err := syncDir(filepath.Dir(f.path)); err != nil {
+	if err := securitylog.SyncDir(filepath.Dir(f.path)); err != nil {
 		return err
 	}
 	return note(ctx)
@@ -149,23 +149,8 @@ func (f *settingsFile) write(data []byte) error {
 	if err := errors.Join(writeErr, file.Chmod(0o600), file.Sync(), file.Close()); err != nil {
 		return errors.Join(err, os.Remove(temporary))
 	}
-	if err := rename(temporary, f.path); err != nil {
+	if err := securitylog.Rename(temporary, f.path); err != nil {
 		return errors.Join(err, os.Remove(temporary))
 	}
 	return nil
-}
-
-// syncDir makes a rename in dir durable. Windows cannot open a folder for a
-// sync, so there it does nothing: rename writes a rename through itself, and a
-// removal is on disk only once NTFS writes its log.
-func syncDir(dir string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	// #nosec G304 -- the folder of the configured blocked list
-	folder, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	return errors.Join(folder.Sync(), folder.Close())
 }

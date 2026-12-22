@@ -1,6 +1,8 @@
 // Rule-table bounds and bounded file reads: exact minimum count and window
 // pass, any invalid bound is refused, and readFile reads up to exactly limit
 // bytes while refusing one byte more.
+// The shared limits (securitylogtest) keep this log's constants equal to the
+// gateway's.
 
 package guard
 
@@ -12,6 +14,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog/securitylogtest"
 )
 
 func TestRuleTableAndFileSizeLimits(t *testing.T) {
@@ -56,5 +60,47 @@ func TestRuleTableAndFileSizeLimits(t *testing.T) {
 	}
 	if _, err := readFile(overPath, maxFile); err == nil {
 		t.Fatalf("file of %d bytes accepted under %d-byte limit", maxFile+1, maxFile)
+	}
+}
+
+func TestSharedLimits(t *testing.T) {
+	t.Parallel()
+	shared := securitylogtest.Shared()
+	if maxLogBytes != shared.FileBytes {
+		t.Errorf("maxLogBytes = %d, want %d", maxLogBytes, shared.FileBytes)
+	}
+	if logFiles != shared.Files {
+		t.Errorf("logFiles = %d, want %d", logFiles, shared.Files)
+	}
+	if maxInFlight != shared.InFlight {
+		t.Errorf("maxInFlight = %d, want %d", maxInFlight, shared.InFlight)
+	}
+	if queueSize != shared.Queue {
+		t.Errorf("queueSize = %d, want %d", queueSize, shared.Queue)
+	}
+	if noteRoom != shared.Notes {
+		t.Errorf("noteRoom = %d, want %d", noteRoom, shared.Notes)
+	}
+	if commitWait != shared.Wait {
+		t.Errorf("commitWait = %s, want %s", commitWait, shared.Wait)
+	}
+	if defaultMinFree != shared.MinFree {
+		t.Errorf("defaultMinFree = %d, want %d", defaultMinFree, shared.MinFree)
+	}
+	if defaultReserve != shared.Reserve {
+		t.Errorf("defaultReserve = %d, want %d", defaultReserve, shared.Reserve)
+	}
+	if archiveCheck != shared.Period {
+		t.Errorf("archiveCheck = %s, want %s", archiveCheck, shared.Period)
+	}
+	if retryEvery != shared.Retry {
+		t.Errorf("retryEvery = %s, want %s", retryEvery, shared.Retry)
+	}
+	if defaultReservePause != shared.Pause {
+		t.Errorf("defaultReservePause = %s, want %s", defaultReservePause, shared.Pause)
+	}
+	// Five APIs share the bound of the gateway.
+	if 5*DefaultArchiveBytes != shared.ArchiveBytes {
+		t.Errorf("5 * DefaultArchiveBytes = %d, want %d", 5*DefaultArchiveBytes, shared.ArchiveBytes)
 	}
 }

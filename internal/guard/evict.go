@@ -162,5 +162,5 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 	if reason == reasonPressure {
 		r.pressure.Add(1)
 	}
-	return syncDir(f.Dir)
+	return securitylog.SyncDir(f.Dir)
 }

@@ -15,9 +15,15 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const fillStep = 1 << 20
+
+// A zero-filled file showed no gain on NTFS.
+const prefill = runtime.GOOS == "linux"
 
 // zeros is written at every fill step and never written to, so its pages
 // stay the shared zero page.
@@ -54,7 +60,7 @@ func (l *securityLog) persist(data []byte) error {
 // record writes change no size, else fsync, as an append needs.
 func (l *securityLog) sync() error {
 	if prefill {
-		return syncData(l.file)
+		return securitylog.SyncData(l.file)
 	}
 	return l.file.Sync()
 }

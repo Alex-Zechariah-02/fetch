@@ -222,7 +222,7 @@ func (r *archiver) archive(ctx context.Context, f securitylog.File) error {
 	if err := os.Remove(f.Path()); err != nil {
 		return err
 	}
-	return syncDir(r.live)
+	return securitylog.SyncDir(r.live)
 }
 
 // room is the most bytes that a copy replacing occupied bytes may take in

@@ -96,10 +96,10 @@ func pack(src, dir string, room int64) (record, error) {
 		}
 		return record{}, errArchiveFull
 	}
-	if err := rename(temporary, target); err != nil {
+	if err := securitylog.Rename(temporary, target); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))
 	}
-	return r, syncDir(dir)
+	return r, securitylog.SyncDir(dir)
 }
 
 // writePacked writes the records of src compressed to temporary, synced, and

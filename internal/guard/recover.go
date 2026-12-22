@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const (
@@ -159,7 +161,7 @@ func (l *securityLog) reopen() error {
 		return err
 	}
 	l.fresh = true
-	if err := syncDir(filepath.Dir(l.path)); err != nil {
+	if err := securitylog.SyncDir(filepath.Dir(l.path)); err != nil {
 		return errors.Join(err, file.Close())
 	}
 	l.file, l.size, l.filled = file, 0, 0

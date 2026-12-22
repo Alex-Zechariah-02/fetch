@@ -4,7 +4,11 @@
 
 package guard
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+)
 
 type syncError struct{ err error }
 
@@ -13,5 +17,5 @@ func (e syncError) Unwrap() error { return e.err }
 
 func spaceError(err error) bool {
 	var failedSync syncError
-	return !errors.As(err, &failedSync) && noSpace(err)
+	return !errors.As(err, &failedSync) && securitylog.NoSpace(err)
 }

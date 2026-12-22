@@ -92,11 +92,11 @@ func place(f securitylog.File, dir string) (record, error) {
 	if err := copyFile(f.Path(), temporary); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))
 	}
-	if err := rename(temporary, target); err != nil {
+	if err := securitylog.Rename(temporary, target); err != nil {
 		return record{}, errors.Join(err, os.Remove(temporary))
 	}
 	e.Archived = f.Bytes
-	return e, syncDir(dir)
+	return e, securitylog.SyncDir(dir)
 }
 
 func copyFile(src, dst string) (err error) {
