@@ -192,8 +192,6 @@ func checkClaims(payload []byte, now time.Time) (identity, string) {
 	return identity{subject: subject, roles: roles}, ""
 }
 
-// roleClaim reads the optional "roles" array: at most policy.MaxTokenRoles
-// identifiers.
 func roleClaim(claims map[string]any) ([]string, bool) {
 	value, present := claims["roles"]
 	if !present {
