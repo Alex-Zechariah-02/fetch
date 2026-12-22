@@ -120,6 +120,7 @@ func (l *securityLog) ready() bool {
 			return false
 		}
 		l.written.Store(l.size)
+		l.spaceSettled.Store(l.spaceFails.Load())
 		if l.moveHealth(state, healthWriting) && l.reason == "sync_failed" {
 			l.recoveries.Add(1)
 		}

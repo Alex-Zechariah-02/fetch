@@ -99,6 +99,9 @@ type securityLog struct {
 	// spaceFails counts writes refused for want of space; the archiver evicts
 	// one file on the log disk for each.
 	spaceFails atomic.Uint64
+	// spaceSettled is the spaceFails count when writing last resumed; those
+	// failures need no eviction.
+	spaceSettled atomic.Uint64
 	// notes counts queued entries nobody waits for; enqueue claims a slot
 	// before sending and take releases it, so they never pass noteRoom.
 	notes atomic.Int64

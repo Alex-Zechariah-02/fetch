@@ -3,7 +3,10 @@
 package guard
 
 import (
+	"errors"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -40,5 +43,32 @@ func TestArchiveBudgetRetainsItsDisabledMode(t *testing.T) {
 		if got := r.overArchive(files, 0, 0); got != scenario.want {
 			t.Errorf("archive budget %d: selected %+v, want %+v", scenario.budget, got, scenario.want)
 		}
+	}
+}
+
+// A space failure that the log recovered from evicts nothing when an
+// unrelated failure takes the log down later.
+func TestRecoveredSpaceFailureEvictsNothing(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	l := newLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
+	if err := l.open(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.file.Close() })
+	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) || l.currentHealth() != healthNoSpace {
+		t.Fatalf("a full disk gave %v and health %v", err, l.currentHealth())
+	}
+	l.tried = time.Time{}
+	if !l.ready() {
+		t.Fatal("the log did not resume")
+	}
+	if err := l.fail(errors.New("sync refused")); !errors.Is(err, errLogFailed) || l.currentHealth() != healthDown {
+		t.Fatalf("a failed sync gave %v and health %v", err, l.currentHealth())
+	}
+	r := &archiver{live: dir, log: l}
+	files := []securitylog.File{{Name: "oldest", Dir: dir, Bytes: 1}}
+	if got := r.underPressure(files, 0); got != (securitylog.Choice{}) {
+		t.Fatalf("a settled space failure picked %+v, want nothing", got)
 	}
 }

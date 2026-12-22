@@ -137,8 +137,8 @@ func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("failed eviction removed its file: %v", err)
 	}
-	if selected := archiver.underPressure(files, archiver.spaceSeen); selected == (securitylog.Choice{}) {
-		t.Fatal("failed eviction left no selection, want the pending file")
+	if selected := archiver.underPressure(files, archiver.spaceSeen); selected != securitylog.Take(0, 1) {
+		t.Fatalf("failed eviction left selection %+v, want the pending file", selected)
 	}
 }
 

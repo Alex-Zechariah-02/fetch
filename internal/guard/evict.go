@@ -100,6 +100,7 @@ func (r *archiver) overArchive(files []securitylog.File, seen uint64, kept int64
 // whatever its free space reads (a quota or inode limit).
 func (r *archiver) underPressure(files []securitylog.File, seen uint64) securitylog.Choice {
 	fails := r.log.spaceFails.Load()
+	seen = max(seen, r.log.spaceSettled.Load())
 	liveDisk, liveErr := securitylog.DiskOf(r.live)
 	archiveDisk, archiveErr := securitylog.DiskOf(r.dir)
 	shared := liveErr == nil && archiveErr == nil && liveDisk.ID == archiveDisk.ID

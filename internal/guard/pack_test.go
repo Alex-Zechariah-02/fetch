@@ -50,9 +50,10 @@ func TestStoredRefusesBadHeaderTimes(t *testing.T) {
 // header sets no limit of its own: it reads the largest size a header can name.
 func TestHeaderReadsLargestSize(t *testing.T) {
 	t.Parallel()
-	path := commented(t, fmt.Sprintf("first=2026-01-01T00:00:00Z last=2026-01-01T00:00:01Z sha256=abc bytes=%d", math.MaxInt64))
-	if r, err := header(path); err != nil || r.Bytes != math.MaxInt64 {
-		t.Fatalf("header read size %d, error %v; want %d", r.Bytes, err, math.MaxInt64)
+	const largest int64 = math.MaxInt64
+	path := commented(t, fmt.Sprintf("first=2026-01-01T00:00:00Z last=2026-01-01T00:00:01Z sha256=abc bytes=%d", largest))
+	if r, err := header(path); err != nil || r.Bytes != largest {
+		t.Fatalf("header read size %d, error %v; want %d", r.Bytes, err, largest)
 	}
 }
 
