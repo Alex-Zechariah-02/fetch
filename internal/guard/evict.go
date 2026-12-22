@@ -42,14 +42,14 @@ func (r *archiver) trim(ctx context.Context) error {
 				return r.overArchive(c, r.spaceSeen, kept(true))
 			}},
 			{Reason: "log_budget", Pick: func(c []securitylog.File, kept func(bool) int64) securitylog.Choice {
-				return securitylog.Choice{At: securitylog.OldestOver(c, false, logFiles*r.log.limit-active-kept(false)), Seen: r.spaceSeen}
+				return securitylog.Take(securitylog.OldestOver(c, false, logFiles*r.log.limit-active-kept(false)), r.spaceSeen)
 			}},
 			{Reason: reasonPressure, Pick: func(c []securitylog.File, _ func(bool) int64) securitylog.Choice {
 				return r.underPressure(c, r.spaceSeen)
 			}},
 		},
-		Evict: func(files []securitylog.File, at int, reason string, seen uint64) error {
-			return evictionError(files[at], r.evict(ctx, files[at], reason, seen))
+		Evict: func(picked securitylog.Eviction) error {
+			return evictionError(picked.File, r.evict(ctx, picked.File, picked.Reason, picked.Seen))
 		},
 		Report: reportKept,
 	})
@@ -90,12 +90,12 @@ func reportKept(f securitylog.File, err error) {
 // keeps, which count against the bound but are never picked.
 func (r *archiver) overArchive(files []securitylog.File, seen uint64, kept int64) securitylog.Choice {
 	if r.budget <= 0 {
-		return securitylog.Choice{At: -1, Seen: seen}
+		return securitylog.Choice{}
 	}
-	return securitylog.Choice{At: securitylog.OldestOver(files, true, r.budget-kept), Seen: seen}
+	return securitylog.Take(securitylog.OldestOver(files, true, r.budget-kept), seen)
 }
 
-// underPressure picks the oldest file on a disk below its threshold, or -1.
+// underPressure picks the oldest file on a disk below its threshold, or nothing.
 // Each write refused for want of space also picks one file on the log disk,
 // whatever its free space reads (a quota or inode limit).
 func (r *archiver) underPressure(files []securitylog.File, seen uint64) securitylog.Choice {
@@ -121,13 +121,13 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 		for i, f := range files {
 			if shared || f.Archived != root.live {
 				if full {
-					return securitylog.Choice{At: i, Seen: fails}
+					return securitylog.Take(i, fails)
 				}
-				return securitylog.Choice{At: i, Seen: seen}
+				return securitylog.Take(i, seen)
 			}
 		}
 	}
-	return securitylog.Choice{At: -1, Seen: seen}
+	return securitylog.Choice{}
 }
 
 // reasonPressure is the eviction reason that counts toward disk pressure.

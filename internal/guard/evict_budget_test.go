@@ -30,15 +30,15 @@ func TestArchiveBudgetRetainsItsDisabledMode(t *testing.T) {
 	files := []securitylog.File{{Name: "oldest", Dir: "archive", Bytes: 2, Archived: true}}
 	for _, scenario := range []struct {
 		budget int64
-		want   int
+		want   securitylog.Choice
 	}{
-		{0, -1},
-		{1, 0},
-		{2, -1},
+		{0, securitylog.Choice{}},
+		{1, securitylog.Take(0, 0)},
+		{2, securitylog.Choice{}},
 	} {
 		r := archiver{dir: "archive", budget: scenario.budget}
-		if got := r.overArchive(files, 0, 0); got.At != scenario.want {
-			t.Errorf("archive budget %d: selected %d, want %d", scenario.budget, got.At, scenario.want)
+		if got := r.overArchive(files, 0, 0); got != scenario.want {
+			t.Errorf("archive budget %d: selected %+v, want %+v", scenario.budget, got, scenario.want)
 		}
 	}
 }
