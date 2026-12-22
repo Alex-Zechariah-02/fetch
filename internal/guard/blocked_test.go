@@ -5,6 +5,7 @@ package guard
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,7 +42,7 @@ func TestBlockedListBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &Guard{api: "orders", log: log, table: table, roles: []string{"reader"}, limiter: newLimiter(), keys: map[string]*rsa.PublicKey{"k1": &key.PublicKey}, blockedPath: filepath.Join(dir, BlockedFile)}
+	g := &Guard{api: "orders", log: log, table: table, roles: []string{"reader"}, limiter: newLimiter(), keys: map[string]*rsa.PublicKey{"k1": &key.PublicKey}, blockedFile: settingsFile{path: filepath.Join(dir, BlockedFile)}}
 	account := func(i int) string {
 		id := fmt.Sprintf("acct-%d-", i)
 		return id + strings.Repeat("x", policy.MaxSubjectLength-len(id))
@@ -103,7 +105,7 @@ func TestReplaceFileRemovesACrashedTemporary(t *testing.T) {
 	if err := os.WriteFile(stale, []byte("[\"half"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceFile(path, []byte("[]")); err != nil {
+	if err := (&settingsFile{path: path}).replace(t.Context(), []byte("[]"), func() {}, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))
@@ -116,5 +118,30 @@ func TestReplaceFileRemovesACrashedTemporary(t *testing.T) {
 			names = append(names, entry.Name())
 		}
 		t.Fatalf("the list's folder holds %v, want only blocked.json", names)
+	}
+}
+
+// Replacements that arrive together run one at a time: the file holds one
+// complete list, the one in force.
+func TestReplacementsRunOneAtATime(t *testing.T) {
+	t.Parallel()
+	f := &settingsFile{path: filepath.Join(t.TempDir(), BlockedFile)}
+	var inForce []byte
+	var group sync.WaitGroup
+	for i := range 16 {
+		data := []byte("[" + strings.Repeat(`"cust-001",`, i) + `"cust-002"]`)
+		group.Go(func() {
+			if err := f.replace(t.Context(), data, func() { inForce = data }, func(context.Context) error { return nil }); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
+	stored, err := os.ReadFile(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(stored, inForce) {
+		t.Fatalf("the file holds %s, in force is %s", stored, inForce)
 	}
 }

@@ -66,8 +66,14 @@ type apiError struct {
 func failure(status int, code, message, field string) result {
 	return result{status: status, body: apiError{code, message, field}}
 }
+
+// shared is the answer of a refusal that the guard gives too.
+func shared(status int, r guard.Refusal) result {
+	return failure(status, r.Code, r.Message, "")
+}
+
 func notFound() result {
-	return failure(http.StatusNotFound, "not_found", "That resource was not found.", "")
+	return shared(http.StatusNotFound, guard.NotFound)
 }
 
 func (res result) encode() ([]byte, error) {

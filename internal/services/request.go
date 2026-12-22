@@ -15,15 +15,16 @@ import (
 	"unicode/utf8"
 
 	"github.com/Alex-Zechariah-02/apiward/policy"
+	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
 
 func decodeBody(r *http.Request, body []byte, limit int, value any) *result {
 	if len(body) > limit {
-		v := failure(http.StatusRequestEntityTooLarge, "payload_too_large", "The request body is too large.", "")
+		v := shared(http.StatusRequestEntityTooLarge, guard.TooLarge)
 		return &v
 	}
 	if !policy.IsJSONMedia(r.Header.Values("Content-Type")) {
-		v := failure(http.StatusUnsupportedMediaType, "unsupported_media_type", "Send a JSON request body.", "")
+		v := shared(http.StatusUnsupportedMediaType, guard.MediaType)
 		return &v
 	}
 	// The member names are checked by one token walk before the typed decode:

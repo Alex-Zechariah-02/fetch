@@ -25,11 +25,7 @@ func (r *archiver) store(f securitylog.File, dir string) (record, error) {
 	if err != nil {
 		return record{}, err
 	}
-	room := unboundedArchive
-	if r.log.refuse && r.budget > 0 {
-		// An interrupted pass may already have published the destination.
-		room = max(0, r.budget-r.stored.Load()) + occupied
-	}
+	room := r.room(occupied)
 	var e record
 	switch {
 	case f.Packed && f.Bytes <= room:
@@ -55,8 +51,8 @@ func vacant(target, digest string) error {
 	case err != nil:
 		return err
 	case !info.Mode().IsRegular():
-		// No file holds the name: the rename that publishes the copy fails on it.
-		return nil
+		// A folder or special file holds the name: the copy cannot be published there, so the rotated file stays in the log folder.
+		return errNameTaken
 	}
 	r, err := header(target)
 	if err != nil {

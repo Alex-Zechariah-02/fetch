@@ -52,7 +52,6 @@ finish:
 	if l.lost.Load() > 0 {
 		err = l.write(nil)
 	}
-	l.archive.halt()
 	if l.file != nil {
 		err = errors.Join(err, l.trim(), l.file.Close())
 		l.file = nil

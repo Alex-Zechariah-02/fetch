@@ -115,8 +115,8 @@ type securityLog struct {
 	notes atomic.Int64
 }
 
-// logConfig is what a securityLog is built from; logSettings gives the
-// production values.
+// logConfig is what a securityLog is built from. Production opens a log with
+// openStored, which takes only the storage; tests alone vary the other fields.
 type logConfig struct {
 	storage  Storage
 	limit    int64         // the rotation size
@@ -147,6 +147,11 @@ func hold(path string, open func(string, int, os.FileMode) (*os.File, error)) (*
 		return nil, errors.Join(fmt.Errorf("security log %s is held by another process: %w", path, err), file.Close())
 	}
 	return file, nil
+}
+
+// openStored opens the log at path with s and the production values.
+func openStored(ctx context.Context, path string, s Storage) (*securityLog, error) {
+	return openLog(ctx, path, logSettings(s))
 }
 
 // openLog writes to path from its logical end, creating it private to this
@@ -252,8 +257,8 @@ func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) b
 	}
 }
 
-// close stops the archiver, whose records need the queue, then stops
-// queueing, writes everything queued and closes the file.
+// close alone stops the archiver, and does so first, because the record of an
+// eviction under way needs the writer. It then stops queueing, writes everything queued and closes the file.
 func (l *securityLog) close() {
 	l.archive.halt()
 	l.mu.Lock()

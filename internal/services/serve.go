@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
 
@@ -161,7 +162,7 @@ func (s *Service) note(r *http.Request, res result, bodyBytes int, internal bool
 	// Each value is cut to these lengths, so no request can grow one receipt:
 	// the gateway sends at most the five roles (42 bytes) and a generation ID
 	// that names its overrides.
-	s.keep(Receipt{Time: time.Now().UTC(), RequestID: bounded(r.Header.Get("X-Request-Id"), 128), Generation: bounded(r.Header.Get("X-Gateway-Generation"), 256), Method: bounded(r.Method, maxMethod), Target: bounded(r.URL.EscapedPath(), 512), Status: res.status, Effect: res.effect, Authorization: r.Header.Get("Authorization") != "", Subject: bounded(r.Header.Get("X-Gateway-Subject"), 128), Roles: bounded(r.Header.Get("X-Gateway-Roles"), 64), BodyBytes: bodyBytes, Internal: internal})
+	s.keep(Receipt{Time: time.Now().UTC(), RequestID: bounded(r.Header.Get("X-Request-Id"), 128), Generation: bounded(r.Header.Get(policy.GenerationHeader), 256), Method: bounded(r.Method, maxMethod), Target: bounded(r.URL.EscapedPath(), 512), Status: res.status, Effect: res.effect, Authorization: r.Header.Get("Authorization") != "", Subject: bounded(r.Header.Get(policy.SubjectHeader), 128), Roles: bounded(r.Header.Get(policy.RolesHeader), 64), BodyBytes: bodyBytes, Internal: internal})
 }
 
 // bounded cuts a header copied into a receipt, so no caller grows the receipts.

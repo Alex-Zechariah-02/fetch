@@ -19,7 +19,7 @@ func TestBlockedListInForceAfterRenameWhenFolderSyncFails(t *testing.T) {
 	g, _ := testGuard(t)
 	defer g.log.close()
 	dir := t.TempDir()
-	g.blockedPath = filepath.Join(dir, BlockedFile)
+	g.blockedFile.path = filepath.Join(dir, BlockedFile)
 	// Write and search, no read: the rename succeeds, opening the folder for its sync fails.
 	if err := os.Chmod(dir, 0o300); err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestBlockedListInForceAfterRenameWhenFolderSyncFails(t *testing.T) {
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("replacement with a failed folder sync answered %d", w.Code)
 	}
-	stored, err := os.ReadFile(g.blockedPath)
+	stored, err := os.ReadFile(g.blockedFile.path)
 	if err != nil || string(stored) != `["cust-002"]` {
 		t.Fatalf("the file was not replaced: %q %v", stored, err)
 	}

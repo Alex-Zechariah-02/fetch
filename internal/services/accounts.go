@@ -169,7 +169,7 @@ func (d *accounts) handle(r *http.Request, body []byte) result {
 		}
 		i, found := d.byID[r.Header.Get(policy.SubjectHeader)]
 		if !found {
-			return failure(http.StatusUnauthorized, "unauthenticated", "A valid signed-in account is required.", "")
+			return shared(http.StatusUnauthorized, guard.Unauthenticated)
 		}
 		user := d.users[i]
 		if r.Method == http.MethodGet {

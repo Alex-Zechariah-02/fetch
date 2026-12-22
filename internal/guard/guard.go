@@ -71,10 +71,8 @@ type Guard struct {
 	roles        []string
 	limiter      *limiter
 	blocked      atomic.Pointer[map[string]bool]
-	// blockedPath is the settings folder's list, rewritten by each
-	// replacement under replacing.
-	blockedPath string
-	replacing   sync.Mutex
+	// blockedFile is the settings folder's list, which Blocked replaces.
+	blockedFile settingsFile
 	log         *securityLog
 	ids         identifiers
 	// refusals counts the refusals no control decides; summarising writes
@@ -107,15 +105,15 @@ func New(ctx context.Context, cfg Config) (*Guard, error) {
 		}
 		trustedProxy = addr.Unmap()
 	}
-	g := &Guard{api: cfg.API, trustedProxy: trustedProxy, table: t, roles: slices.Clone(cfg.Roles), limiter: newLimiter(), blockedPath: filepath.Join(cfg.Dir, BlockedFile)}
+	g := &Guard{api: cfg.API, trustedProxy: trustedProxy, table: t, roles: slices.Clone(cfg.Roles), limiter: newLimiter(), blockedFile: settingsFile{path: filepath.Join(cfg.Dir, BlockedFile)}}
 	g.ids.prefix = newIdentifiers().prefix
 	if g.keys, err = readKeys(filepath.Join(cfg.Dir, KeysFile)); err != nil {
 		return nil, err
 	}
-	if err := g.loadBlocked(g.blockedPath); err != nil {
+	if err := g.loadBlocked(g.blockedFile.path); err != nil {
 		return nil, fmt.Errorf("%s: %w", BlockedFile, err)
 	}
-	if g.log, err = openLog(ctx, filepath.Join(cfg.Dir, LogFile(cfg.API)), logSettings(cfg.Storage.withDefaults(cfg.Dir))); err != nil {
+	if g.log, err = openStored(ctx, filepath.Join(cfg.Dir, LogFile(cfg.API)), cfg.Storage.withDefaults(cfg.Dir)); err != nil {
 		return nil, err
 	}
 	g.stop, g.stopped = make(chan struct{}), make(chan struct{})

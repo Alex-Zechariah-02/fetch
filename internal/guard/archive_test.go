@@ -31,7 +31,7 @@ func TestPlaceRemovesTmpOnRenameFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Block the destination path with a directory so os.Rename fails on every OS.
+	// A folder holds the archive name, so nothing is published there.
 	target := filepath.Join(archive, packedName)
 	if err := os.Mkdir(target, 0o700); err != nil {
 		t.Fatal(err)
@@ -39,9 +39,11 @@ func TestPlaceRemovesTmpOnRenameFailure(t *testing.T) {
 	f := securitylog.File{Name: packedName, Dir: live, Bytes: info.Size(), Packed: true}
 	if _, err := place(f, archive); err == nil {
 		t.Fatal("place succeeded over a directory target")
+	} else if !errors.Is(err, errNameTaken) {
+		t.Fatalf("place over a directory target = %v, want errNameTaken", err)
 	}
 	if _, err := os.Stat(target + ".tmp"); !os.IsNotExist(err) {
-		t.Fatalf("orphan temporary file remained after rename failure: %v", err)
+		t.Fatalf("orphan temporary file remained beside the held name: %v", err)
 	}
 }
 
@@ -55,15 +57,15 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 	if err := os.WriteFile(src, []byte(`{"kind":"request.admitted","time":"2026-01-01T00:00:00Z"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Block target in archive so pack fails inside r.archive.
-	if err := os.Mkdir(filepath.Join(archive, filepath.Base(src)+securitylog.PackedSuffix), 0o700); err != nil {
+	// A folder with a file in it holds the temporary name, so pack fails inside r.archive.
+	if err := os.MkdirAll(filepath.Join(archive, filepath.Base(src)+securitylog.PackedSuffix+".tmp", "held"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	l := &securityLog{path: filepath.Join(live, "orders-security.log")}
 	r := newArchiver(l, Storage{Archive: archive})
 	f := securitylog.File{Name: filepath.Base(src), Dir: live}
 	if err := r.archive(t.Context(), f); err == nil {
-		t.Fatal("archive succeeded over a directory target")
+		t.Fatal("archive succeeded without its temporary file")
 	}
 	if r.usable.Load() {
 		t.Fatal("usable stayed true after archive failed")

@@ -29,7 +29,7 @@ func testGuard(t *testing.T) (*Guard, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &Guard{api: "orders", log: log, table: table, limiter: newLimiter(), blockedPath: filepath.Join(dir, BlockedFile)}
+	g := &Guard{api: "orders", log: log, table: table, limiter: newLimiter(), blockedFile: settingsFile{path: filepath.Join(dir, BlockedFile)}}
 	empty := map[string]bool{}
 	g.blocked.Store(&empty)
 	return g, path
@@ -163,13 +163,13 @@ func TestBlockedListSurvivesRestart(t *testing.T) {
 		t.Fatalf("replacement answered %d", w.Code)
 	}
 	restarted := &Guard{}
-	if err := restarted.loadBlocked(g.blockedPath); err != nil {
+	if err := restarted.loadBlocked(g.blockedFile.path); err != nil {
 		t.Fatal(err)
 	}
 	if !(*restarted.blocked.Load())["cust-002"] {
 		t.Fatal("the blocked list did not survive a restart")
 	}
-	entries, err := os.ReadDir(filepath.Dir(g.blockedPath))
+	entries, err := os.ReadDir(filepath.Dir(g.blockedFile.path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestGuardEncodedJSONBodyRefused415(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &Guard{api: "orders", log: log, table: table, limiter: newLimiter(), blockedPath: filepath.Join(dir, BlockedFile)}
+	g := &Guard{api: "orders", log: log, table: table, limiter: newLimiter(), blockedFile: settingsFile{path: filepath.Join(dir, BlockedFile)}}
 	empty := map[string]bool{}
 	g.blocked.Store(&empty)
 

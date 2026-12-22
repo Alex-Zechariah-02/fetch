@@ -27,7 +27,7 @@ func TestIngressAndCanonicalPathRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &Guard{api: "orders", log: log, table: table, limiter: newLimiter(), blockedPath: filepath.Join(dir, BlockedFile)}
+	g := &Guard{api: "orders", log: log, table: table, limiter: newLimiter(), blockedFile: settingsFile{path: filepath.Join(dir, BlockedFile)}}
 	empty := map[string]bool{}
 	g.blocked.Store(&empty)
 	handler := g.Wrap(http.HandlerFunc(ok))

@@ -9,6 +9,19 @@ import (
 	"net/http"
 )
 
+// Refusal is a refusal code with the message that explains it to the person
+// using the shop.
+type Refusal struct{ Code, Message string }
+
+// The refusals that the guard and the services both give, with one text
+// whichever of them refuses.
+var (
+	NotFound        = Refusal{"not_found", "That resource was not found."}
+	Unauthenticated = Refusal{"unauthenticated", "A valid signed-in account is required."}
+	TooLarge        = Refusal{"payload_too_large", "The request body is too large."}
+	MediaType       = Refusal{"unsupported_media_type", "Send a JSON request body."}
+)
+
 // code is one refusal code and its answer body, encoded once at start. The
 // codes below are the whole set, so no refusal can be sent without a body.
 type code struct {
@@ -16,27 +29,27 @@ type code struct {
 	body []byte
 }
 
-func newCode(name, message string) code {
-	data, err := json.Marshal(map[string]string{"error": name, "message": message})
+func newCode(r Refusal) code {
+	data, err := json.Marshal(map[string]string{"error": r.Code, "message": r.Message})
 	if err != nil {
 		panic(err) // two strings always encode
 	}
-	return code{name, append(data, '\n')}
+	return code{r.Code, append(data, '\n')}
 }
 
 // Each code with the message that explains it to the person using the shop.
 var (
-	codeBadRequest      = newCode("bad_request", "The request is not valid for this operation.")
-	codeNotFound        = newCode("not_found", "That resource was not found.")
-	codeMethod          = newCode("method_not_allowed", "This method is not allowed here.")
-	codeUnauthenticated = newCode("unauthenticated", "A valid signed-in account is required.")
-	codeForbidden       = newCode("forbidden", "Your account may not use this operation.")
-	codeBlocked         = newCode("account_blocked", "This account is blocked.")
-	codeRateLimited     = newCode("rate_limited", "Too many requests. Wait a moment and try again.")
-	codeTooLarge        = newCode("payload_too_large", "The request body is too large.")
-	codeMediaType       = newCode("unsupported_media_type", "Send a JSON request body.")
-	codeUnavailable     = newCode("gateway_unavailable", "The service cannot take this request right now. Try again later.")
-	codeOverloaded      = newCode("overloaded", "The service is busy. Try again in a moment.")
+	codeBadRequest      = newCode(Refusal{"bad_request", "The request is not valid for this operation."})
+	codeNotFound        = newCode(NotFound)
+	codeMethod          = newCode(Refusal{"method_not_allowed", "This method is not allowed here."})
+	codeUnauthenticated = newCode(Unauthenticated)
+	codeForbidden       = newCode(Refusal{"forbidden", "Your account may not use this operation."})
+	codeBlocked         = newCode(Refusal{"account_blocked", "This account is blocked."})
+	codeRateLimited     = newCode(Refusal{"rate_limited", "Too many requests. Wait a moment and try again."})
+	codeTooLarge        = newCode(TooLarge)
+	codeMediaType       = newCode(MediaType)
+	codeUnavailable     = newCode(Refusal{"gateway_unavailable", "The service cannot take this request right now. Try again later."})
+	codeOverloaded      = newCode(Refusal{"overloaded", "The service is busy. Try again in a moment."})
 )
 
 // JSONHeaders sets the headers of every JSON answer, refusal or service

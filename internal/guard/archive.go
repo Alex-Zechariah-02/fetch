@@ -225,6 +225,17 @@ func (r *archiver) archive(ctx context.Context, f securitylog.File) error {
 	return syncDir(r.live)
 }
 
+// room is the most bytes that a copy replacing occupied bytes may take in
+// the archive: under refuse what the budget leaves, else any size, because
+// eviction makes room. An interrupted pass may already have published the
+// copy that occupies the name.
+func (r *archiver) room(occupied int64) int64 {
+	if !r.log.refuse || r.budget <= 0 {
+		return unboundedArchive
+	}
+	return max(0, r.budget-r.stored.Load()) + occupied
+}
+
 // probe checks the archive folder takes a synced write and can be listed,
 // creating it first: files that cannot be listed escape the archive budget.
 func (r *archiver) probe() bool {

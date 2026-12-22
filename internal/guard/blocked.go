@@ -7,6 +7,7 @@
 package guard
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	"github.com/Alex-Zechariah-02/apiward/policy"
 )
@@ -94,33 +96,47 @@ func (g *Guard) Blocked(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusBadRequest, codeBadRequest)
 		return
 	}
-	// One replacement at a time, so the file and the list in force agree.
-	g.replacing.Lock()
-	defer g.replacing.Unlock()
-	if err := replaceFile(g.blockedPath, data); err != nil {
-		answer(w, http.StatusServiceUnavailable, codeUnavailable)
-		return
+	enforce := func() { g.blocked.Store(&list) }
+	note := func(ctx context.Context) error {
+		return g.log.commit(ctx, &record{Kind: kindBlocked, API: g.api, Accounts: len(list)})
 	}
-	// The file holds the new list now; a failed sync answers 503 and the PUT is repeated.
-	g.blocked.Store(&list)
-	if err := syncDir(filepath.Dir(g.blockedPath)); err != nil {
-		answer(w, http.StatusServiceUnavailable, codeUnavailable)
-		return
-	}
-	if g.log.commit(r.Context(), &record{Kind: kindBlocked, API: g.api, Accounts: len(list)}) != nil {
+	if err := g.blockedFile.replace(r.Context(), data, enforce, note); err != nil {
 		answer(w, http.StatusServiceUnavailable, codeUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// replaceFile replaces path with data: a private temporary file in the same
-// folder, synced and renamed over path, so a crash leaves the old file or the
+// settingsFile is a settings file that is replaced as a whole. replace owns
+// the lock, so the fixed temporary name has one user at a time.
+type settingsFile struct {
+	path string
+	mu   sync.Mutex
+}
+
+// replace puts data in the file, calls enforce, syncs the folder and calls
+// note, one replacement at a time, so the file and what is in force agree. It
+// stops at the first error. An error after enforce leaves the new data in the
+// file and in force, and the replacement can be repeated.
+func (f *settingsFile) replace(ctx context.Context, data []byte, enforce func(), note func(context.Context) error) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.write(data); err != nil {
+		return err
+	}
+	enforce()
+	if err := syncDir(filepath.Dir(f.path)); err != nil {
+		return err
+	}
+	return note(ctx)
+}
+
+// write replaces the file with data: a private temporary file in the same
+// folder, synced and renamed over it, so a crash leaves the old file or the
 // new one, never a part of either. The temporary's name is fixed, so one a
-// crash left is removed by the next replacement instead of piling up; callers
-// hold g.replacing. The caller syncs the folder.
-func replaceFile(path string, data []byte) error {
-	temporary := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".new")
+// crash left is removed by the next replacement instead of piling up.
+func (f *settingsFile) write(data []byte) error {
+	temporary := filepath.Join(filepath.Dir(f.path), "."+filepath.Base(f.path)+".new")
 	if err := os.Remove(temporary); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -133,7 +149,7 @@ func replaceFile(path string, data []byte) error {
 	if err := errors.Join(writeErr, file.Chmod(0o600), file.Sync(), file.Close()); err != nil {
 		return errors.Join(err, os.Remove(temporary))
 	}
-	if err := rename(temporary, path); err != nil {
+	if err := rename(temporary, f.path); err != nil {
 		return errors.Join(err, os.Remove(temporary))
 	}
 	return nil

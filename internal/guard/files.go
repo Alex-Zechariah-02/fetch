@@ -31,7 +31,7 @@ func (l *securityLog) folderFull() (bool, error) {
 	for _, f := range files {
 		held += min(f.Bytes, l.limit)
 	}
-	return held+2*l.limit > logFiles*l.limit, nil
+	return held+overrun*l.limit > logFiles*l.limit, nil
 }
 
 // api is the API the log belongs to: its file name before logMarker.
@@ -92,16 +92,20 @@ func sameContent(kept, f securitylog.File) bool {
 	if !f.Packed {
 		return false
 	}
-	sum, err := digest(kept.Path())
-	if err != nil {
-		return false
-	}
 	if kept.Packed {
+		sum, err := digest(kept.Path())
+		if err != nil {
+			return false
+		}
 		other, err := digest(f.Path())
 		return err == nil && sum == other
 	}
+	original, err := describe(kept.Path())
+	if err != nil {
+		return false
+	}
 	r, err := header(f.Path())
-	return err == nil && sum == r.Digest
+	return err == nil && original.Digest == r.Digest
 }
 
 // digest is the hex SHA-256 of the file's stored bytes: for a packed

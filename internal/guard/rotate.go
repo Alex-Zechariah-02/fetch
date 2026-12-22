@@ -17,13 +17,17 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
+// overrun is how many times its bound the active file may reach while
+// rotations fail; folderFull keeps that much room free for it.
+const overrun = 2
+
 // keepActive handles a failed rotation, such as a rotated file held open on
 // Windows or an active file moved away: the batch is already synced, so the
 // active path is reopened and the rotation retried at each later write. The
 // active file may grow to twice its bound; past that, or when the path cannot
 // be reopened, the file is replaced (recover.go).
 func (l *securityLog) keepActive(err error) error {
-	if l.size >= 2*l.limit {
+	if l.size >= overrun*l.limit {
 		return l.fail(err)
 	}
 	// A full folder (refuse) left the active file open; nothing to reopen.

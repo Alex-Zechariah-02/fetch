@@ -27,7 +27,7 @@ const (
 	// enough that admission resumes within a second.
 	retryEvery = time.Second
 	// slowSave is the save wait counted as slow: a twentieth of commitWait.
-	slowSave = 100 * time.Millisecond
+	slowSave = commitWait / 20
 )
 
 var errFolderFull = errors.New("security log folder full; move rotated files away (refuse mode)")
@@ -197,8 +197,11 @@ func (l *securityLog) lose(batch []entry, carried uint64) {
 
 // commitEviction writes and syncs a log.evicted record, using the eviction
 // reserve when the log is refusing admissions for want of space (noSpace).
-// Only eviction records call commitEviction.
+// It refuses a record of any other kind, which has no claim on that reserve.
 func (l *securityLog) commitEviction(ctx context.Context, r *record, answers uint64) error {
+	if r.Kind != kindEvicted {
+		return errLogFailed
+	}
 	done := make(chan error, 1)
 	l.mu.RLock()
 	if l.closed {
