@@ -24,7 +24,6 @@ type stopError struct {
 func (e *stopError) Error() string { return e.err.Error() }
 func (e *stopError) Unwrap() error { return e.err }
 
-// processExit is one child's exit.
 type processExit struct {
 	name string
 	err  error
@@ -49,7 +48,6 @@ func newChildren(dir string, capacity int) *children {
 	return &children{dir: dir, exited: make(chan processExit, capacity)}
 }
 
-// logFile is the log file name of the child name.
 func logFile(name string) string {
 	return name + ".log"
 }

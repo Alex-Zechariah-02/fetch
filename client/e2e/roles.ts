@@ -18,7 +18,6 @@ const violations: string[] = []
 const pageErrors: string[] = []
 let dialogs = 0
 
-// scriptDialogs counts the script dialogs any tab opened in this file.
 export function scriptDialogs(): number {
   return dialogs
 }
@@ -93,7 +92,6 @@ export async function quiet(page: Page): Promise<string[]> {
   return made.filter((entry) => entry !== `GET ${marker}`)
 }
 
-// since returns the receipts a service recorded after the given count.
 export async function since(service: string, count: number): Promise<Receipt[]> {
   return (await demo.receipts(service)).slice(count)
 }

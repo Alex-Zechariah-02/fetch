@@ -55,7 +55,6 @@ func needs(name string) []string {
 	return names
 }
 
-// called reports whether another service calls name.
 func called(name string) bool {
 	for _, callee := range callees() {
 		if callee == name {
@@ -95,13 +94,11 @@ func reservations(method, path string) bool {
 	return false
 }
 
-// single reports whether path is prefix followed by one path segment.
 func single(path, prefix string) bool {
 	_, ok := oneID(path, prefix)
 	return ok
 }
 
-// KeyFile is the file name of the internal call key of the service name.
 func KeyFile(name string) string {
 	return name + ".key"
 }

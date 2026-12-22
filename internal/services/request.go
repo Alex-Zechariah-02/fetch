@@ -161,7 +161,6 @@ func hasRole(r *http.Request, role string) bool {
 	return false
 }
 
-// minKey and maxKey bound an Idempotency-Key's length.
 const (
 	minKey = 16
 	maxKey = 64

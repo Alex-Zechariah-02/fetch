@@ -8,7 +8,6 @@ import { siteURL } from './env'
 import { addToBasket, follow } from './pages'
 import { person, useRoles } from './roles'
 
-// gate holds a route's answers until it is opened.
 function gate() {
   let open = () => {}
   const opened = new Promise<void>((done) => { open = done })

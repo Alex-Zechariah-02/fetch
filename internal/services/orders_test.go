@@ -87,7 +87,6 @@ func mustState(t *testing.T, s *Service) State {
 	return state
 }
 
-// stateSum is the digest of the service's state.
 func stateSum(t *testing.T, s *Service) string { return mustState(t, s).SHA256 }
 
 func newService(t *testing.T, cfg Config) *Service {

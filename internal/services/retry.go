@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// pend queues a try of key now (pendAt).
 func (d *orders) pend(key string) {
 	d.pendAt(key, time.Now())
 }
@@ -167,7 +166,6 @@ type backoff struct {
 	due   time.Time
 }
 
-// try is one queued try of a pending release.
 type try struct {
 	key string
 	due time.Time

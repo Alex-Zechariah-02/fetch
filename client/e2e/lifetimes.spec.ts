@@ -18,7 +18,6 @@ function ticket(id: string, status: 'open' | 'resolved', messages: Message[]) {
 
 const message = (body: string): Message => ({ from: 'customer', author: 'cust-001', author_name: 'Customer 1', body, at: new Date().toISOString() })
 
-// gate holds a route's answers until it is opened.
 function gate() {
   let open = () => {}
   const opened = new Promise<void>((done) => { open = done })

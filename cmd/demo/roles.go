@@ -20,7 +20,6 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
-// tlsProfile is an upstream TLS profile of the gateway's settings.
 type tlsProfile struct {
 	ID          string `json:"id"`
 	CAFile      string `json:"ca_file"`
@@ -219,8 +218,6 @@ func hostSettings(files gatewayFiles, kid string, in func(string) string, certif
 	return gatewaySettings(files, keys, data, []tlsProfile{profile})
 }
 
-// runGatewayHost runs the gateway alone with the settings in dir until ctx
-// ends or it exits.
 func runGatewayHost(ctx context.Context, dir, gateway, shopURL string, ready func()) (runErr error) {
 	if err := checkDemo(dir); err != nil {
 		return err

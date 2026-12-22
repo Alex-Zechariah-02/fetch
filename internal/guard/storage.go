@@ -25,7 +25,6 @@ const (
 	defaultReserve      = maxLogBytes
 )
 
-// withDefaults fills s's unset values: the archive folder "archive" in dir.
 func (s Storage) withDefaults(dir string) Storage {
 	if s.Archive == "" {
 		s.Archive = filepath.Join(dir, "archive")

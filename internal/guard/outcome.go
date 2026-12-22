@@ -57,7 +57,6 @@ func newIdentifiers() *identifiers {
 	return &identifiers{prefix: hex.EncodeToString(value[:])}
 }
 
-// issue returns the next request ID: the prefix and a 16-digit counter.
 func (i *identifiers) issue() string {
 	return fmt.Sprintf("%s%016x", i.prefix, i.next.Add(1))
 }

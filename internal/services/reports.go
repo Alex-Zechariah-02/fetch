@@ -101,7 +101,6 @@ type reportCount struct {
 	Revenue int64 `json:"revenue_sen"`
 }
 
-// outsideCtx is outside for a call that takes the caller's context.
 func (d *reports) outsideCtx(ctx context.Context, call func(context.Context)) {
 	d.outside(ctx, func() { call(ctx) })
 }

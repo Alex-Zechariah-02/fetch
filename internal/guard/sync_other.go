@@ -23,7 +23,6 @@ const (
 	errorHandleFull = syscall.Errno(39)
 )
 
-// noSpace reports a write refused because the file system has no space left.
 func noSpace(err error) bool {
 	if runtime.GOOS == "windows" {
 		return errors.Is(err, errorDiskFull) || errors.Is(err, errorHandleFull)

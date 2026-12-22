@@ -31,7 +31,6 @@ const demoAccounts: { name: string; email: string; roles: Role[]; note?: string 
 // emailForm is the shape of an email address the form sends: Fetch Accounts decides the rest.
 const emailForm = /^[^\s@]+@[^\s@]+$/
 
-// An attempt is the form's sign-in: idle, sending, or refused with its problem.
 type Attempt = { state: 'idle' } | { state: 'sending' } | { state: 'refused'; problem: Problem }
 
 // next must be a path on this site: never an absolute or protocol-relative URL.

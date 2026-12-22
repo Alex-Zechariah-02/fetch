@@ -14,7 +14,6 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 )
 
-// maxKeys bounds the key files read at startup.
 const maxKeys = 64
 
 type keyCountError struct{ found int }

@@ -100,7 +100,6 @@ func (e *extraFlagsError) Error() string {
 	return fmt.Sprintf("this mode does not take %s\n%s", strings.Join(e.extra, ", "), usage)
 }
 
-// onlyFlags refuses every flag given that is not one of names.
 func onlyFlags(set *flag.FlagSet, names ...string) error {
 	var extra []string
 	set.Visit(func(f *flag.Flag) {
@@ -188,7 +187,6 @@ func findSources(apiward string) (sources, error) {
 	return sources{apiward: apiward, fetch: fetch}, nil
 }
 
-// fetchRepository is the Fetch repository of the working directory's module.
 func fetchRepository() (string, error) {
 	output, err := exec.Command("go", "env", "GOMOD").Output()
 	if err != nil {

@@ -78,8 +78,6 @@ func TestServiceCommandRefusesAShortSecretBeforeStarting(t *testing.T) {
 	}
 }
 
-// startAddresses reads the API and control addresses from a service's
-// starting line.
 func startAddresses(t *testing.T, line string) (api, control string) {
 	t.Helper()
 	_, rest, named := strings.Cut(line, "; api ")

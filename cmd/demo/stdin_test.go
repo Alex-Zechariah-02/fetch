@@ -19,7 +19,6 @@ func newWatch() *watch {
 	return &watch{stopped: stopped{done: make(chan struct{})}}
 }
 
-// counter counts the bytes read through it.
 type counter struct {
 	from  io.Reader
 	bytes int

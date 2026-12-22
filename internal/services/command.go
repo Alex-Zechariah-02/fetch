@@ -44,7 +44,6 @@ func Listeners() []Listener {
 	}
 }
 
-// ListenerOf is the named service's default addresses.
 func ListenerOf(name string) (Listener, bool) {
 	entries := Listeners()
 	at := slices.IndexFunc(entries, func(l Listener) bool { return l.Name == name })
@@ -54,7 +53,6 @@ func ListenerOf(name string) (Listener, bool) {
 	return entries[at], true
 }
 
-// addressOr is value, or base moved by offset when value is empty.
 func addressOr(value, base string, offset uint16) (string, error) {
 	if value != "" {
 		return value, nil

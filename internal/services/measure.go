@@ -67,7 +67,6 @@ func measured(measure bool, life time.Duration) arrivals {
 	return arrivals{limit: keptKeys, life: life, maxBytes: keptBytes}
 }
 
-// held is the number of keys remembered.
 func (w *arrivals) held() int { return len(w.keys) - w.head }
 
 // add notes key, whose answer takes size bytes, arrived at now, and returns

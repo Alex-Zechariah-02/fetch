@@ -122,7 +122,6 @@ type logConfig struct {
 	openFile func(string, int, os.FileMode) (*os.File, error)
 }
 
-// logSettings is the configuration of a log stored as s.
 func logSettings(s Storage) logConfig {
 	return logConfig{storage: s, limit: maxLogBytes, pause: defaultReservePause, openFile: os.OpenFile}
 }

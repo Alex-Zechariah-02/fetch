@@ -22,14 +22,12 @@ test.describe.serial('Orders on the real services', () => {
     await expect(customer3.getByRole('link', { name: /Warung Nasi Lemak/ })).toBeVisible()
     await customer3.goto(siteURL + '/?q=nasi', { waitUntil: 'networkidle' })
     await expect(customer3.getByText('Nasi Lemak Ayam Goreng').first()).toBeVisible()
-    // Results sort by price, and the choice stays in the address.
     const prices = async () => (await customer3.locator('a[href*="?item="]').allTextContents()).map((text) => parseSen(text, /RM\s*(\d+)\.(\d{2})/))
     await customer3.getByLabel('Sort by').selectOption({ label: 'Price, high to low' })
     await expect(customer3).toHaveURL(/\/\?q=nasi&sort=price-desc$/)
     const highToLow = await prices()
     expect(highToLow.length).toBeGreaterThan(1)
     expect(highToLow).toEqual([...highToLow].sort((a, b) => b - a))
-    // The results name each shop they come from, and each opens the shop.
     const shops = customer3.getByRole('navigation', { name: 'Shops in these results' })
     await expect(shops.getByRole('link')).toHaveCount(1)
     await shops.getByRole('link', { name: 'Warung Nasi Lemak' }).click()
@@ -106,7 +104,6 @@ test.describe.serial('Orders on the real services', () => {
     await customer1.reload({ waitUntil: 'networkidle' })
     await expect(customer1.getByRole('heading', { level: 1 })).toHaveText('Delivered')
 
-    // The receipt prints without the site's header, footer or buttons.
     const header = customer1.locator('header').first()
     const print = customer1.locator('button', { hasText: 'Print receipt' })
     await expect(header).toBeVisible()
@@ -120,7 +117,6 @@ test.describe.serial('Orders on the real services', () => {
     await shot(customer1, 'flows-02-receipt-print')
     await customer1.emulateMedia({ media: null })
 
-    // Orders recorded exactly one change per step.
     const statuses = (await demo.receipts('orders'))
       .filter((r) => r.method === 'POST' && r.target.endsWith(`/${order}`))
       .map((r) => `${r.method} ${r.target.split('/')[2]} ${r.status}`)

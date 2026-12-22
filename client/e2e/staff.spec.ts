@@ -37,7 +37,6 @@ test.describe.serial('Staff and accounts on the real services', () => {
     await panel.getByRole('button', { name: 'Send reply' }).click()
     await expect(panel.getByRole('list', { name: 'Conversation' })).toContainText('we have refunded it')
     await expect(panel.getByRole('list', { name: 'Conversation' }).getByText('You · Fetch support', { exact: true })).toHaveCount(1)
-    // Another agent sees the reply as Support 1's, never as their own.
     const admin2 = await person(browser, 'admin2@fetch.test')
     await admin2.goto(`${siteURL}/support?ticket=${ticket}`, { waitUntil: 'networkidle' })
     const seenByFarah = admin2.getByRole('region', { name: 'Ticket', exact: true }).getByRole('list', { name: 'Conversation' })
@@ -131,7 +130,6 @@ test.describe.serial('Staff and accounts on the real services', () => {
       await customer3.context().close()
     }
 
-    // Staff see their profile and their workspace, without a wallet.
     const rider1 = await person(browser, 'rider1@fetch.test')
     await rider1.goto(siteURL + '/account', { waitUntil: 'networkidle' })
     await expect(rider1.getByRole('region', { name: 'Rider 1' })).toContainText('rider-01')

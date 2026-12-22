@@ -41,7 +41,6 @@ type ruleError struct{ id string }
 
 func (e ruleError) Error() string { return fmt.Sprintf("operation %s: invalid rule", e.id) }
 
-// table holds an API's compiled rules by exact target and by prefix.
 type table struct {
 	exact    map[string][]*rule
 	prefixes []string // longest first, so the most specific prefix wins

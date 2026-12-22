@@ -119,7 +119,6 @@ func (d *orders) remember(keyed checkout, res result) result {
 	return res
 }
 
-// outsideCtx is outside for a call that takes the caller's context.
 func (d *orders) outsideCtx(ctx context.Context, call func(context.Context)) {
 	d.outside(ctx, func() { call(ctx) })
 }

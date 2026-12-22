@@ -58,13 +58,10 @@ type Bound struct {
 	api, control, internal net.Listener
 }
 
-// API is the address the API listener holds.
 func (b *Bound) API() string { return b.api.Addr().String() }
 
-// Control is the address the control listener holds.
 func (b *Bound) Control() string { return b.control.Addr().String() }
 
-// Close frees every listener of b.
 func (b *Bound) Close() error {
 	var err error
 	for _, l := range []net.Listener{b.api, b.control, b.internal} {

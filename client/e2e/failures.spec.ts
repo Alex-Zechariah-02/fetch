@@ -104,7 +104,6 @@ test.describe.serial('Failures and safeguards on the real services', () => {
     expect(kept.local).toEqual([['fetch.theme', 'dark']])
     expect(kept.cookie).toBe('')
     expect((await customer3.context().cookies(siteURL)).length).toBe(0)
-    // The token never appears in the page's text or address.
     const token = await customer3.evaluate(() => JSON.parse(sessionStorage.getItem('fetch.session') ?? '{}').token as string)
     expect(token.split('.').length).toBe(3)
     expect((await customer3.content()).includes(token), 'the page text holds the token').toBe(false)

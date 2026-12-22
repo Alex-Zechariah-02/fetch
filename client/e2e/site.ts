@@ -16,7 +16,6 @@ export const consoleLines: string[] = []
 export const violations: string[] = []
 let dialogs = 0
 
-// scriptDialogs counts the script dialogs any page opened in this file.
 export function scriptDialogs(): number {
   return dialogs
 }
@@ -37,8 +36,6 @@ export async function open(page: Page, route: string) {
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
 }
 
-// clean checks everything this file's pages did: no secret or token in a
-// request or console line, no unexpected content-policy violation, no dialog.
 function clean() {
   const secret = demo.file('service.secret').trim()
   expect(consoleLines.filter((line) => line.includes(secret) || /eyJ[\w-]+\.[\w-]+\./.test(line)), 'console').toEqual([])
@@ -47,8 +44,6 @@ function clean() {
   expect(dialogs, 'script dialogs').toBe(0)
 }
 
-// useSite starts this file's gateway and browser context before its tests and,
-// after them, runs the clean check and closes both.
 export function useSite() {
   test.beforeAll(async ({ browser }) => {
     requests.length = 0

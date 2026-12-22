@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// Elapse returns no sooner than the duration, and at once with the context's
-// error when the context has ended.
 func TestElapse(t *testing.T) {
 	t.Parallel()
 	const d = 30 * time.Millisecond

@@ -149,7 +149,6 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 	}
 	if r.Method == http.MethodGet && path == "/inventory/search" {
 		q, ok := query(r, "q", "section")
-		// Two characters at least, so a one-letter search cannot run; 40 bounds the term.
 		if !ok || !length(q.Get("q"), minQuery, maxQuery) || !validSection(q.Get("section")) {
 			return invalidQuery()
 		}
@@ -253,7 +252,6 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 			if rejected := decodeBody(r, body, stockBody, &change); rejected != nil {
 				return *rejected
 			}
-			// One call moves stock by at most 100 units, and a zero change is refused.
 			if change.Delta == nil || *change.Delta == 0 || *change.Delta < -maxDelta || *change.Delta > maxDelta {
 				return failure(http.StatusUnprocessableEntity, "invalid_change", "Choose a stock change from -100 to 100, excluding zero.", "delta")
 			}

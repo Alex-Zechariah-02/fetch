@@ -15,7 +15,6 @@ import (
 // seedDay is the UTC day the process started, the anchor of the seed's dates.
 var seedDay = time.Now().UTC().Truncate(24 * time.Hour)
 
-// historyDays is how many days of delivered history the seed holds.
 const historyDays = 86
 
 func seedAddress() Address {

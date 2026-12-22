@@ -29,7 +29,6 @@ func (g *Guard) setBlocked(subjects []string) error {
 	return nil
 }
 
-// blockedSet checks subjects and returns them as a set.
 func blockedSet(subjects []string) (map[string]bool, error) {
 	if len(subjects) > maxBlocked {
 		return nil, fmt.Errorf("at most %d blocked accounts", maxBlocked)
@@ -44,7 +43,6 @@ func blockedSet(subjects []string) (map[string]bool, error) {
 	return list, nil
 }
 
-// loadBlocked puts the blocked list of the file at path in force.
 func (g *Guard) loadBlocked(path string) error {
 	data, err := readFile(path, maxBlockedBytes)
 	if err != nil {

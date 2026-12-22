@@ -96,7 +96,6 @@ test.describe.serial('How the gateway serves the Fetch app', () => {
     const start = requests.length
     for (const route of pageRoutes) await open(site, route)
 
-    // A delivery address is kept in this tab only.
     await open(site, '/')
     await site.getByRole('button', { name: 'Add a delivery address' }).click()
     await site.getByLabel('Street address').fill('12 Jalan Telawi 3')
@@ -105,7 +104,6 @@ test.describe.serial('How the gateway serves the Fetch app', () => {
     await expect(site.getByRole('button', { name: /12 Jalan Telawi 3/ })).toBeVisible()
     expect(await storage(site)).toEqual({ session: ['fetch.address'], local: [], cookie: '' })
     expect((await context.cookies(siteURL)).length).toBe(0)
-    // Another tab starts with nothing.
     const other = await context.newPage()
     try {
       await open(other, '/')
@@ -115,7 +113,6 @@ test.describe.serial('How the gateway serves the Fetch app', () => {
       await other.close()
     }
 
-    // Every request the app made went to its own origin, and none to /admin.
     const made = requests.slice(start)
     expect(made.filter((url) => !url.startsWith(siteURL + '/'))).toEqual([])
     expect(made.filter((url) => new URL(url).pathname.startsWith('/admin'))).toEqual([])

@@ -11,8 +11,6 @@ import { OrderBadge } from '../ui/badge'
 import { cx } from '../ui/cx'
 import { ProblemNotice } from '../ui/notice'
 
-// Shared pieces for the partner workspaces (merchant, rider, support, operations).
-
 export function WorkspaceTitle({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children?: ReactNode }) {
   return (
     <div className="mt-8 flex flex-wrap items-end justify-between gap-4">

@@ -36,12 +36,10 @@ var (
 // maxTokenTTL is the only token lifetime demo token accepts: Accounts' own.
 const maxTokenTTL = services.TokenLifetime
 
-// demoService is one Fetch API and its control listener.
 type demoService struct {
 	name, listen, control string
 }
 
-// dataPort is the data listener's port, as text.
 func dataPort() string {
 	return strconv.Itoa(int(netip.MustParseAddrPort(dataListen).Port()))
 }

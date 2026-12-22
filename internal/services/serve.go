@@ -172,7 +172,6 @@ func bounded(value string, n int) string {
 	return value
 }
 
-// writeJSON sends res, answering 500 when it cannot be encoded.
 func writeJSON(w http.ResponseWriter, res result) {
 	encoded, err := res.encode()
 	if err != nil {

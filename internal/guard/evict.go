@@ -137,7 +137,6 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 // reasonPressure is the eviction reason that counts toward disk pressure.
 const reasonPressure = "disk_pressure"
 
-// evict records f, then deletes it.
 func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string, seen uint64) error {
 	e, err := stored(f)
 	if err != nil {

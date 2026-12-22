@@ -137,8 +137,6 @@ func migrationBase(baseline map[string]any) map[string]any {
 	return base
 }
 
-// checkNoneRefused fails when the import report at name lists any refused
-// operation, naming each one.
 func checkNoneRefused(name string) error {
 	data, err := os.ReadFile(name)
 	if err != nil {

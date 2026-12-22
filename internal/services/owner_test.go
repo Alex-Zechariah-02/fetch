@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-// ownerHex reports whether value is 32 lowercase hexadecimal characters.
 func ownerHex(value string) bool {
 	if len(value) != 32 {
 		return false

@@ -19,7 +19,6 @@ import (
 	"time"
 )
 
-// answers reports whether address accepts a connection.
 func answers(address string) bool {
 	conn, err := net.DialTimeout("tcp", address, time.Second)
 	if err != nil {

@@ -24,7 +24,6 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
-// lasting gives every account's token the same life.
 func lasting(life time.Duration) func(string) time.Duration {
 	return func(string) time.Duration { return life }
 }

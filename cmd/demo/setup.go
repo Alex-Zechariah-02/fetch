@@ -178,7 +178,6 @@ func signingKeys() (private, public []byte, err error) {
 	return pemBlock("PRIVATE KEY", privateDER), pemBlock("PUBLIC KEY", publicDER), nil
 }
 
-// signingSettings is the Accounts settings file: the key ID and private key.
 func signingSettings(kid, privateKey string) []byte {
 	return indented(map[string]string{"kid": kid, "private_key_file": privateKey})
 }
@@ -256,7 +255,6 @@ func gatewaySettings(files gatewayFiles, keys gatewayKeys, data map[string]any, 
 	return map[string]any{"version": 1, "gateway": controller, "data": data, "upstream": upstream}
 }
 
-// denyAll is the baseline with every operation denied and no permits.
 func denyAll(baseline map[string]any) map[string]any {
 	policy := make(map[string]any, len(baseline))
 	maps.Copy(policy, baseline)

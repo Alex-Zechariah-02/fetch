@@ -176,7 +176,6 @@ type check struct {
 	record  record
 }
 
-// refuse records the refusal at stage and answers it.
 func (c *check) refuse(at stage, status int, reply code, reason string) {
 	c.record.Kind, c.record.Stage, c.record.Decision = kindRejected, at, decisionReject
 	c.record.Status, c.record.Error, c.record.Reason = status, reply.name, reason

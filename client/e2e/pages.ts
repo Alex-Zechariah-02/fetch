@@ -44,8 +44,7 @@ export async function accessible(page: Page, name: string) {
 // The password of every demonstration account, shown on the sign-in page.
 export const demoPassword = 'FetchDemo2026!'
 
-// signIn signs in through Fetch Accounts with the sign-in form and waits for
-// the person's home page.
+// signIn returns once the sign-in page is gone.
 export async function signIn(page: Page, base: string, email: string) {
   await page.goto(base + '/signin', { waitUntil: 'networkidle' })
   await page.getByLabel('Email').fill(email)
@@ -63,15 +62,11 @@ export async function follow(page: Page, path: string) {
   }, path)
 }
 
-// addToBasket opens a shop and adds one of its items with the item's own
-// button on the menu.
 export async function addToBasket(page: Page, base: string, merchant: string, itemName: string) {
   await page.goto(`${base}/store/${merchant}`, { waitUntil: 'networkidle' })
   await page.getByRole('button', { name: `Add ${itemName} to basket` }).click()
 }
 
-// placeOrder fills the checkout form, chooses the payment and places the
-// order; it returns the new order's ID from the page it lands on.
 export async function placeOrder(page: Page, base: string, payment: 'Cash on delivery' | 'Fetch wallet'): Promise<string> {
   await page.goto(base + '/checkout', { waitUntil: 'networkidle' })
   await page.getByLabel('Street address').fill('12 Jalan Telawi 3')

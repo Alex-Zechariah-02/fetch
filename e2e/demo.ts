@@ -36,7 +36,6 @@ export interface Receipt {
   internal?: boolean
 }
 
-// receipt reads one receipt of a service's /receipts answer, checking each field.
 function receipt(value: unknown): Receipt {
   return {
     seq: count(value, 'seq'),

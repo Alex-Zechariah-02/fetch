@@ -36,7 +36,6 @@ func (s *Service) state() (State, error) {
 	return State{s.name, "fetch-1", s.instance, hex.EncodeToString(sum[:]), data}, nil
 }
 
-// answerState writes the state, or 500 and a log line when it cannot be encoded.
 func (s *Service) answerState(w http.ResponseWriter) {
 	state, err := s.state()
 	if err != nil {

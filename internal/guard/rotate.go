@@ -149,8 +149,6 @@ func (l *securityLog) nameFolders() []string {
 	return append(dirs, dir)
 }
 
-// taken reports whether a rotated file of that name exists in the log or
-// archive folder, plain or compressed.
 func (l *securityLog) taken(name string) (bool, error) {
 	for _, dir := range l.nameFolders() {
 		for _, candidate := range []string{name, name + securitylog.PackedSuffix} {

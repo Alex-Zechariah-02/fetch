@@ -39,7 +39,6 @@ func TestMeasurementArgumentRefusals(t *testing.T) {
 	}
 }
 
-// The built-in stack runs at another offset than the gateway's stack.
 func TestBuiltinOffsetMustDiffer(t *testing.T) {
 	t.Setenv("EAT_PORT_OFFSET", "7")
 	var output bytes.Buffer
@@ -186,7 +185,6 @@ func TestNearestRankLatencySummary(t *testing.T) {
 	}
 }
 
-// pair is the standalone and gateway conditions on one test server.
 func pair(origin string) []condition {
 	return []condition{{"direct", origin + "/direct", ""}, {"gateway", origin + "/gateway", "synthetic-test-token"}}
 }

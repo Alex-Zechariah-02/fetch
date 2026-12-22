@@ -109,7 +109,6 @@ const (
 // orderPrefix starts every order ID.
 const orderPrefix = "ORD-"
 
-// orderID is the ID of order number n.
 func orderID(n int) string {
 	return fmt.Sprintf("%s%04d", orderPrefix, n)
 }
@@ -144,7 +143,6 @@ func (d *orders) reset() {
 	d.pageEpoch++
 }
 
-// reindex rebuilds the position index from the list.
 func (d *orders) reindex() {
 	d.index = make(map[string]int, len(d.list))
 	for i, order := range d.list {

@@ -27,7 +27,6 @@ type pending struct {
 	Config  string `json:"config"`
 }
 
-// checkBinding refuses to rebind another directory or a changed service secret.
 func checkBinding(dir string, identity demoIdentity) error {
 	secret, err := secretDigest(dir)
 	if err != nil {
@@ -49,7 +48,6 @@ func removePending(dir, path string) error {
 	return errors.Join(removeErr, syncErr)
 }
 
-// reachedSettings reports whether operation's trusted-key change is present in dir's settings.
 func reachedSettings(dir string, operation pending) (bool, error) {
 	data, err := os.ReadFile(filepath.Join(dir, configFile))
 	if err != nil {

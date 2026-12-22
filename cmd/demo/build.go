@@ -43,7 +43,6 @@ func buildPrograms(source sources, bin string) (builtPrograms, error) {
 	return builtPrograms{gateway, services, accounts}, nil
 }
 
-// buildServices builds this repository's services and Accounts programs.
 func buildServices(fetch, bin string) (services, accounts string, err error) {
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		return "", "", err

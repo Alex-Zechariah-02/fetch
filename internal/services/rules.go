@@ -103,7 +103,6 @@ func Operations() []guard.Operation {
 	}
 }
 
-// operationsOf is the table of one API.
 func operationsOf(api string) []guard.Operation {
 	var table []guard.Operation
 	for _, op := range Operations() {

@@ -42,7 +42,6 @@ func summarise(ticket Ticket) TicketSummary {
 	return summary
 }
 
-// preview cuts body to previewRunes characters.
 func preview(body string) string {
 	if utf8.RuneCountInString(body) <= previewRunes {
 		return body

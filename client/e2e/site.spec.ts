@@ -145,7 +145,6 @@ test.describe.serial('Fetch app on the gateway data plane', () => {
     expect(seen.filter((s) => s.endsWith('(no focus ring)'))).toEqual([])
     expect(seen.some((s) => /Sign in/.test(s))).toBe(true)
 
-    // Text at twice its size still fits.
     await site.evaluate(() => {
       document.documentElement.style.fontSize = '200%'
     })

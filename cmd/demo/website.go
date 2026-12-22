@@ -91,7 +91,6 @@ func loadWebsite(files fs.FS) (http.Handler, error) {
 	return website(pages), nil
 }
 
-// website serves pages, the loaded shop.
 func website(pages map[string]page) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, _, ok := websiteFile(r)
@@ -165,7 +164,6 @@ func isSegment(id string) bool {
 	return true
 }
 
-// isPlainName accepts a nonempty name of letters, digits, '.', '-' and '_'.
 func isPlainName(name string) bool {
 	if name == "" {
 		return false
@@ -180,7 +178,6 @@ func isPlainName(name string) bool {
 	return true
 }
 
-// assetsPrefix is the URL path under which the shop serves its assets.
 const assetsPrefix = "/assets/"
 
 // shopWrite lets the largest shop asset reach a slow link; it also covers

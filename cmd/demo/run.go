@@ -257,10 +257,8 @@ func checkOffset(dir string) error {
 	return nil
 }
 
-// gatewayChild names the gateway among the demonstration's child processes.
 const gatewayChild = "gateway"
 
-// localAddresses are every address of the one-machine demonstration.
 func localAddresses() []string {
 	addresses := append(gatewayAddresses(), siteListen)
 	for _, service := range fetchServices {
@@ -288,7 +286,6 @@ func checkFree(addresses []string) error {
 	return nil
 }
 
-// dialable reports whether address accepts a connection within 200 ms.
 func dialable(address string) bool {
 	// 200 ms keeps the check quick; a listener that slow to accept is not the demonstration's.
 	conn, err := net.DialTimeout("tcp", address, 200*time.Millisecond)

@@ -96,7 +96,6 @@ func (c *children) startServices(dir, serviceBinary, accountsBinary string, host
 	return addresses, nil
 }
 
-// keyFiles name the internal call key file of each calling service.
 func keyFiles() []string {
 	var names []string
 	for _, name := range services.Callers() {

@@ -197,7 +197,6 @@ func (a *assertions) verify(token string) ([]byte, error) {
 	return payload, nil
 }
 
-// verified checks a 64-byte signature of input with key.
 func verified(key crypto.PublicKey, input, signature []byte) bool {
 	switch k := key.(type) {
 	case ed25519.PublicKey:

@@ -23,7 +23,6 @@ export function LabPage() {
   const [busy, setBusy] = useState<string | null>(null)
   const controller = useRef(new AbortController())
 
-  // A change of person cancels what is pending and clears earlier answers.
   useEffect(() => {
     return onIdentityChange(() => {
       controller.current.abort()

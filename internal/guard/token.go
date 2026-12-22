@@ -215,7 +215,6 @@ func roleClaim(claims map[string]any) ([]string, bool) {
 	return slices.Compact(roles), true
 }
 
-// checkAudience accepts a string, or an array of strings, naming audience.
 func checkAudience(value any) string {
 	switch claimed := value.(type) {
 	case string:

@@ -35,7 +35,6 @@ func websiteOperations() []guard.Operation {
 	return append(operations, webOperation("web.assets", assetsPrefix+"*", 6000))
 }
 
-// webOperation is a public GET operation of the shop's website.
 func webOperation(id, target string, count int) guard.Operation {
 	return guard.Operation{ID: id, API: "web", Method: "GET", Target: target, Count: count, Window: time.Minute}
 }
@@ -118,8 +117,6 @@ func deployedBaseline(fetch netip.Addr) map[string]any {
 	return policy
 }
 
-// deployedAddress is the address at host with the port of the local
-// address listen.
 func deployedAddress(listen string, host netip.Addr) string {
 	return netip.AddrPortFrom(host, netip.MustParseAddrPort(listen).Port()).String()
 }

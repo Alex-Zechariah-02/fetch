@@ -63,7 +63,6 @@ let windows;
 let scenarios;
 if (steps.length > 0) {
   windows = steps.map((s, i) => ({ name: `step-${s}`, from: warmup + i * step }));
-  // Each step is reached within one second and then held.
   const stages = [{ duration: `${warmup}s`, target: steps[0] }];
   for (const s of steps) {
     stages.push({ duration: '1s', target: s }, { duration: `${step - 1}s`, target: s });

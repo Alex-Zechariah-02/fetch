@@ -46,7 +46,6 @@ const (
 	ticketResolved = "resolved"
 )
 
-// ticketStatus reports whether status is one of the ticket states.
 func ticketStatus(status string) bool {
 	switch status {
 	case ticketOpen, ticketAnswered, ticketResolved:

@@ -40,7 +40,6 @@ func (w *watch) start(r io.Reader) *watch {
 	return w
 }
 
-// watchInput is the watch of standard input with stdin, else nil.
 func watchInput(stdin bool) *watch {
 	if !stdin {
 		return nil
