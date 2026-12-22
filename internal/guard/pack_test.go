@@ -5,6 +5,8 @@ package guard
 import (
 	"compress/gzip"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,49 +14,52 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
-// stored rejects a compressed archive whose header carries malformed times.
-func TestStoredRefusesBadHeaderTimes(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	name := "orders-security-2026-01-01T00-00-00.000.log.gz"
-	path := filepath.Join(dir, name)
-	out, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	zw := gzip.NewWriter(out)
-	zw.Comment = "first=not-a-time last=still-bad sha256=abc bytes=1"
-	if _, err := zw.Write([]byte("{}\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(zw.Close(), out.Close()); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stored(securitylog.File{Name: name, Dir: dir, Bytes: info.Size(), Packed: true}); err == nil {
-		t.Fatal("stored accepted malformed header timestamps")
-	}
-}
-
-// header refuses an archive whose header names a negative original size.
-func TestHeaderRefusesNegativeSize(t *testing.T) {
-	t.Parallel()
+// commented writes a packed file with this gzip header comment and returns
+// its path.
+func commented(t *testing.T, comment string) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "orders-security-2026-01-01T00-00-00.000.log.gz")
 	out, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	zw := gzip.NewWriter(out)
-	zw.Comment = "first=2026-01-01T00:00:00Z last=2026-01-01T00:00:01Z sha256=abc bytes=-1"
+	zw.Comment = comment
 	if _, err := zw.Write([]byte("{}\n")); err != nil {
 		t.Fatal(err)
 	}
 	if err := errors.Join(zw.Close(), out.Close()); err != nil {
 		t.Fatal(err)
 	}
+	return path
+}
+
+// stored rejects a compressed archive whose header carries malformed times.
+func TestStoredRefusesBadHeaderTimes(t *testing.T) {
+	t.Parallel()
+	path := commented(t, "first=not-a-time last=still-bad sha256=abc bytes=1")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stored(securitylog.File{Name: filepath.Base(path), Dir: filepath.Dir(path), Bytes: info.Size(), Packed: true}); err == nil {
+		t.Fatal("stored accepted malformed header timestamps")
+	}
+}
+
+// header sets no limit of its own: it reads the largest size a header can name.
+func TestHeaderReadsLargestSize(t *testing.T) {
+	t.Parallel()
+	path := commented(t, fmt.Sprintf("first=2026-01-01T00:00:00Z last=2026-01-01T00:00:01Z sha256=abc bytes=%d", math.MaxInt64))
+	if r, err := header(path); err != nil || r.Bytes != math.MaxInt64 {
+		t.Fatalf("header read size %d, error %v; want %d", r.Bytes, err, math.MaxInt64)
+	}
+}
+
+// header refuses an archive whose header names a negative original size.
+func TestHeaderRefusesNegativeSize(t *testing.T) {
+	t.Parallel()
+	path := commented(t, "first=2026-01-01T00:00:00Z last=2026-01-01T00:00:01Z sha256=abc bytes=-1")
 	if r, err := header(path); err == nil {
 		t.Fatalf("header accepted a negative original size: %d", r.Bytes)
 	}
