@@ -53,6 +53,9 @@ func (r *archiver) trim(ctx context.Context) error {
 		},
 		Report: reportKept,
 	})
+	if errors.Is(err, errSettled) {
+		return nil // The log has space again, so the picked file stays.
+	}
 	return err
 }
 
@@ -100,7 +103,7 @@ func (r *archiver) overArchive(files []securitylog.File, seen uint64, kept int64
 // whatever its free space reads (a quota or inode limit).
 func (r *archiver) underPressure(files []securitylog.File, seen uint64) securitylog.Choice {
 	fails := r.log.spaceFails.Load()
-	seen = max(seen, r.log.spaceSettled.Load())
+	answered := max(seen, r.log.spaceSettled.Load())
 	liveDisk, liveErr := securitylog.DiskOf(r.live)
 	archiveDisk, archiveErr := securitylog.DiskOf(r.dir)
 	shared := liveErr == nil && archiveErr == nil && liveDisk.ID == archiveDisk.ID
@@ -115,14 +118,14 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 	} {
 		state := r.log.currentHealth()
 		same, err := sameFolder(root.dir, r.live)
-		full := err == nil && same && (state == healthNoSpace || state == healthDown) && fails > seen
+		full := err == nil && same && (state == healthNoSpace || state == healthDown) && fails > answered
 		if root.err != nil || !full && !root.disk.Below(r.minFree, 0) {
 			continue
 		}
 		for i, f := range files {
 			if shared || f.Archived != root.live {
 				if full {
-					return securitylog.Take(i, fails)
+					return securitylog.Take(i, answered+1)
 				}
 				return securitylog.Take(i, seen)
 			}
@@ -145,9 +148,14 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 		where = targetArchive
 	}
 	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = kindEvicted, r.log.api(), f.Plain(), f.Bytes, reason, where
+	// Only a pick that answers a refused write raises the count.
+	answers := uint64(0)
+	if seen > r.spaceSeen {
+		answers = seen
+	}
 	// Not cancelled by halt: a record the writer already took is written,
 	// so the deletion it announces must follow.
-	if err := r.log.commitEviction(context.WithoutCancel(ctx), &e); err != nil {
+	if err := r.log.commitEviction(context.WithoutCancel(ctx), &e, answers); err != nil {
 		return err
 	}
 	if err := os.Remove(f.Path()); err != nil {

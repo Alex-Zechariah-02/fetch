@@ -52,6 +52,9 @@ type entry struct {
 	// whose wait ended withdraws it first, so it is never written.
 	state *atomic.Int32
 	loss  uint64
+	// answers is the refused write an eviction answers, counted as
+	// spaceFails; 0 for an eviction over a budget or for free space.
+	answers uint64
 }
 
 const (
@@ -65,6 +68,9 @@ var (
 	// errLogTimeout is commit's error when its wait ended first; the
 	// admission was withdrawn, or is written and superseded by the refusal.
 	errLogTimeout = fmt.Errorf("%w: wait timed out", errLogFailed)
+	// errSettled refuses an eviction for a write failure that the log has
+	// recovered from since the file was picked.
+	errSettled = errors.New("the log recovered before the eviction")
 )
 
 // securityLog owns its file: only run writes, rotates or closes it.

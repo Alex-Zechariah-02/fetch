@@ -202,7 +202,7 @@ func (l *securityLog) lose(batch []entry, carried uint64) {
 // commitEviction writes and syncs a log.evicted record, using the eviction
 // reserve when the log is refusing admissions for want of space (noSpace).
 // Only eviction records call commitEviction.
-func (l *securityLog) commitEviction(ctx context.Context, r *record) error {
+func (l *securityLog) commitEviction(ctx context.Context, r *record, answers uint64) error {
 	done := make(chan error, 1)
 	l.mu.RLock()
 	if l.closed {
@@ -211,7 +211,7 @@ func (l *securityLog) commitEviction(ctx context.Context, r *record) error {
 	}
 	r.Seq, r.Time = l.seq.Add(1), time.Now().UTC()
 	l.mu.RUnlock()
-	e := entry{line: appendRecord(nil, r), done: done, state: new(atomic.Int32)}
+	e := entry{line: appendRecord(nil, r), done: done, state: new(atomic.Int32), answers: answers}
 	ctx, cancel := context.WithTimeout(ctx, commitWait)
 	defer cancel()
 	select {
@@ -236,6 +236,11 @@ func (l *securityLog) commitEviction(ctx context.Context, r *record) error {
 // and syncs the record without clearing noSpace.
 // A down log's file is replaced first so the record lands in the replacement.
 func (l *securityLog) writeEviction(e entry) error {
+	// Recovery runs on this goroutine too, so it cannot settle the failure
+	// between this check and the record.
+	if e.answers != 0 && e.answers <= l.spaceSettled.Load() {
+		return errSettled
+	}
 	state := l.currentHealth()
 	if state == healthFull {
 		return errLogFailed

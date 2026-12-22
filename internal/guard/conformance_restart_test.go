@@ -42,7 +42,7 @@ func restartAtEviction(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), slowSave/2)
 	defer cancel()
-	err := l.commitEviction(ctx, &record{Kind: kindEvicted, File: securitylogtest.Packed().Name})
+	err := l.commitEviction(ctx, &record{Kind: kindEvicted, File: securitylogtest.Packed().Name}, 0)
 	if !errors.Is(err, errLogTimeout) {
 		t.Fatalf("eviction wait: %v, want timeout", err)
 	}

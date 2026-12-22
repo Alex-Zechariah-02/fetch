@@ -21,7 +21,7 @@ func TestEvictionWithdrawsQueuedRecordOnTimeout(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	err := l.commitEviction(ctx, &record{Kind: kindEvicted, File: "retained.log"})
+	err := l.commitEviction(ctx, &record{Kind: kindEvicted, File: "retained.log"}, 0)
 	if !errors.Is(err, errLogTimeout) {
 		t.Errorf("queued eviction: %v, want timeout", err)
 	}
