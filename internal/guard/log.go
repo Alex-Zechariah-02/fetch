@@ -89,14 +89,16 @@ type securityLog struct {
 	seq        atomic.Uint64
 	lost       atomic.Uint64 // not yet written in a loss record
 	dropped    atomic.Uint64 // every record lost since start, for the control listener
-	written    atomic.Int64  // bytes in the active file after the last batch
+	written    activeSize    // bytes in the active file after the last batch
 	health     atomic.Int32  // logHealth state; only moveHealth writes it (health.go)
 	trouble                  // the writer's recovery state
+	refuse     bool          // never delete; a full folder refuses records
+	lastName   time.Time     // the time in the last rotated name, which only rises
 	archive    *archiver
-	rotation   atomic.Uint64 // odd while renaming the active file and publishing its size
-	slow       atomic.Int64  // saves that waited longer than slowSave
-	recoveries atomic.Int64  // active files replaced after a failed write
-	mu         sync.RWMutex  // orders queueing against close
+	reserves   *reserves
+	slow       atomic.Int64 // saves that waited longer than slowSave
+	recoveries atomic.Int64 // active files replaced after a failed write
+	mu         sync.RWMutex // orders queueing against close
 	closed     bool
 	done       chan struct{}
 	// closeError is the final flush's error, set before done closes.
@@ -130,6 +132,7 @@ func logSettings(s Storage) logConfig {
 func newLog(path string, cfg logConfig) *securityLog {
 	l := &securityLog{path: path, limit: cfg.limit, openFile: cfg.openFile, queue: make(chan entry, queueSize), evictCh: make(chan entry, 1), done: make(chan struct{})}
 	l.refuse = cfg.storage.Refuse
+	l.reserves = newReserves(path, cfg.storage.Reserve, cfg.pause)
 	return l
 }
 
@@ -160,7 +163,7 @@ func openLog(ctx context.Context, path string, cfg logConfig) (*securityLog, err
 		return nil, errors.Join(err, l.lock.Close())
 	}
 	if cfg.storage.Archive != "" {
-		l.archive = newArchiver(l, cfg.storage, cfg.pause)
+		l.archive = newArchiver(l, cfg.storage)
 		l.archive.start(ctx)
 	}
 	go l.run()

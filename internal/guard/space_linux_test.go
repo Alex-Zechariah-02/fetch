@@ -40,7 +40,7 @@ func TestLogFullDiskReleasesReserve(t *testing.T) {
 	cfg.limit, cfg.openFile = 1, opener
 	l, _ := archived(t, cfg)
 	defer l.close()
-	waitUntil(t, "the reserve", func() bool { _, err := os.Stat(l.reservePath); return err == nil })
+	waitUntil(t, "the reserve", func() bool { _, err := os.Stat(l.reserves.general.path); return err == nil })
 	// The first admission exceeds the 1-byte limit and rotates onto /dev/full.
 	if err := admit(l, "GET"); err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestLogFullDiskReleasesReserve(t *testing.T) {
 	if err := admit(l, "GET"); err == nil {
 		t.Fatal("a record admitted on a full disk")
 	}
-	if _, err := os.Stat(l.reservePath); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(l.reserves.general.path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the reserve survived a full disk: %v", err)
 	}
 }

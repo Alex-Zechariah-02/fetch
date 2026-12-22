@@ -22,7 +22,7 @@ func TestArchiveProbeRefusesUnlistableFolder(t *testing.T) {
 	}
 	live, archive := t.TempDir(), t.TempDir()
 	l := &securityLog{path: filepath.Join(live, "orders-security.log")}
-	r := newArchiver(l, Storage{Archive: archive}, defaultReservePause)
+	r := newArchiver(l, Storage{Archive: archive})
 	if !r.probe() {
 		t.Fatal("a writable, listable archive folder failed the probe")
 	}

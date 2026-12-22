@@ -60,7 +60,7 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := &securityLog{path: filepath.Join(live, "orders-security.log")}
-	r := newArchiver(l, Storage{Archive: archive}, defaultReservePause)
+	r := newArchiver(l, Storage{Archive: archive})
 	f := securitylog.File{Name: filepath.Base(src), Dir: live}
 	if err := r.archive(t.Context(), f); err == nil {
 		t.Fatal("archive succeeded over a directory target")
@@ -98,7 +98,7 @@ func TestMeasureRecordsBothFreeSpacesWhenSameDir(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	l := &securityLog{path: filepath.Join(dir, "orders-security.log")}
-	r := newArchiver(l, Storage{Archive: dir}, defaultReservePause)
+	r := newArchiver(l, Storage{Archive: dir})
 	if err := r.measure(securitylog.DiskOf); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestMeasureUsesOneObservationForEachDirectory(t *testing.T) {
 				archive = t.TempDir()
 			}
 			l := &securityLog{path: filepath.Join(live, "orders-security.log")}
-			r := newArchiver(l, Storage{Archive: archive}, defaultReservePause)
+			r := newArchiver(l, Storage{Archive: archive})
 			free := map[string]int64{live: 100}
 			if !shared {
 				free[archive] = 200
@@ -182,7 +182,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 				t.Fatal(err)
 			}
 			f := securitylog.File{Name: file, Dir: live, Bytes: info.Size(), Packed: packed}
-			r := newArchiver(&securityLog{path: filepath.Join(live, "orders-security.log")}, Storage{Archive: archive}, defaultReservePause)
+			r := newArchiver(&securityLog{path: filepath.Join(live, "orders-security.log")}, Storage{Archive: archive})
 			if _, err := r.store(f, r.dir); err == nil {
 				t.Fatal("store replaced a different archived file of the same name")
 			}
@@ -212,7 +212,7 @@ func TestArchiveAliasKeepsRotatedFile(t *testing.T) {
 	writeRotation(t, dir, "orders-security.log.1")
 	s := cfg.storage
 	s.Archive = dir + string(filepath.Separator)
-	r := newArchiver(l, s, cfg.pause)
+	r := newArchiver(l, s)
 	r.pass(t.Context())
 	r.pass(t.Context())
 	if _, err := os.Stat(filepath.Join(dir, "orders-security.log.1"+securitylog.PackedSuffix)); err != nil {

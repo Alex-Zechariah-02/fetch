@@ -46,7 +46,7 @@ func TestArchiveLinkParentKeepsRotatedFile(t *testing.T) {
 	}
 	s := cfg.storage
 	s.Archive = filepath.Join(live, "link") + string(filepath.Separator) + ".."
-	r := newArchiver(l, s, cfg.pause)
+	r := newArchiver(l, s)
 	r.pass(t.Context())
 	file, err := os.Open(filepath.Join(other, "orders-security.log.1"+securitylog.PackedSuffix))
 	if err != nil {

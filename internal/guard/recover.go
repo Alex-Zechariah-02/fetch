@@ -34,16 +34,12 @@ var errFolderFull = errors.New("security log folder full; move rotated files awa
 
 // trouble is the writer's recovery state; only the writer uses it.
 type trouble struct {
-	refuse           bool      // never delete; a full folder refuses records
-	reason           string    // why the log went down: sync_failed or storage_space
-	since            time.Time // when it went down
-	tried            time.Time // the last attempt to write again
-	suspect          string    // the replaced file's rotated name
-	suspectEnd       int64     // the end of its last synced batch
-	fresh            bool      // the active file was opened by a recovery and holds nothing synced
-	reservePath      string    // the general reserve file ("" for none)
-	evictReservePath string    // the eviction reserve file ("" for none)
-	lastName         time.Time // the time in the last rotated name, which only rises
+	reason     string    // why the log went down: sync_failed or storage_space
+	since      time.Time // when it went down
+	tried      time.Time // the last attempt to write again
+	suspect    string    // the replaced file's rotated name
+	suspectEnd int64     // the end of its last synced batch
+	fresh      bool      // the active file was opened by a recovery and holds nothing synced
 }
 
 // fail refuses the batch whose write failed with err: for want of space the

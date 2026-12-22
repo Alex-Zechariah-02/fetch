@@ -6,7 +6,6 @@ package guard
 import (
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,17 +19,17 @@ func TestReleaseStampsPauseBeforeReserveGoes(t *testing.T) {
 		if err := securitylog.MakeReserve(path, 4096); err != nil {
 			t.Fatal(err)
 		}
-		var released atomic.Pointer[time.Time]
+		f := &reserveFile{path: path, label: "reserve"}
 		seen := make(chan *time.Time, 1)
 		go func() {
 			for {
 				if _, err := os.Stat(path); err != nil {
-					seen <- released.Load()
+					seen <- f.released.Load()
 					return
 				}
 			}
 		}()
-		if !release(path, &released, "reserve") {
+		if !f.release() {
 			t.Fatalf("round %d: the reserve was not released", round)
 		}
 		if at := <-seen; at == nil {

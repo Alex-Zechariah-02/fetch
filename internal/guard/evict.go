@@ -10,12 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"strings"
-	"sync/atomic"
-	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -24,19 +19,18 @@ import (
 // failure, or the eviction failure that ends the pass, is returned so the pass
 // prints it; the next pass retries.
 func (r *archiver) trim(ctx context.Context) error {
-	rotation := r.log.rotation.Load()
-	if rotation%2 != 0 {
+	var files []securitylog.File
+	var listErr error
+	active, ok := r.log.written.steady(func() {
+		files, listErr = r.listed()
+	})
+	if listErr != nil {
+		return fmt.Errorf("security log files not listed for eviction yet: %w", listErr)
+	}
+	if !ok {
 		return nil
 	}
-	files, err := r.listed()
-	active := r.log.written.Load()
-	if err != nil {
-		return fmt.Errorf("security log files not listed for eviction yet: %w", err)
-	}
-	if r.log.rotation.Load() != rotation {
-		return nil
-	}
-	_, err = securitylog.Trim(ctx, files, securitylog.Pass{
+	_, err := securitylog.Trim(ctx, files, securitylog.Pass{
 		Rules: []securitylog.Rule{
 			{Reason: "archive_budget", Pick: func(c []securitylog.File, kept func(bool) int64) securitylog.Choice {
 				return r.overArchive(c, r.spaceSeen, kept(true))
@@ -169,89 +163,4 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 		r.pressure.Add(1)
 	}
 	return syncDir(f.Dir)
-}
-
-// reserveName is the reserve file of the active file: <stem>.reserve.
-func reserveName(active string) string {
-	return strings.TrimSuffix(active, filepath.Ext(active)) + ".reserve"
-}
-
-// evictReserveName is the eviction reserve file: <stem>.evict.reserve.
-func evictReserveName(active string) string {
-	return strings.TrimSuffix(active, filepath.Ext(active)) + ".evict.reserve"
-}
-
-// keepReserve makes each reserve file when it is missing and the disk has
-// room for it above the threshold, reporting the sum of both in r.held.
-func (r *archiver) keepReserve() {
-	var held int64
-	for _, item := range []struct {
-		path     string
-		size     int64
-		released *atomic.Pointer[time.Time]
-	}{
-		{r.log.reservePath, r.generalReserve, &r.released},
-		{r.log.evictReservePath, r.evictReserve, &r.evictReleased},
-	} {
-		if item.path == "" || item.size <= 0 {
-			continue
-		}
-		if info, err := os.Stat(item.path); err == nil {
-			held += info.Size()
-			continue
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "security log reserve %s not checked: %v\n", item.path, err)
-			continue
-		}
-		if at := item.released.Load(); at != nil && time.Since(*at) < r.pause {
-			continue
-		}
-		if d, err := securitylog.DiskOf(r.live); err != nil || d.Below(r.minFree, 0) || (d.Total > 0 && d.Free < 2*r.reserve) {
-			continue
-		}
-		if err := securitylog.MakeReserve(item.path, item.size); err != nil {
-			fmt.Fprintf(os.Stderr, "security log reserve not made yet: %v\n", err)
-			continue
-		}
-		held += item.size
-	}
-	r.held.Store(held)
-}
-
-// release starts the refill pause before unlink makes the reserve absent.
-func release(path string, released *atomic.Pointer[time.Time], label string) bool {
-	removed, err := securitylog.RemoveReserve(path, released)
-	if err != nil && !removed {
-		fmt.Fprintf(os.Stderr, "security log %s not released yet: %v\n", label, err)
-		return false
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "security log %s folder sync failed: %v\n", label, err)
-	}
-	return removed
-}
-
-// releaseReserve deletes the reserve file so a write that met no space can
-// be tried again; only the writer calls it.
-func (l *securityLog) releaseReserve() bool {
-	var released *atomic.Pointer[time.Time]
-	if l.archive != nil {
-		released = &l.archive.released
-	}
-	if !release(l.reservePath, released, "reserve") {
-		return false
-	}
-	fmt.Fprintf(os.Stderr, "security log reserve released: the disk is full; the oldest files are evicted to make room\n")
-	l.archive.signal()
-	return true
-}
-
-// releaseEvictReserve deletes the eviction reserve file and syncs its folder
-// so an eviction record can be written while the log is in noSpace.
-func (l *securityLog) releaseEvictReserve() bool {
-	var released *atomic.Pointer[time.Time]
-	if l.archive != nil {
-		released = &l.archive.evictReleased
-	}
-	return release(l.evictReservePath, released, "eviction reserve")
 }

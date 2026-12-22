@@ -32,29 +32,18 @@ type archiver struct {
 	live, dir             string
 	budget                int64
 	minFree               float64
-	reserve               int64
-	generalReserve        int64
-	evictReserve          int64
 	wake, done            chan struct{}
 	cancel                context.CancelFunc
-	spaceSeen             uint64                    // the spaceFails count last answered by an eviction; archiver only
-	released              atomic.Pointer[time.Time] // when the writer last released the general reserve
-	evictReleased         atomic.Pointer[time.Time] // when the writer last released the eviction reserve
-	pause                 time.Duration             // how long a reserve is not made again after release
+	spaceSeen             uint64 // the spaceFails count last answered by an eviction; archiver only
 	usable                atomic.Bool
 	stored, waiting, held atomic.Int64
 	free                  atomic.Pointer[freeSpace] // the last disk reading; nil before the first
 	evictions, pressure   atomic.Int64
 }
 
-func newArchiver(l *securityLog, s Storage, pause time.Duration) *archiver {
-	general, evict := securitylog.SplitReserve(s.Reserve)
+func newArchiver(l *securityLog, s Storage) *archiver {
 	r := &archiver{log: l, live: filepath.Dir(l.path), dir: s.Archive, budget: s.ArchiveBytes, minFree: float64(s.MinFree) / 100,
-		reserve: s.Reserve, generalReserve: general, evictReserve: evict, pause: pause, wake: make(chan struct{}, 1), done: make(chan struct{})}
-	if s.Reserve > 0 {
-		l.reservePath = reserveName(l.path)
-		l.evictReservePath = evictReserveName(l.path)
-	}
+		wake: make(chan struct{}, 1), done: make(chan struct{})}
 	r.usable.Store(true)
 	return r
 }

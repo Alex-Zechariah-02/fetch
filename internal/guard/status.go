@@ -28,15 +28,15 @@ func (g *Guard) Status(w http.ResponseWriter, _ *http.Request) {
 		"blocked_accounts":   len(*g.blocked.Load()),
 	}
 	if r := g.log.archive; r != nil {
-		fields["log_archive_ok"] = r.usable.Load()
-		fields["log_archive_bytes"] = r.stored.Load()
-		fields["log_archive_budget_bytes"] = r.budget
-		fields["log_pending_files"] = r.waiting.Load()
-		log, archive := r.free.Load().bytes()
-		fields["log_free_bytes"] = map[string]int64{"log": log, "archive": archive}
-		fields["log_reserve_bytes"] = r.held.Load()
-		fields["log_evictions"] = r.evictions.Load()
-		fields["log_pressure_evictions"] = r.pressure.Load()
+		s := r.status()
+		fields["log_archive_ok"] = s.usable
+		fields["log_archive_bytes"] = s.stored
+		fields["log_archive_budget_bytes"] = s.budget
+		fields["log_pending_files"] = s.waiting
+		fields["log_free_bytes"] = map[string]int64{"log": s.freeLog, "archive": s.freeArchive}
+		fields["log_reserve_bytes"] = s.held
+		fields["log_evictions"] = s.evictions
+		fields["log_pressure_evictions"] = s.pressure
 	}
 	data, err := json.Marshal(fields)
 	if err != nil {

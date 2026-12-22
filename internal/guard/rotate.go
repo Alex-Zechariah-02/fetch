@@ -117,13 +117,13 @@ func (l *securityLog) setAside() (string, error) {
 			return "", err
 		}
 		if !taken {
-			l.rotation.Add(1)
-			err := rename(l.path, name)
-			if err == nil {
+			err := l.written.rotate(func() error {
+				if err := rename(l.path, name); err != nil {
+					return err
+				}
 				l.size, l.filled = 0, 0
-				l.written.Store(0)
-			}
-			l.rotation.Add(1)
+				return nil
+			})
 			if err != nil {
 				return "", err
 			}

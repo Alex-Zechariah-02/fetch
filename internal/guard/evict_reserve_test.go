@@ -176,9 +176,8 @@ func TestKeepReserveCountsExistingFileSize(t *testing.T) {
 	if err := os.WriteFile(path, []byte("12345678901234567"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	log := &securityLog{}
-	log.reservePath = path
-	r := &archiver{log: log, live: dir, generalReserve: 4096}
+	log := &securityLog{reserves: &reserves{general: reserveFile{path: path, size: 4096}}}
+	r := &archiver{log: log, live: dir}
 	r.keepReserve()
 	if got := r.held.Load(); got != 17 {
 		t.Fatalf("log_reserve_bytes = %d, want the file's 17 bytes", got)
@@ -189,8 +188,7 @@ func TestKeepReserveCountsExistingFileSize(t *testing.T) {
 func TestReleaseReserveReportsRemoveError(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "orders-security.reserve")
-	l := &securityLog{}
-	l.reservePath = path
+	l := &securityLog{reserves: &reserves{general: reserveFile{path: path, label: "reserve"}}}
 	output := captureStderr(t, func() {
 		if l.releaseReserve() {
 			t.Error("a missing reserve released")

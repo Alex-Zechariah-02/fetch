@@ -24,7 +24,7 @@ func TestRefuseArchiveHonorsBudgetWithinOnePass(t *testing.T) {
 	for i := 1; i <= 2; i++ {
 		writeRotation(t, dir, fmt.Sprintf("orders-security.log.%d", i))
 	}
-	r := newArchiver(l, cfg.storage, cfg.pause)
+	r := newArchiver(l, cfg.storage)
 	r.dir = filepath.Join(dir, "archive")
 	r.pass(t.Context())
 	if got := r.stored.Load(); got <= 0 || got > r.budget {
@@ -97,7 +97,7 @@ func TestUnreadableArchiveKeepsLocalMaintenance(t *testing.T) {
 	writeRotation(t, dir, "orders-security.log.1")
 	s := cfg.storage
 	s.Archive = blocked
-	r := newArchiver(l, s, cfg.pause)
+	r := newArchiver(l, s)
 	r.pass(t.Context())
 	if r.usable.Load() {
 		t.Fatal("unreadable archive still marked usable")

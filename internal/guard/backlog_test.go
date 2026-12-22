@@ -31,7 +31,7 @@ func TestMeasureCountsPackedBacklogAndArchivedBytes(t *testing.T) {
 	}
 	cfg := logSettings(Storage{Archive: archive, Refuse: true, ArchiveBytes: info.Size() - 1})
 	l := newLog(filepath.Join(live, LogFile("orders")), cfg)
-	r := newArchiver(l, cfg.storage, cfg.pause)
+	r := newArchiver(l, cfg.storage)
 	if err := r.measureArchive(); err != nil {
 		t.Fatal(err)
 	}

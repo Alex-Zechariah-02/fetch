@@ -222,9 +222,9 @@ func TestLogReserve(t *testing.T) {
 	cfg.pause = 0
 	l, _ := archived(t, cfg)
 	defer l.close()
-	waitUntil(t, "the reserve", func() bool { _, err := os.Stat(l.reservePath); return err == nil })
+	waitUntil(t, "the reserve", func() bool { _, err := os.Stat(l.reserves.general.path); return err == nil })
 	if !l.releaseReserve() || l.releaseReserve() {
 		t.Fatal("the reserve was not released exactly once")
 	}
-	waitUntil(t, "the reserve made again", func() bool { _, err := os.Stat(l.reservePath); return err == nil })
+	waitUntil(t, "the reserve made again", func() bool { _, err := os.Stat(l.reserves.general.path); return err == nil })
 }
