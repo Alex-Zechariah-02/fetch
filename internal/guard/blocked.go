@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 // setBlocked replaces the blocked list as a whole.
@@ -34,7 +36,7 @@ func blockedSet(subjects []string) (map[string]bool, error) {
 	}
 	list := make(map[string]bool, len(subjects))
 	for _, subject := range subjects {
-		if !SubjectID(subject) {
+		if !policy.IsSubjectID(subject) {
 			return nil, errors.New("a blocked account ID is invalid")
 		}
 		list[subject] = true

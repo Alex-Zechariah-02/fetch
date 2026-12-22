@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 type inventory struct {
@@ -85,7 +87,7 @@ func publicItem(stock stockItem) Item {
 	return item
 }
 func ownsMerchant(r *http.Request, merchant string) bool {
-	user, found := userByID(r.Header.Get("X-Gateway-Subject"))
+	user, found := userByID(r.Header.Get(policy.SubjectHeader))
 	return found && hasRole(r, "MERCHANT") && user.Merchant != nil && *user.Merchant == merchant
 }
 
@@ -233,7 +235,7 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 	}
 	if id, ok := oneID(path, "/inventory/stock/"); ok && (r.Method == http.MethodGet || r.Method == http.MethodPatch) {
 		stock := d.item(id)
-		if stock == nil || r.Header.Get("X-Gateway-Subject") == "" {
+		if stock == nil || r.Header.Get(policy.SubjectHeader) == "" {
 			return notFound()
 		}
 		// Authorization is the gateway's decision, including temporary grants.

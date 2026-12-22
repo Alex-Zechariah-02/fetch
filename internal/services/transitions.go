@@ -6,10 +6,12 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 func seesOrder(r *http.Request, order Order) bool {
-	subject := r.Header.Get("X-Gateway-Subject")
+	subject := r.Header.Get(policy.SubjectHeader)
 	return hasRole(r, "SUPPORT") || hasRole(r, "OPERATIONS") ||
 		hasRole(r, "CUSTOMER") && order.Customer == subject ||
 		ownsMerchant(r, order.Merchant) ||
@@ -21,7 +23,7 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 	if order == nil {
 		return notFound()
 	}
-	subject := r.Header.Get("X-Gateway-Subject")
+	subject := r.Header.Get(policy.SubjectHeader)
 	want, next := "", ""
 	switch action {
 	case "accept", "ready":

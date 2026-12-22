@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	document "github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -28,14 +29,6 @@ import (
 const standaloneWarning = `STANDALONE: no gateway. Every request reaches the services unchecked, and any
 signed-in identity is believed without checking its token. Never use this
 mode to protect anything; run demo up without -standalone for that.`
-
-// The services read the caller from these headers. In this mode they come
-// only from the token's unverified claims, never the client.
-const (
-	subjectHeader    string = "X-Gateway-Subject"
-	rolesHeader      string = "X-Gateway-Roles"
-	generationHeader string = "X-Gateway-Generation"
-)
 
 // runStandalone starts the services and Accounts with the files in dir,
 // serves the shop in shop and the API paths on the data-plane address, and
@@ -164,9 +157,9 @@ func apiOf(path string) string {
 // roles claims, read WITHOUT verifying the token: whatever a token claims is
 // believed. A request without a readable token carries no identity.
 func copyIdentity(r *http.Request) {
-	r.Header.Del(subjectHeader)
-	r.Header.Del(rolesHeader)
-	r.Header.Del(generationHeader)
+	r.Header.Del(document.SubjectHeader)
+	r.Header.Del(document.RolesHeader)
+	r.Header.Del(document.GenerationHeader)
 	value, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !found {
 		return
@@ -182,8 +175,8 @@ func copyIdentity(r *http.Request) {
 	if token.UnsafeClaimsWithoutVerification(&claims) != nil || claims.Subject == "" {
 		return
 	}
-	r.Header.Set(subjectHeader, claims.Subject)
-	r.Header.Set(rolesHeader, strings.Join(claims.Roles, ","))
+	r.Header.Set(document.SubjectHeader, claims.Subject)
+	r.Header.Set(document.RolesHeader, strings.Join(claims.Roles, ","))
 }
 
 // upStandalone is demo up -standalone: it builds the services, Accounts and

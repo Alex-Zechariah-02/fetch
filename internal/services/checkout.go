@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"slices"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 func inventoryUnavailable() result {
@@ -19,7 +21,7 @@ func inventoryUnavailable() result {
 }
 
 func (d *orders) create(r *http.Request, body []byte) result {
-	subject := r.Header.Get("X-Gateway-Subject")
+	subject := r.Header.Get(policy.SubjectHeader)
 	if _, found := d.wallets[subject]; !found || !hasRole(r, "CUSTOMER") {
 		return notFound()
 	}
@@ -130,7 +132,7 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 	if !validOrderRequest(request) {
 		return failure(http.StatusBadRequest, "invalid_request", "Check the items, delivery address and payment choice.", "")
 	}
-	subject := r.Header.Get("X-Gateway-Subject")
+	subject := r.Header.Get(policy.SubjectHeader)
 	// Each attempt reserves under its own identity: a failed attempt's
 	// reservation is released and its identity stays refused in Inventory
 	// (so a delayed request cannot reserve again), and a retry with the same
@@ -188,7 +190,7 @@ func (d *orders) record(r *http.Request, request orderRequest, reserved reservat
 			return inventoryUnavailable()
 		}
 	}
-	subject := r.Header.Get("X-Gateway-Subject")
+	subject := r.Header.Get(policy.SubjectHeader)
 	fee, _ := d.fee(subject, reserved.Merchant)
 	total := reserved.Subtotal + fee
 	if request.Payment == paymentWallet && d.wallets[subject] < total {

@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Alex-Zechariah-02/fetch/internal/guard"
+	document "github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
@@ -42,7 +42,7 @@ func token(args []string) error {
 	if err = checkDemo(dir); err != nil {
 		return err
 	}
-	if !guard.SubjectID(*subject) || *ttl != maxTokenTTL {
+	if !document.IsSubjectID(*subject) || *ttl != maxTokenTTL {
 		return fmt.Errorf("use a seeded subject and the fixed %v lifetime", maxTokenTTL)
 	}
 	compact, expires, err := accountToken(*subject)

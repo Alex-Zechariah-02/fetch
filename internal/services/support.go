@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 type Message struct {
@@ -109,10 +111,10 @@ func (d *support) find(id string) *Ticket {
 	return nil
 }
 func seesTicket(r *http.Request, ticket Ticket) bool {
-	return hasRole(r, "SUPPORT") || hasRole(r, "CUSTOMER") && ticket.Customer == r.Header.Get("X-Gateway-Subject")
+	return hasRole(r, "SUPPORT") || hasRole(r, "CUSTOMER") && ticket.Customer == r.Header.Get(policy.SubjectHeader)
 }
 func (d *support) handle(r *http.Request, body []byte) result {
-	subject := r.Header.Get("X-Gateway-Subject")
+	subject := r.Header.Get(policy.SubjectHeader)
 	if subject == "" {
 		return notFound()
 	}

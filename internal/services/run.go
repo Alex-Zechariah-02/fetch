@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
 
 // InternalHost is where the services call each other in plain HTTP, at
@@ -20,10 +22,8 @@ var InternalHost = netip.AddrFrom4([4]byte{127, 0, 0, 1})
 
 var errTLSLoopback = errors.New("TLS takes another address than 127.0.0.1, where the services call each other")
 
-const internalPrefix = "/internal/"
-
 func isInternal(path string) bool {
-	return strings.HasPrefix(path, internalPrefix)
+	return strings.HasPrefix(path, guard.InternalPrefix)
 }
 
 // internal serves only the /internal/ endpoints, each still requiring the

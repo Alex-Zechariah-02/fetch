@@ -109,7 +109,7 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	kidMax := strings.Repeat("k", MaxKid)
+	kidMax := strings.Repeat("k", policy.MaxIDLength)
 	keys := map[string]*rsa.PublicKey{"k1": &key.PublicKey, kidMax: &key.PublicKey}
 	now := time.Now()
 
@@ -136,7 +136,7 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 		{"wrong alg", `{"alg":"ES256","kid":"k1"}`, "unsupported_header"},
 		{"empty kid", `{"alg":"RS256","kid":""}`, "unsupported_header"},
 		{"64-byte kid accepted", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, kidMax), ""},
-		{"65-byte kid refused", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, strings.Repeat("k", MaxKid+1)), "unsupported_header"},
+		{"257-byte kid refused", fmt.Sprintf(`{"alg":"RS256","kid":%q}`, strings.Repeat("k", policy.MaxTrustValue+1)), "unsupported_header"},
 	} {
 		gotKid, reason := checkHeader(b64(tc.hdr))
 		if reason != tc.want {
@@ -167,12 +167,12 @@ func TestTokenHeaderAndClaimRefusals(t *testing.T) {
 		{"non-numeric exp", claim("cust-001", "soon"), now, "invalid_claims"},
 		{"negative exp", claim("cust-001", -1), now, "invalid_claims"},
 		{"zero exp within leeway", claim("cust-001", 0), time.Unix(0, 0), ""},
-		{"max numericDate exp", claim("cust-001", maxNumericDate), now, ""},
-		{"above max numericDate exp", claim("cust-001", float64(maxNumericDate)+1), now, "invalid_claims"},
+		{"max numericDate exp", claim("cust-001", policy.MaxNumericDate), now, ""},
+		{"above max numericDate exp", claim("cust-001", float64(policy.MaxNumericDate)+1), now, "invalid_claims"},
 		{"fractional exp preserved", []byte(fmt.Sprintf(`{"iss":"%s","aud":"%s","sub":"cust-001","exp":1000.9}`, Issuer, Audience)), time.Unix(1060, 500_000_000), ""},
 		{"empty subject", claim("", expFuture), now, "invalid_claims"},
-		{"subject at max length", claim(strings.Repeat("a", MaxSubject), expFuture), now, ""},
-		{"subject over max length", claim(strings.Repeat("a", MaxSubject+1), expFuture), now, "invalid_claims"},
+		{"subject at max length", claim(strings.Repeat("a", policy.MaxSubjectLength), expFuture), now, ""},
+		{"subject over max length", claim(strings.Repeat("a", policy.MaxSubjectLength+1), expFuture), now, "invalid_claims"},
 		{"subject with space", claim("a b", expFuture), now, "invalid_claims"},
 		{"subject with DEL", claim("a\x7fb", expFuture), now, "invalid_claims"},
 		{"subject boundary bang 0x21", claim("!", expFuture), now, ""},

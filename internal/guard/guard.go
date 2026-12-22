@@ -32,9 +32,9 @@ const (
 	// maxBlocked is far above the demo's accounts and bounds the set every
 	// request is checked against.
 	maxBlocked = 10000
-	// maxBlockedBytes fits maxBlocked IDs of maxSubject bytes, each quoted
-	// and followed by a comma, inside the brackets.
-	maxBlockedBytes = maxBlocked*(MaxSubject+3) + 2
+	// maxBlockedBytes fits maxBlocked IDs of policy.MaxSubjectLength bytes,
+	// each quoted and followed by a comma, inside the brackets.
+	maxBlockedBytes = maxBlocked*(policy.MaxSubjectLength+3) + 2
 	// maxInFlight is the gateway's default data.max_in_flight: past it a
 	// request is refused 503 before its token is checked, so excess load
 	// costs as little as possible.
@@ -137,6 +137,9 @@ func (g *Guard) Close() error {
 	return g.closeError
 }
 
+// InternalPrefix is the path prefix of the calls between services.
+const InternalPrefix = "/internal/"
+
 // Wrap returns next behind every check. /internal/ calls between services
 // pass straight through: the caller's key is their control, as in every mode.
 // Identity headers are discarded on every path first: only the guard sets
@@ -144,11 +147,11 @@ func (g *Guard) Close() error {
 func (g *Guard) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for name := range r.Header {
-			if strings.HasPrefix(name, "X-Gateway-") {
+			if strings.HasPrefix(name, policy.GatewayPrefix) {
 				r.Header.Del(name)
 			}
 		}
-		if strings.HasPrefix(r.URL.Path, "/internal/") {
+		if strings.HasPrefix(r.URL.Path, InternalPrefix) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -266,8 +269,8 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	}
 	r.Header.Set("X-Request-Id", c.record.RequestID)
 	if !rule.Public() {
-		r.Header.Set("X-Gateway-Subject", c.record.Subject)
-		r.Header.Set("X-Gateway-Roles", strings.Join(c.record.Roles, ","))
+		r.Header.Set(policy.SubjectHeader, c.record.Subject)
+		r.Header.Set(policy.RolesHeader, strings.Join(c.record.Roles, ","))
 	}
 	recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 	// A handler that panics still gets its outcome: decision failed, 500

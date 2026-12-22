@@ -8,13 +8,15 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 const (
 	// maxCounters bounds the table as the gateway's default rate_counters
 	// does; a full table of live counters refuses new keys instead of
 	// forgetting admitted requests.
-	maxCounters = 32768
+	maxCounters = policy.DefaultRateCounters
 	// sweepEvery admissions, up to sweepEvery counters whose estimate is zero
 	// are removed: often enough that expired counters never fill the table,
 	// and bounded so a burst that expired together never stalls one request.

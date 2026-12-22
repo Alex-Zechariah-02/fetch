@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 	"golang.org/x/crypto/argon2"
@@ -166,7 +167,7 @@ func (d *accounts) handle(r *http.Request, body []byte) result {
 		if len(body) != 0 {
 			return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
 		}
-		i, found := d.byID[r.Header.Get("X-Gateway-Subject")]
+		i, found := d.byID[r.Header.Get(policy.SubjectHeader)]
 		if !found {
 			return failure(http.StatusUnauthorized, "unauthenticated", "A valid signed-in account is required.", "")
 		}

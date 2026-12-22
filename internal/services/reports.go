@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 type reports struct {
@@ -108,7 +110,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 	if r.Method != http.MethodGet {
 		return notFound()
 	}
-	if r.Header.Get("X-Gateway-Subject") == "" {
+	if r.Header.Get(policy.SubjectHeader) == "" {
 		return notFound()
 	}
 	q, ok := query(r, "from", "to", "limit")
@@ -140,7 +142,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 	}
 	merchantID := ""
 	if r.URL.Path == "/reports/merchant" {
-		user, found := userByID(r.Header.Get("X-Gateway-Subject"))
+		user, found := userByID(r.Header.Get(policy.SubjectHeader))
 		if !found || !hasRole(r, "MERCHANT") || user.Merchant == nil {
 			return notFound()
 		}

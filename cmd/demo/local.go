@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	document "github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
@@ -95,7 +96,7 @@ func block(args []string) (err error) {
 	if err := set.Parse(args); err != nil {
 		return err
 	}
-	if !*local || set.NArg() != 1 || !guard.SubjectID(set.Arg(0)) {
+	if !*local || set.NArg() != 1 || !document.IsSubjectID(set.Arg(0)) {
 		return errors.New("use: demo block -local [-home H] [-unblock] ACCOUNT")
 	}
 	homeDir, err := homeFolder(*home)

@@ -27,13 +27,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 	"github.com/go-jose/go-jose/v4"
 	josejson "github.com/go-jose/go-jose/v4/json"
 )
 
 const (
-	assertionHeader = "X-Gateway-Assertion"
+	assertionHeader = policy.AssertionHeader
 	// maxAssertion bounds the header before any parsing.
 	maxAssertion = 4096
 	// assertionLeeway is the clock difference tolerated between the gateway
@@ -244,7 +245,7 @@ func (a *assertions) check(r *http.Request, now time.Time) bool {
 // replaces the plain identity headers with the assertion's account and
 // roles, so the handlers read only verified values.
 func (a *assertions) admit(r *http.Request, now time.Time) error {
-	values := r.Header.Values(assertionHeader)
+	values := r.Header.Values(policy.AssertionHeader)
 	if len(values) != 1 || len(values[0]) > maxAssertion {
 		return fmt.Errorf("no single assertion of at most %d bytes", maxAssertion)
 	}
@@ -276,11 +277,11 @@ func (a *assertions) admit(r *http.Request, now time.Time) error {
 	if claims.IssuedAt == 0 || issued.After(now.Add(assertionLeeway)) || !now.Before(expires.Add(assertionLeeway)) || !expires.After(issued) || expires.Sub(issued) > maxAssertionLife {
 		return errors.New("expired, not yet valid or living too long")
 	}
-	r.Header.Del("X-Gateway-Subject")
-	r.Header.Del("X-Gateway-Roles")
+	r.Header.Del(policy.SubjectHeader)
+	r.Header.Del(policy.RolesHeader)
 	if claims.Subject != "" {
-		r.Header.Set("X-Gateway-Subject", claims.Subject)
-		r.Header.Set("X-Gateway-Roles", strings.Join(claims.Roles, ","))
+		r.Header.Set(policy.SubjectHeader, claims.Subject)
+		r.Header.Set(policy.RolesHeader, strings.Join(claims.Roles, ","))
 	}
 	return nil
 }

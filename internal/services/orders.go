@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"sync"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 type Address struct {
@@ -212,7 +214,7 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 		return notFound()
 	}
 	path := r.URL.Path
-	subject := r.Header.Get("X-Gateway-Subject")
+	subject := r.Header.Get(policy.SubjectHeader)
 	if path == "/orders/wallet" {
 		if _, ok := query(r); !ok {
 			return invalidQuery()

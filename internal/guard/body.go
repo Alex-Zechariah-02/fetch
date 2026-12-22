@@ -8,8 +8,6 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/policy"
 )
@@ -76,7 +74,7 @@ func readBody(r *http.Request, body []byte, rule *rule) *refusal {
 	if !policy.IsJSONMedia(r.Header.Values("Content-Type")) {
 		return &refusal{http.StatusUnsupportedMediaType, codeMediaType, "media_type", stageBody}
 	}
-	if !identityEncoding(r.Header.Values("Content-Encoding")) {
+	if !policy.IdentityCoded(r.Header.Values("Content-Encoding")) {
 		return &refusal{http.StatusUnsupportedMediaType, codeMediaType, "content_encoding", stageBody}
 	}
 	document, reason := policy.DecodeJSON(body)
@@ -94,43 +92,4 @@ func readBody(r *http.Request, body []byte, rule *rule) *refusal {
 	r.ContentLength = int64(len(body))
 	r.TransferEncoding = nil
 	return nil
-}
-
-func identityEncoding(fields []string) bool {
-	if len(fields) == 0 {
-		return true
-	}
-	return len(fields) == 1 && strings.EqualFold(strings.TrimSpace(fields[0]), "identity")
-}
-
-// LoneSurrogate reports a \u escape of a UTF-16 surrogate that is not part of
-// a high-low pair: valid JSON syntax that encodes no character, which
-// decoders replace, keep or refuse differently.
-func LoneSurrogate(data []byte) bool {
-	surrogate := func(i int) (rune, bool) {
-		if i+6 > len(data) || data[i] != '\\' || data[i+1] != 'u' {
-			return 0, false
-		}
-		code, err := strconv.ParseUint(string(data[i+2:i+6]), 16, 16)
-		return rune(code), err == nil && code >= 0xd800 && code <= 0xdfff
-	}
-	for i := 0; i < len(data); i++ {
-		if data[i] != '\\' {
-			continue
-		}
-		code, found := surrogate(i)
-		switch {
-		case !found:
-			i++ // skip the escaped character, which may be a backslash
-		case code >= 0xdc00:
-			return true
-		default:
-			low, ok := surrogate(i + 6)
-			if !ok || low < 0xdc00 {
-				return true
-			}
-			i += 11
-		}
-	}
-	return false
 }

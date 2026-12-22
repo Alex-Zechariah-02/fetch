@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Alex-Zechariah-02/apiward/policy"
-	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
 
 func decodeBody(r *http.Request, body []byte, limit int, value any) *result {
@@ -28,8 +27,8 @@ func decodeBody(r *http.Request, body []byte, limit int, value any) *result {
 		return &v
 	}
 	// The member names are checked by one token walk before the typed decode:
-	// no repeated or uppercase names, no null, at most maxDepth levels.
-	if !utf8.Valid(body) || guard.LoneSurrogate(body) || !strictObject(body) {
+	// no repeated or uppercase names, no null, at most policy.MaxJSONDepth levels.
+	if !utf8.Valid(body) || policy.HasLoneSurrogate(body) || !strictObject(body) {
 		v := failure(http.StatusBadRequest, "invalid_request", "The JSON request is invalid.", "")
 		return &v
 	}
@@ -46,13 +45,10 @@ func decodeBody(r *http.Request, body []byte, limit int, value any) *result {
 	return nil
 }
 
-// maxDepth bounds a request document's nesting.
-const maxDepth = 16
-
 // strictObject reports that data is one JSON object whose member names, at
 // every level, are lowercase letters, digits and underscores, never repeated
-// within an object, with no null value and at most maxDepth levels: the
-// service contracts' names only, and one meaning for every reader.
+// within an object, with no null value and at most policy.MaxJSONDepth levels:
+// the service contracts' names only, and one meaning for every reader.
 func strictObject(data []byte) bool {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
@@ -87,14 +83,14 @@ func strictObject(data []byte) bool {
 		}
 		switch token {
 		case json.Delim('{'):
-			if len(names) >= maxDepth {
+			if len(names) >= policy.MaxJSONDepth {
 				return false
 			}
 			names = append(names, []string{})
 			expectName = true
 			continue
 		case json.Delim('['):
-			if len(names) >= maxDepth {
+			if len(names) >= policy.MaxJSONDepth {
 				return false
 			}
 			names = append(names, nil)
@@ -154,7 +150,7 @@ func length(value string, min, max int) bool {
 // hasRole reports role in the comma-separated roles header, without
 // splitting it into a new slice.
 func hasRole(r *http.Request, role string) bool {
-	rest := r.Header.Get("X-Gateway-Roles")
+	rest := r.Header.Get(policy.RolesHeader)
 	for rest != "" {
 		var name string
 		name, rest, _ = strings.Cut(rest, ",")

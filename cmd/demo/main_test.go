@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Alex-Zechariah-02/fetch/internal/guard"
+	policydoc "github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 // decoded is the part of a policy document these tests compare.
@@ -89,17 +89,17 @@ func TestDenyAllDeniesEverything(t *testing.T) {
 
 func TestValidSubject(t *testing.T) {
 	for subject, want := range map[string]bool{
-		"staff-01":                              true,
-		"":                                      false,
-		"has space":                             false,
-		"tab\there":                             false,
-		strings.Repeat("a", guard.MaxSubject+1): false,
-		"é":                                     false,
-		"x" + string(rune(0x7f)):                false,
-		strings.Repeat("a", guard.MaxSubject):   true,
+		"staff-01":  true,
+		"":          false,
+		"has space": false,
+		"tab\there": false,
+		strings.Repeat("a", policydoc.MaxSubjectLength+1): false,
+		"é":                      false,
+		"x" + string(rune(0x7f)): false,
+		strings.Repeat("a", policydoc.MaxSubjectLength): true,
 	} {
-		if guard.SubjectID(subject) != want {
-			t.Errorf("guard.SubjectID(%q) = %v", subject, !want)
+		if policydoc.IsSubjectID(subject) != want {
+			t.Errorf("policydoc.IsSubjectID(%q) = %v", subject, !want)
 		}
 	}
 }

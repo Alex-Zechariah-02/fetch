@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 // A list of maxBlocked IDs of the longest allowed length is taken as a
@@ -41,7 +43,7 @@ func TestBlockedListBounds(t *testing.T) {
 	g := &Guard{api: "orders", log: log, table: table, roles: []string{"reader"}, limiter: newLimiter(), keys: map[string]*rsa.PublicKey{"k1": &key.PublicKey}, blockedPath: filepath.Join(dir, BlockedFile)}
 	account := func(i int) string {
 		id := fmt.Sprintf("acct-%d-", i)
-		return id + strings.Repeat("x", MaxSubject-len(id))
+		return id + strings.Repeat("x", policy.MaxSubjectLength-len(id))
 	}
 	put := func(count int) int {
 		ids := make([]string, count)

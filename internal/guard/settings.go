@@ -59,6 +59,9 @@ func readKeys(path string) (map[string]*rsa.PublicKey, error) {
 	}
 	keys := map[string]*rsa.PublicKey{}
 	for _, key := range listed {
+		if !policy.IsID(key.Kid) {
+			return nil, fmt.Errorf("%s: the kid %q is not a key ID", KeysFile, key.Kid)
+		}
 		if _, exists := keys[key.Kid]; exists {
 			return nil, duplicateKeyError{id: key.Kid}
 		}

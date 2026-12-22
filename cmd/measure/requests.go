@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
 // condition is one way of reaching Orders. Without a token the caller's
@@ -34,8 +36,8 @@ func wallet(client *http.Client, c condition, subject string, clock sampleClock)
 	if c.protected() {
 		request.Header.Set("Authorization", "Bearer "+c.token)
 	} else {
-		request.Header.Set("X-Gateway-Subject", subject)
-		request.Header.Set("X-Gateway-Roles", "CUSTOMER")
+		request.Header.Set(policy.SubjectHeader, subject)
+		request.Header.Set(policy.RolesHeader, "CUSTOMER")
 	}
 	started, err := clock.read()
 	if err != nil {

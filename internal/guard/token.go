@@ -30,20 +30,6 @@ const (
 	Issuer = "fetch-accounts"
 	// Audience is the aud claim Accounts signs and the guard requires.
 	Audience = "fetch-gateway"
-	// MaxSubject is the longest sub claim, in bytes, the guard accepts.
-	MaxSubject = 128
-)
-
-const (
-	// 64 roles caps the sorting, logging and header building one token causes.
-	maxRoles = 64
-	maxRole  = 64
-	MaxKid   = 64
-	// Far-future exp and nbf values are refused, so a token's validity has a ceiling.
-	maxNumericDate = 253402300799 // 9999-12-31T23:59:59Z
-	// MinRSA is the smallest standard RSA key in bits; MaxRSA caps verify cost.
-	MinRSA = 2048
-	MaxRSA = 8192
 )
 
 // Key is a trusted Accounts signing key: its key ID and public key file.
@@ -59,7 +45,7 @@ type identity struct {
 	roles   []string
 }
 
-// parseKey reads an RSA public key of MinRSA to MaxRSA bits from PEM.
+// parseKey reads an RSA public key within the gateway's RSA bounds from PEM.
 func parseKey(data []byte) (*rsa.PublicKey, error) {
 	block, rest := pem.Decode(data)
 	if block == nil || block.Type != "PUBLIC KEY" || strings.TrimSpace(string(rest)) != "" {
@@ -70,8 +56,8 @@ func parseKey(data []byte) (*rsa.PublicKey, error) {
 		return nil, err
 	}
 	key, ok := parsed.(*rsa.PublicKey)
-	if !ok || key.N.BitLen() < MinRSA || key.N.BitLen() > MaxRSA {
-		return nil, fmt.Errorf("an RSA public key of %d to %d bits is required", MinRSA, MaxRSA)
+	if !ok || key.N.BitLen() < policy.MinRSABits || key.N.BitLen() > policy.MaxRSABits {
+		return nil, fmt.Errorf("an RSA public key of %d to %d bits is required", policy.MinRSABits, policy.MaxRSABits)
 	}
 	return key, nil
 }
@@ -152,7 +138,7 @@ func checkHeader(segment string) (string, string) {
 	}
 	kid, hasKid := header["kid"].(string)
 	alg, hasAlg := header["alg"].(string)
-	if !hasAlg || alg != string(jose.RS256) || !hasKid || kid == "" || len(kid) > MaxKid || !printableASCII(kid) {
+	if !hasAlg || alg != string(jose.RS256) || !hasKid || kid == "" || len(kid) > policy.MaxTrustValue || !printableASCII(kid) {
 		return "", "unsupported_header"
 	}
 	for name, value := range header {
@@ -182,15 +168,18 @@ func checkClaims(payload []byte, now time.Time) (identity, string) {
 		notBefore, validStart = numericDate(value)
 	}
 	claimed, hasIssuer := claims["iss"].(string)
-	roles, validRoles := roleClaim(claims)
 	switch {
-	case !hasSubject || !SubjectID(subject) || !hasExpiry || !validStart || !hasIssuer || !validRoles:
+	case !hasSubject || !policy.IsSubjectID(subject) || !hasExpiry || !validStart || !hasIssuer:
 		return identity{}, "invalid_claims"
 	case claimed != Issuer:
 		return identity{}, "wrong_issuer"
 	}
 	if reason := checkAudience(claims["aud"]); reason != "" {
 		return identity{}, reason
+	}
+	roles, validRoles := roleClaim(claims)
+	if !validRoles {
+		return identity{}, "invalid_claims"
 	}
 	// The gateway's default leeway for clock difference with the issuer, on
 	// both times, so built-in protection and the gateway accept the same tokens.
@@ -203,20 +192,21 @@ func checkClaims(payload []byte, now time.Time) (identity, string) {
 	return identity{subject: subject, roles: roles}, ""
 }
 
-// roleClaim reads the optional "roles" array: at most maxRoles identifiers.
+// roleClaim reads the optional "roles" array: at most policy.MaxTokenRoles
+// identifiers.
 func roleClaim(claims map[string]any) ([]string, bool) {
 	value, present := claims["roles"]
 	if !present {
 		return []string{}, true
 	}
 	items, ok := value.([]any)
-	if !ok || len(items) > maxRoles {
+	if !ok || len(items) > policy.MaxTokenRoles {
 		return nil, false
 	}
 	roles := []string{}
 	for _, item := range items {
 		role, ok := item.(string)
-		if !ok || !roleID(role) {
+		if !ok || !policy.IsID(role) {
 			return nil, false
 		}
 		roles = append(roles, role)
@@ -254,7 +244,7 @@ func checkAudience(value any) string {
 // fractional, to a time; any other JSON type is refused.
 func numericDate(value any) (time.Time, bool) {
 	seconds, ok := value.(float64)
-	if !ok || seconds < 0 || seconds > maxNumericDate {
+	if !ok || seconds < 0 || seconds > policy.MaxNumericDate {
 		return time.Time{}, false
 	}
 	whole := math.Floor(seconds)
@@ -264,31 +254,6 @@ func numericDate(value any) (time.Time, bool) {
 func printableASCII(value string) bool {
 	for i := 0; i < len(value); i++ {
 		if value[i] < 0x21 || value[i] > 0x7e {
-			return false
-		}
-	}
-	return true
-}
-
-// SubjectID reports whether id is 1 to MaxSubject printable ASCII characters
-// with no spaces, so a subject is safe to log and to pass on in a header.
-func SubjectID(id string) bool {
-	if id == "" || len(id) > MaxSubject {
-		return false
-	}
-	return printableASCII(id)
-}
-
-// roleID accepts 1 to 64 letters, digits, '.', '_' and '-', starting with a
-// letter or digit.
-func roleID(id string) bool {
-	if id == "" || len(id) > maxRole {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		alphanumeric := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
-		if !alphanumeric && (i == 0 || c != '.' && c != '_' && c != '-') {
 			return false
 		}
 	}

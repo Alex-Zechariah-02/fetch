@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"net"
@@ -121,11 +122,21 @@ func TestServiceSecuritySettings(t *testing.T) {
 			{"A", true},
 			{"Z", true},
 			{"@", false},
+			{"-a", false},
+			{".a", false},
 			{strings.Repeat("a", 64), true},
 			{strings.Repeat("a", 65), false},
 		} {
-			if got := validKid(tc.kid); got != tc.ok {
-				t.Errorf("validKid(%q) = %v, want %v", tc.kid, got, tc.ok)
+			document, err := json.Marshal(map[string]string{"kid": tc.kid, "private_key_file": filepath.Join(filepath.Dir(settings), "private.pem")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(settings, document, 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err = loadSigningKey(settings)
+			if (err == nil) != tc.ok {
+				t.Errorf("kid %q: err=%v, want ok=%v", tc.kid, err, tc.ok)
 			}
 		}
 	})

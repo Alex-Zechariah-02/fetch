@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Alex-Zechariah-02/fetch/internal/guard"
+	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 	"github.com/go-jose/go-jose/v4"
 )
@@ -88,12 +88,12 @@ func loadSigningKey(file string) (*signingKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !utf8.Valid(settingsData) || guard.LoneSurrogate(settingsData) || !strictObject(settingsData) {
+	if !utf8.Valid(settingsData) || policy.HasLoneSurrogate(settingsData) || !strictObject(settingsData) {
 		return nil, errors.New("invalid signing settings")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(settingsData))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&settings) != nil || !validKid(settings.Kid) || !filepath.IsAbs(settings.PrivateKeyFile) {
+	if decoder.Decode(&settings) != nil || !policy.IsID(settings.Kid) || !filepath.IsAbs(settings.PrivateKeyFile) {
 		return nil, errors.New("signing settings require a key ID and absolute private key file")
 	}
 	data, err := readBoundedFile(settings.PrivateKeyFile, trusted.Private)
@@ -122,24 +122,12 @@ func loadSigningKey(file string) (*signingKey, error) {
 	default:
 		return nil, errors.New("an RSA private key is required")
 	}
-	if key == nil || key.N.BitLen() < guard.MinRSA || key.N.BitLen() > guard.MaxRSA || key.Validate() != nil {
-		return nil, fmt.Errorf("an RSA private key of %d to %d bits is required", guard.MinRSA, guard.MaxRSA)
+	if key == nil || key.N.BitLen() < policy.MinRSABits || key.N.BitLen() > policy.MaxRSABits || key.Validate() != nil {
+		return nil, fmt.Errorf("an RSA private key of %d to %d bits is required", policy.MinRSABits, policy.MaxRSABits)
 	}
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", settings.Kid))
 	if err != nil {
 		return nil, err
 	}
 	return &signingKey{settings: settingsData, key: data, path: settings.PrivateKeyFile, signer: signer}, nil
-}
-func validKid(kid string) bool {
-	// 1 to guard.MaxKid letters, digits, _ - . : safe in a JWT header and accepted by built-in protection.
-	if len(kid) < 1 || len(kid) > guard.MaxKid {
-		return false
-	}
-	for _, c := range kid {
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
-			return false
-		}
-	}
-	return true
 }
