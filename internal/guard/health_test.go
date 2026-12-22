@@ -63,6 +63,52 @@ func TestLogHealthStaysUnavailableDuringFailedRecovery(t *testing.T) {
 	}
 }
 
+// A log that lost its active file to a full disk reopens it before the
+// recovery record, which keeps the storage_space reason.
+func TestSpaceRecoveryReopensMissingFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	l := newLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
+	if err := l.open(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if l.file != nil {
+			if err := l.file.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	if err := l.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	l.file = nil
+	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
+	if l.currentHealth() != healthNoSpace {
+		t.Fatal("a full disk did not move the log to healthNoSpace")
+	}
+	l.tried = time.Time{}
+	if !l.ready() {
+		t.Fatal("ready did not recover the log without its file")
+	}
+	rs := records(t, dir)
+	if len(rs) == 0 {
+		t.Fatal("the log folder holds no records")
+	}
+	last := rs[len(rs)-1]
+	if last.Kind != kindRecovered {
+		t.Fatalf("last record kind = %q, want %q", last.Kind, kindRecovered)
+	}
+	if last.Reason == "sync_failed" {
+		t.Fatal("a full disk was reported as a failed sync")
+	}
+	if last.Reason != "storage_space" {
+		t.Fatalf("recovered reason = %q, want storage_space", last.Reason)
+	}
+}
+
 // Every state move in the health table is accepted and updates healthState,
 // every disallowed move and stale expected state is refused, and concurrent
 // readers observe only valid health states.

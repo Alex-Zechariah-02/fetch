@@ -109,6 +109,13 @@ func (l *securityLog) ready() bool {
 				return false
 			}
 		}
+		// A rotation that could not open its replacement left no file to write to.
+		if state == healthNoSpace && l.file == nil {
+			if err := l.reopen(); err != nil {
+				fmt.Fprintf(os.Stderr, "security log file not replaced yet: %v\n", err)
+				return false
+			}
+		}
 		lost := l.lost.Swap(0)
 		r := record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: kindRecovered, Reason: l.reason, File: l.suspect, Offset: l.suspectEnd,
 			Lost: lost, DurationMS: float64(time.Since(l.since)) / float64(time.Millisecond)}
