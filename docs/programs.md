@@ -69,7 +69,7 @@ The programs and folders of this repository, with their flags. Back to the [READ
 - `cmd/accounts -control-secret <service.secret> -signing-settings <accounts.json>` runs Fetch Accounts; it makes and takes no internal calls, so it refuses `-keys`.
 - The signing key is parsed once and reloaded when `accounts.json` or the key file holds other bytes than it parsed, so any replacement takes effect, even one that keeps the size and modification time; on Unix the settings must not be writable by the group or others and the key must be readable by its owner only.
 - Password hashing and token signing run outside the service lock, so sign-ins use several processors and never hold up other requests.
-- Signing settings contain `kid` and an absolute `private_key_file`.
+- Signing settings contain `kid` and an absolute `private_key_file`. A `kid` has 1 to 64 letters, digits, `.`, `_` or `-` and starts with a letter or a digit. The keys file has the same rule.
 - Only Accounts signs application tokens, which last 15 minutes.
 - Account and signing secrets stay in the private demonstration state.
 

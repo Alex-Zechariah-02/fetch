@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -140,7 +141,8 @@ func TestKeysFileRefusesUnusableIDs(t *testing.T) {
 		if err := os.WriteFile(path, listed, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readKeys(path); (err == nil) != accepted {
+		_, err = readKeys(path)
+		if accepted && err != nil || !accepted && !errors.Is(err, keyIDError{entry: 1}) {
 			t.Errorf("key ID %q: error %v, want accepted %v", id, err, accepted)
 		}
 	}

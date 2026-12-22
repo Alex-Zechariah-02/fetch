@@ -47,6 +47,14 @@ func readJSON(path string, value any) error {
 	return decoder.Decode(value)
 }
 
+// keyIDError is a keys file entry, counted from 1, whose kid is not a key ID.
+// It leaves the value out: a credential pasted there must not reach the output.
+type keyIDError struct{ entry int }
+
+func (e keyIDError) Error() string {
+	return fmt.Sprintf("%s: the kid of entry %d is not a key ID", KeysFile, e.entry)
+}
+
 // readKeys reads the keys file at path and each public key it names: one key
 // at least, so tokens can verify.
 func readKeys(path string) (map[string]*rsa.PublicKey, error) {
@@ -58,9 +66,9 @@ func readKeys(path string) (map[string]*rsa.PublicKey, error) {
 		return nil, keyCountError{found: len(listed)}
 	}
 	keys := map[string]*rsa.PublicKey{}
-	for _, key := range listed {
+	for i, key := range listed {
 		if !policy.IsID(key.Kid) {
-			return nil, fmt.Errorf("%s: the kid %q is not a key ID", KeysFile, key.Kid)
+			return nil, keyIDError{entry: i + 1}
 		}
 		if _, exists := keys[key.Kid]; exists {
 			return nil, duplicateKeyError{id: key.Kid}
