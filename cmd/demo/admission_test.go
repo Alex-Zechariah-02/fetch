@@ -131,7 +131,7 @@ func TestChildLogIsBounded(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "child.log"), make([]byte, logLimit), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c := newChildren(dir, 1)
+	c := newChildren(dir)
 	start, err := c.start("child", binary, "-test.run=^$")
 	if err != nil {
 		t.Fatal(err)

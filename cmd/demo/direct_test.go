@@ -20,11 +20,12 @@ func TestKeySetFollowsTheDirectChoice(t *testing.T) {
 		keySet  bool
 		refused bool
 		notice  bool
+		checks  hostChecks
 	}{
-		{"key set required", false, true, true, false, false},
-		{"missing key set refused", false, false, false, true, false},
-		{"direct without key set", true, false, false, false, true},
-		{"direct ignores key set", true, true, false, false, true},
+		{"key set required", false, true, true, false, false, gatewayChecks},
+		{"missing key set refused", false, false, false, true, false, gatewayChecks},
+		{"direct without key set", true, false, false, false, true, noChecks},
+		{"direct ignores key set", true, true, false, false, true, noChecks},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -35,15 +36,22 @@ func TestKeySetFollowsTheDirectChoice(t *testing.T) {
 				}
 			}
 			var out bytes.Buffer
-			keySet, err := keySetFor(dir, c.direct, &out)
+			access, err := accessFor(dir, c.direct, &out)
 			if (err != nil) != c.refused {
 				t.Fatalf("refused = %v, want %v", err, c.refused)
 			}
 			if c.refused && !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("refusal is not the missing key set: %v", err)
 			}
-			if (keySet != "") != c.keySet {
-				t.Errorf("key set = %q, want one: %v", keySet, c.keySet)
+			if !c.refused && access.checks != c.checks {
+				t.Errorf("checks = %v, want %v", access.checks, c.checks)
+			}
+			wantKeySet := ""
+			if c.keySet {
+				wantKeySet = filepath.Join(dir, assertionSetFile)
+			}
+			if access.keySet != wantKeySet {
+				t.Errorf("key set = %q, want %q", access.keySet, wantKeySet)
 			}
 			if strings.Contains(out.String(), "standalone (unprotected)") != c.notice {
 				t.Errorf("notice = %q, want standalone (unprotected): %v", out.String(), c.notice)

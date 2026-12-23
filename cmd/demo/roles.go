@@ -55,8 +55,9 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 		Key:         filepath.Join(folder, serverKeyFile),
 		ClientCA:    filepath.Join(folder, caFile),
 	}, measure: measure}
+	access := apiAccess{checks: checks}
 	if checks.requiresAssertion() {
-		host.keySet = filepath.Join(folder, assertionSetFile)
+		access.keySet = filepath.Join(folder, assertionSetFile)
 	}
 	site := deployedAddress(siteListen, bind)
 	inventory, err := serviceListen("inventory")
@@ -109,7 +110,7 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 		return err
 	}
 	banner := hostBanner(checks, deployedAddress(inventory, bind), deployedAddress(accounts, bind), site, bind.String())
-	return serveFetch(ctx, dir, listener, shopSite, serviceBinary, accountsBinary, host, checks == builtinChecks, banner)
+	return serveFetch(ctx, dir, listener, shopSite, serviceBinary, accountsBinary, host, access, banner)
 }
 
 // fetchCertFiles are the files a Fetch host's certs folder must hold: the
@@ -222,8 +223,7 @@ func runGatewayHost(ctx context.Context, dir, gateway, shopURL string, ready fun
 	if err := checkDemo(dir); err != nil {
 		return err
 	}
-	// Only the gateway runs in this role, so one exit report is enough.
-	running := newChildren(dir, 1)
+	running := newChildren(dir)
 	defer func() { runErr = errors.Join(runErr, running.stop()) }()
 	return running.runGateway(ctx, gateway, nil, nil, shopURL, ready)
 }

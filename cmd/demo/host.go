@@ -37,7 +37,7 @@ type gatewayHost struct {
 
 // localHost is the one-machine demonstration with its state in home,
 // listening on addresses and reading the password from input; direct is
-// keySetFor's choice.
+// accessFor's choice.
 func localHost(home string, direct bool, addresses []string, input *bufio.Reader) gatewayHost {
 	state, web := filepath.Join(home, "state"), filepath.Join(home, "web")
 	return gatewayHost{

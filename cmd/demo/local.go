@@ -60,7 +60,7 @@ func upLocal(home string, stdin bool) (err error) {
 	ctx, stop := stopContext(watchInput(stdin))
 	defer stop()
 	banner := fmt.Sprintf("BUILT-IN PROTECTION: no gateway; each API checks every request itself.\nSecurity logs: %s\n\nShop: http://%s/\nPress Ctrl+C to stop.", dir, dataListen)
-	return serveFetch(ctx, dir, listener, apiRouter(site, nil), serviceBinary, accountsBinary, nil, true, banner)
+	return serveFetch(ctx, dir, listener, apiRouter(site, nil), serviceBinary, accountsBinary, nil, apiAccess{checks: builtinChecks}, banner)
 }
 
 // localFiles are the files of one run: the services' secret and signing

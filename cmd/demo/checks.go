@@ -1,8 +1,8 @@
-// Who checks the requests a Fetch host of demo up -role fetch serves: the
-// gateway (the APIs answer only its signed assertion), nothing (-standalone:
-// the APIs believe the identity headers, for measuring the unprotected
-// floor), or each API itself (-local: built-in protection). The run folder's
-// files follow from it.
+// Who checks the demo APIs in each mode: the gateway when they run behind
+// APIWard, nothing in standalone (unprotected), or each API itself in
+// built-in protection. apiAccess carries the choice with the gateway key
+// file it uses, so one value always pairs them. The run folder's files
+// follow from it.
 
 package main
 
@@ -16,7 +16,9 @@ import (
 	"path/filepath"
 )
 
-// hostChecks is who checks the requests of a Fetch host's APIs.
+// hostChecks is who checks the demo APIs in each mode: the gateway when
+// they run behind APIWard, nothing in standalone (unprotected), or each API
+// itself in built-in protection.
 type hostChecks int
 
 const (
@@ -24,6 +26,13 @@ const (
 	noChecks
 	builtinChecks
 )
+
+// apiAccess carries the checks with the key file they use: keySet is the
+// gateway's public key file for gatewayChecks and empty for the other checks.
+type apiAccess struct {
+	checks hostChecks
+	keySet string
+}
 
 var errModeConflict = errors.New("-standalone and -local exclude each other")
 

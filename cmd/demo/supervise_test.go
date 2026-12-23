@@ -15,7 +15,7 @@ func TestSuperviseKeepsAFailedExitDuringAStop(t *testing.T) {
 	dir := t.TempDir()
 	// Both the stop and the exit are ready, and select picks one at random: 50 rounds take each path.
 	for round := range 50 {
-		c := newChildren(dir, 1)
+		c := newChildren(dir)
 		c.exited <- processExit{name: gatewayChild, err: failure}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()

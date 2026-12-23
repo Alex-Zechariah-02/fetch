@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
 func TestFetchBindRefusesLoopback(t *testing.T) {
@@ -88,9 +90,10 @@ func TestPolicyFileBounds(t *testing.T) {
 
 func TestDemoServerDeadlines(t *testing.T) {
 	t.Parallel()
-	server := demoServer(http.NotFoundHandler(), 15*time.Second)
-	if server.ReadHeaderTimeout <= 0 || server.ReadTimeout <= 0 || server.WriteTimeout != 15*time.Second || server.IdleTimeout <= 0 {
-		t.Fatalf("deadlines %v %v %v %v", server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout)
+	server := services.NewServer(http.NotFoundHandler(), 15*time.Second)
+	if server.ReadHeaderTimeout != 5*time.Second || server.ReadTimeout != 10*time.Second || server.WriteTimeout != 15*time.Second ||
+		server.IdleTimeout != 2*time.Minute || server.MaxHeaderBytes != 64<<10 {
+		t.Fatalf("deadlines %v %v %v %v, header bound %d", server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout, server.MaxHeaderBytes)
 	}
 }
 

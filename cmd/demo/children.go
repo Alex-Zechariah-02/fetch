@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -38,14 +39,16 @@ type children struct {
 	processes []*exec.Cmd
 	names     []string
 	reapers   sync.WaitGroup
-	// keySet, when set, is the gateway's public key file: the four APIs
-	// then answer only requests carrying its signed assertion.
-	keySet string
 }
 
-func newChildren(dir string, capacity int) *children {
+// maxChildren leaves headroom over the largest mode, which starts six children.
+const maxChildren = 16
+
+var errChildLimit = errors.New("child limit reached")
+
+func newChildren(dir string) *children {
 	// One slot per child: a reaper's single send never blocks, even with no reader.
-	return &children{dir: dir, exited: make(chan processExit, capacity)}
+	return &children{dir: dir, exited: make(chan processExit, maxChildren)}
 }
 
 func logFile(name string) string {
@@ -60,6 +63,9 @@ const logLimit = 16 << 20
 // start runs binary with its output appended to <dir>/<name>.log and returns
 // the log's size before the start, where this run's output begins.
 func (c *children) start(name, binary string, args ...string) (int64, error) {
+	if len(c.processes) == cap(c.exited) {
+		return 0, errChildLimit
+	}
 	path := filepath.Join(c.dir, logFile(name))
 	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() >= logLimit {
 		if err := os.Rename(path, filepath.Join(c.dir, logFile(name+".previous"))); err != nil {
@@ -99,10 +105,11 @@ const shutdownWait = 12 * time.Second
 func (c *children) stop() error {
 	var report stopError
 	for _, process := range c.processes {
-		// A process that already exited cannot be signalled. Its exit is
-		// still received below, so every child is reaped exactly once.
+		// A process that already exited cannot be signalled; Windows then
+		// reports EINVAL for the handle Wait released. Its exit is still
+		// received below, so every child is reaped exactly once.
 		if err := interruptProcess(process); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.EINVAL) {
 				report.err = errors.Join(report.err, err)
 			}
 		}
@@ -119,7 +126,7 @@ func (c *children) stop() error {
 	case <-reaped:
 	case <-timer.C:
 		for _, process := range c.processes {
-			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.EINVAL) {
 				report.err = errors.Join(report.err, err)
 			}
 		}

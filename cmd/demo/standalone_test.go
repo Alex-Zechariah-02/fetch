@@ -10,8 +10,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/fetch/internal/services"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 )
@@ -23,6 +25,27 @@ func TestStandaloneRoutes(t *testing.T) {
 	} {
 		if got := apiOf(path); got != want {
 			t.Errorf("%s goes to %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestPagesAndServicesShareNoPath(t *testing.T) {
+	t.Parallel()
+	for _, page := range sitePages {
+		if got := apiOf(page); got != "" {
+			t.Errorf("page %s goes to %q, want the shop", page, got)
+		}
+	}
+	for _, route := range sitePrefixes {
+		path := route.prefix + "x"
+		if got := apiOf(path); got != "" {
+			t.Errorf("page %s goes to %q, want the shop", path, got)
+		}
+	}
+	for _, operation := range services.Operations() {
+		path := strings.ReplaceAll(operation.Target, "*", "x")
+		if got := apiOf(path); got != operation.API {
+			t.Errorf("operation %s at %s goes to %q, want %q", operation.ID, path, got, operation.API)
 		}
 	}
 }

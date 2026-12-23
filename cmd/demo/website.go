@@ -19,6 +19,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
 // sitePolicy lets the shop load only its own scripts, styles and images and
@@ -193,18 +195,11 @@ const assetsPrefix = "/assets/"
 // forwarded answers, which take at most the services' own 10 s.
 const shopWrite = 30 * time.Second
 
-// demoServer bounds every connection of a demo server as the services do;
-// write must outlast the slowest answer handler gives. Idle connections stay
-// two minutes, past the gateway's own idle close, as in services.Run.
-func demoServer(handler http.Handler, write time.Duration) *http.Server {
-	return &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: write, IdleTimeout: 2 * time.Minute}
-}
-
 // serveWebsite serves site on listener until ctx ends, then stops within
 // the bound and reports why the server ended, nil for a requested stop. The
 // write deadline lets the largest shop asset reach a slow link.
 func serveWebsite(ctx context.Context, listener net.Listener, site http.Handler) error {
-	server := demoServer(site, shopWrite)
+	server := services.NewServer(site, shopWrite)
 	stopped := make(chan struct{})
 	var shutdownErr error
 	go func() {

@@ -2,6 +2,7 @@
 // named as the services read them, replaced on each run; stop's report of
 // the children whose exit no watcher received; and stop letting an
 // interrupted child exit by itself.
+// A start past the fixed child count is refused before its log opens.
 
 package main
 
@@ -59,7 +60,7 @@ func TestStopReportsOnlyUnreceivedExits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := newChildren(t.TempDir(), 2)
+	c := newChildren(t.TempDir())
 	// An unknown test flag makes the test binary exit 2 at once.
 	if _, err := c.start("first", binary, "-test.unknown"); err != nil {
 		t.Fatal(err)
@@ -72,6 +73,45 @@ func TestStopReportsOnlyUnreceivedExits(t *testing.T) {
 	var stop *stopError
 	if err == nil || !errors.As(err, &stop) || !slices.Contains(stop.names, "second") || slices.Contains(stop.names, "first") || stop.exceeded {
 		t.Fatalf("stop after %s was reported: %v", reported.name, err)
+	}
+}
+
+func TestStartRefusesAChildWithoutASlot(t *testing.T) {
+	t.Parallel()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	c := newChildren(dir)
+	c.exited = make(chan processExit, 1)
+	if _, err := c.start("first", binary, "-test.run=^$"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-c.exited:
+		if result.err != nil {
+			t.Fatalf("the first child exited with %v", result.err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the first child never exited")
+	}
+	_, startErr := c.start("second", binary, "-test.run=^$")
+	stopped := make(chan error, 1)
+	go func() { stopped <- c.stop() }()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatalf("stop after the refused start: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("stop did not return within 30 seconds")
+	}
+	if !errors.Is(startErr, errChildLimit) {
+		t.Fatalf("the second start returned %v, want %v", startErr, errChildLimit)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "second.log")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the refused child's log exists or could not be checked: %v", err)
 	}
 }
 
@@ -120,7 +160,7 @@ func TestStopLetsAnInterruptedChildExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	c := newChildren(dir, 1)
+	c := newChildren(dir)
 	listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)

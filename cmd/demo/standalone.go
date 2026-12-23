@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,17 +47,17 @@ func runStandalone(ctx context.Context, dir string, shop fs.FS, serviceBinary, a
 		return errors.Join(err, listener.Close())
 	}
 	banner := fmt.Sprintf("%s\n\nShop: http://%s/  (unprotected)\nPress Ctrl+C to stop.", standaloneWarning, dataListen)
-	return serveFetch(ctx, dir, listener, apiRouter(site, copyIdentity), serviceBinary, accountsBinary, nil, false, banner)
+	return serveFetch(ctx, dir, listener, apiRouter(site, copyIdentity), serviceBinary, accountsBinary, nil, apiAccess{checks: noChecks}, banner)
 }
 
 // serveFetch serves handler on listener and runs the services and Accounts
-// with the files in dir (on host's address when host is not nil, with
-// built-in protection when protect is set) until ctx ends; the server stops
-// last, after every child, mirroring demo run. Once everything listens it
-// lists the processes and prints banner.
-func serveFetch(ctx context.Context, dir string, listener net.Listener, handler http.Handler, serviceBinary, accountsBinary string, host *fetchHost, protect bool, banner string) (runErr error) {
+// with the files in dir (on host's address when host is not nil) and their
+// access checks until ctx ends; the server stops last, after every child,
+// mirroring demo run. Once everything listens it lists the processes and
+// prints banner.
+func serveFetch(ctx context.Context, dir string, listener net.Listener, handler http.Handler, serviceBinary, accountsBinary string, host *fetchHost, access apiAccess, banner string) (runErr error) {
 	// The handler may serve the shop as well as forwarded answers.
-	server := demoServer(handler, shopWrite)
+	server := services.NewServer(handler, shopWrite)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	defer func() {
@@ -66,9 +67,9 @@ func serveFetch(ctx context.Context, dir string, listener net.Listener, handler 
 		runErr = errors.Join(runErr, server.Shutdown(shutdown))
 	}()
 
-	running := newChildren(dir, len(fetchServices))
+	running := newChildren(dir)
 	defer func() { runErr = errors.Join(runErr, running.stop()) }()
-	addresses, err := running.startServices(dir, serviceBinary, accountsBinary, host, protect)
+	addresses, err := running.startServices(dir, serviceBinary, accountsBinary, host, access)
 	if err != nil {
 		return err
 	}
@@ -138,13 +139,14 @@ func apiRouter(site http.Handler, rewrite func(*http.Request)) http.Handler {
 	})
 }
 
-// apiOf names the service a path belongs to, or "" for the shop: /support
-// alone is the shop's support page, while /orders alone is an API call.
+// apiOf names the service a path belongs to, or "" for the shop. An exact
+// page of sitePages belongs to the shop even when its first segment names a
+// service.
 func apiOf(path string) string {
-	name, _, nested := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-	if name == "support" && !nested {
+	if slices.Contains(sitePages, path) {
 		return ""
 	}
+	name, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 	for _, service := range fetchServices {
 		if service.name == name {
 			return name

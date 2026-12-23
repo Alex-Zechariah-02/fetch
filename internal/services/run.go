@@ -129,6 +129,22 @@ func checkSecret(secret []byte) error {
 	return nil
 }
 
+// NewServer returns the services' bounded HTTP server for handler, used by
+// every listener of Run and by the demo's own servers, so the limits exist
+// once. write must outlast the slowest answer handler gives.
+func NewServer(handler http.Handler, write time.Duration) *http.Server {
+	// A gateway reuses its connections to the APIs and must close them
+	// before the API does; without IdleTimeout, net/http would close idle
+	// connections after the 10 s ReadTimeout.
+	const idleTimeout = 2 * time.Minute
+	// 10 s reads a ticketBody body on a slow link and outlasts the slowest
+	// answer, a report that waits at most 4 s for Orders; every list is paged,
+	// so no answer is large. 64 KiB of headers holds a token and the
+	// gateway's assertion many times over, where Go's default is 1 MiB.
+	const maxHeaderBytes = 64 << 10
+	return &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: write, IdleTimeout: idleTimeout, MaxHeaderBytes: maxHeaderBytes}
+}
+
 // Run serves s on the listeners of b until ctx ends, then shuts them down
 // together. It closes b in every case and reports any security log flush error.
 func Run(ctx context.Context, s *Service, b *Bound, secret []byte) (result error) {
@@ -150,18 +166,9 @@ func Run(ctx context.Context, s *Service, b *Bound, secret []byte) (result error
 		listeners = append(listeners, b.internal)
 		handlers = append(handlers, s.internal())
 	}
-	// A gateway reuses its connections to the APIs and must close them
-	// before the API does; without IdleTimeout, net/http would close idle
-	// connections after the 10 s ReadTimeout.
-	const idleTimeout = 2 * time.Minute
-	// 10 s reads a ticketBody body on a slow link and outlasts the slowest
-	// answer, a report that waits at most 4 s for Orders; every list is paged,
-	// so no answer is large. 64 KiB of headers holds a token and the
-	// gateway's assertion many times over, where Go's default is 1 MiB.
-	const maxHeaderBytes = 64 << 10
 	var servers []*http.Server
 	for _, handler := range handlers {
-		servers = append(servers, &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: idleTimeout, MaxHeaderBytes: maxHeaderBytes})
+		servers = append(servers, NewServer(handler, 10*time.Second))
 	}
 	errs := make(chan error, len(servers))
 	for i, server := range servers {

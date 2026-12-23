@@ -20,8 +20,7 @@ import (
 type fetchHost struct {
 	bind    netip.Addr
 	ingress services.Ingress
-	keySet  string // the gateway's public key file from demo certs
-	measure bool   // the services and Accounts run in measurement mode
+	measure bool // the services and Accounts run in measurement mode
 }
 
 func serviceListen(name string) (string, error) {
@@ -33,18 +32,21 @@ func serviceListen(name string) (string, error) {
 	return "", fmt.Errorf("unknown service %q", name)
 }
 
+var errAccess = errors.New("the checks of the APIs and the gateway key set do not match")
+
 // startServices starts the four Fetch APIs and Accounts with the control
 // secret and signing settings in dir and new internal call keys written there, on this machine's loopback addresses or, with host,
 // on the Fetch host's address, and returns every address they listen on. The
-// calls between services stay on loopback either way. With protect, each
-// checks requests itself with the settings in its subdirectory (built-in protection).
-func (c *children) startServices(dir, serviceBinary, accountsBinary string, host *fetchHost, protect bool) ([]string, error) {
+// calls between services stay on loopback either way. access decides whether
+// each checks the gateway's assertion, nothing, or every request itself.
+func (c *children) startServices(dir, serviceBinary, accountsBinary string, host *fetchHost, access apiAccess) ([]string, error) {
+	requires := access.checks.requiresAssertion()
+	if (requires && access.keySet == "") || (!requires && access.keySet != "") {
+		return nil, errAccess
+	}
 	secret := filepath.Join(dir, secretFile)
 	if err := newKeys(dir); err != nil {
 		return nil, fmt.Errorf("writing the internal call keys: %w", err)
-	}
-	if host != nil {
-		c.keySet = host.keySet
 	}
 	var addresses []string
 	for _, f := range fetchServices {
@@ -56,13 +58,13 @@ func (c *children) startServices(dir, serviceBinary, accountsBinary string, host
 			args = append(args, "-tls-cert", host.ingress.Certificate, "-tls-key", host.ingress.Key, "-client-ca", host.ingress.ClientCA)
 		}
 		args = append(args, "-listen", listen)
-		if protect {
+		if access.checks == builtinChecks {
 			args = append(args, "-local-security", filepath.Join(dir, f.name), "-local-security-trusted-proxy", localProxyAddress)
 		}
 		// Accounts takes the account for refresh and me from the gateway,
 		// so it requires the assertion there too; signing in stays open.
-		if c.keySet != "" {
-			args = append(args, "-gateway-key", c.keySet)
+		if access.checks == gatewayChecks {
+			args = append(args, "-gateway-key", access.keySet)
 		}
 		if host != nil && host.measure {
 			args = append(args, "-measure")
