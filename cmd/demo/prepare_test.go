@@ -45,7 +45,7 @@ func resumedPrepare(t *testing.T, mode string) {
 			writeAnswer(t, w, `{"confirmed":1}`)
 		case "GET /admin/policy":
 			w.Header().Set("ETag", `"r1"`)
-			encodeAnswer(t, w, map[string]any{"id": 1, "document": denyAll(baselinePolicy())})
+			encodeAnswer(t, w, map[string]any{"id": 1, "origin": "genesis", "document": denyAll(baselinePolicy())})
 		case "POST /admin/candidates":
 			w.WriteHeader(http.StatusCreated)
 			writeAnswer(t, w, `{"candidate":{"id":7,"checksum":"c"}}`)

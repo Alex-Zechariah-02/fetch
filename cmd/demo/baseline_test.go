@@ -35,17 +35,26 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 			writeAnswer(t, w, status)
 			return
 		case "GET /admin/policy":
+			if strings.Contains(status, `"confirmed":3`) {
+				w.Header().Set("ETag", `"r3"`)
+				doc := denyAll(baselinePolicy())
+				if strings.Contains(status, `"foreign":true`) {
+					doc = baselinePolicy()
+				}
+				encodeAnswer(t, w, map[string]any{"id": 3, "origin": "recovery_base", "document": doc})
+				return
+			}
 			if strings.Contains(status, `"confirmed":2`) {
 				w.Header().Set("ETag", `"r2"`)
 				doc := baselinePolicy()
 				if strings.Contains(status, `"foreign":true`) {
 					doc = denyAll(doc)
 				}
-				encodeAnswer(t, w, map[string]any{"id": 2, "document": doc})
+				encodeAnswer(t, w, map[string]any{"id": 2, "origin": "publish", "document": doc})
 				return
 			}
 			w.Header().Set("ETag", `"r1"`)
-			encodeAnswer(t, w, map[string]any{"id": 1, "document": denyAll(baselinePolicy())})
+			encodeAnswer(t, w, map[string]any{"id": 1, "origin": "genesis", "document": denyAll(baselinePolicy())})
 			return
 		case "GET /admin/provisional":
 			w.Header().Set("ETag", `"p2"`)
@@ -58,10 +67,18 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 			w.WriteHeader(http.StatusCreated)
 			writeAnswer(t, w, `{"candidate":{"id":7,"checksum":"c"}}`)
 		case "POST /admin/provisional":
-			w.Header().Set("ETag", `"r1"`)
-			writeAnswer(t, w, `{"provisional":2}`)
+			tag, answer := `"r1"`, `{"provisional":2}`
+			if strings.Contains(status, `"confirmed":3`) {
+				tag, answer = `"r3"`, `{"provisional":4}`
+			}
+			w.Header().Set("ETag", tag)
+			writeAnswer(t, w, answer)
 		case "POST /admin/provisional/confirm":
-			writeAnswer(t, w, `{"revision":2,"disposition":"confirmed"}`)
+			answer := `{"revision":2,"disposition":"confirmed"}`
+			if strings.Contains(status, `"confirmed":3`) {
+				answer = `{"revision":4,"disposition":"confirmed"}`
+			}
+			writeAnswer(t, w, answer)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -100,6 +117,8 @@ func TestResumeFinishesUnconfirmedBaseline(t *testing.T) {
 		{"missing confirmed revision", `{}`, nil, false, errNoRevision},
 		{"zero confirmed revision", `{"state":"normal","confirmed":0}`, nil, false, errNoRevision},
 		{"foreign confirmed revision", `{"state":"normal","confirmed":2,"foreign":true}`, nil, false, errPolicyMismatch},
+		{"deny-all recovery base", `{"state":"normal","confirmed":3}`, activation, true, nil},
+		{"recovery base not deny-all", `{"state":"normal","confirmed":3,"foreign":true}`, nil, false, errPolicyMismatch},
 		{"activation waiting", `{"state":"normal","confirmed":1,"provisional":2,"deadline":"2026-11-29T12:00:00Z"}`, nil, false, errActivationWaiting},
 		{"authority unreadable", `{"state":"normal","stored_authority":"unreadable"}`, nil, false, errStoredUnreadable},
 	} {

@@ -24,8 +24,13 @@ import (
 // status to learn what is left.
 const confirmedFile = "baseline.confirmed"
 
-// genesisConfirmed is the confirmed revision the deny-all genesis makes.
-const genesisConfirmed = 1
+// The origins the gateway's policy answer reports for a deny-all confirmed
+// revision, the genesis or the recovery base; every other named origin is an
+// administrator's publication.
+const (
+	genesisOrigin  = "genesis"
+	recoveryOrigin = "recovery_base"
+)
 
 const passwordPrompt = "Password of the Dashboard administrator " + upAdmin + " (not shown): "
 
@@ -124,7 +129,8 @@ func signInBaseline(admin *adminClient, state string, ask func() (string, error)
 	return admin.finishBaseline(state)
 }
 
-// finishBaseline resumes only from a verified genesis or confirmed baseline.
+// finishBaseline resumes only from a verified deny-all base or confirmed
+// baseline, decided by the origin the policy answer reports.
 func (a *adminClient) finishBaseline(state string) error {
 	current, err := a.authority()
 	if err != nil {
@@ -136,53 +142,55 @@ func (a *adminClient) finishBaseline(state string) error {
 	if current.Confirmed <= 0 {
 		return errNoRevision
 	}
+	header, reply, err := a.send(http.MethodGet, policyPath, nil, nil, http.StatusOK)
+	if err != nil {
+		return err
+	}
+	var answer struct {
+		ID       int64           `json:"id"`
+		Origin   string          `json:"origin"`
+		Document json.RawMessage `json:"document"`
+	}
+	if err := json.Unmarshal(reply, &answer); err != nil {
+		return err
+	}
+	revision := header.Get("ETag")
+	if answer.ID != current.Confirmed || revision != fmt.Sprintf(`"r%d"`, current.Confirmed) {
+		return errors.New("the confirmed revision changed while reading it; retry setup")
+	}
 	name := baselineFile
-	if current.Confirmed == genesisConfirmed {
+	if answer.Origin == genesisOrigin || answer.Origin == recoveryOrigin {
 		name = denyAllFile
 	}
-	revision, err := a.checkPolicy(filepath.Join(state, name), current.Confirmed)
-	if err != nil {
+	if err := checkPolicy(filepath.Join(state, name), current.Confirmed, answer.Document); err != nil {
 		return err
 	}
 	if name == baselineFile {
 		return nil
 	}
 	fmt.Println("Establishing the baseline policy...")
-	return a.activateBaseline(state, revision)
+	return a.activateBaseline(state, revision, current.Confirmed)
 }
 
-func (a *adminClient) checkPolicy(file string, confirmed int64) (string, error) {
-	header, reply, err := a.send(http.MethodGet, policyPath, nil, nil, http.StatusOK)
-	if err != nil {
-		return "", err
-	}
-	var current struct {
-		ID       int64           `json:"id"`
-		Document json.RawMessage `json:"document"`
-	}
-	if err := json.Unmarshal(reply, &current); err != nil {
-		return "", err
-	}
-	tag := header.Get("ETag")
-	if current.ID != confirmed || tag != fmt.Sprintf(`"r%d"`, confirmed) {
-		return "", errors.New("the confirmed revision changed while reading it; retry setup")
-	}
+// checkPolicy verifies the confirmed revision's stored document equals file,
+// the policy document the revision's origin must hold.
+func checkPolicy(file string, confirmed int64, stored json.RawMessage) error {
 	want, err := compactFile(file)
 	if err != nil {
-		return "", err
+		return err
 	}
 	expected, err := document.Decode(want)
 	if err != nil {
-		return "", err
+		return err
 	}
-	stored, err := document.Decode(current.Document)
+	actual, err := document.Decode(stored)
 	if err != nil {
-		return "", err
+		return err
 	}
-	if !bytes.Equal(marshal(expected), marshal(stored)) {
-		return "", fmt.Errorf("confirmed revision %d %w %s; review the policy in the Dashboard", confirmed, errPolicyMismatch, filepath.Base(file))
+	if !bytes.Equal(marshal(expected), marshal(actual)) {
+		return fmt.Errorf("confirmed revision %d %w %s; review the policy in the Dashboard", confirmed, errPolicyMismatch, filepath.Base(file))
 	}
-	return tag, nil
+	return nil
 }
 
 // authority is the stored policy authority GET /admin/status reports.
@@ -243,7 +251,7 @@ func (a *adminClient) establishBaseline(state string) error {
 
 // activateBaseline activates the baseline document setup wrote into state
 // against the confirmed revision and confirms it.
-func (a *adminClient) activateBaseline(state, revision string) error {
+func (a *adminClient) activateBaseline(state, revision string, confirmed int64) error {
 	baselineDocument, err := compactFile(filepath.Join(state, baselineFile))
 	if err != nil {
 		return err
@@ -264,7 +272,7 @@ func (a *adminClient) activateBaseline(state, revision string) error {
 	if err := json.Unmarshal(reply, &waiting); err != nil {
 		return err
 	}
-	if waiting.Revision <= genesisConfirmed || header.Get("ETag") != revision {
+	if waiting.Revision <= confirmed || header.Get("ETag") != revision {
 		return errors.New("the gateway did not identify the baseline activation")
 	}
 	confirm := marshal(map[string]int64{"revision": waiting.Revision})
