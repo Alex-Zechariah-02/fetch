@@ -47,14 +47,17 @@ func (d *orders) create(r *http.Request, body []byte) result {
 		if !busy {
 			break
 		}
-		d.outside(r.Context(), func() {
+		replaced := d.outsideCtx(r.Context(), func(ctx context.Context) {
 			select {
 			case <-placed:
-			case <-r.Context().Done():
+			case <-ctx.Done():
 			}
 		})
 		if r.Context().Err() != nil {
 			return failure(499, "request_cancelled", "The caller cancelled the request before the order was placed.", "")
+		}
+		if replaced != nil {
+			return inventoryUnavailable()
 		}
 	}
 	if key == "" {
@@ -123,6 +126,8 @@ func (d *orders) remember(keyed checkout, res result) result {
 // errReplaced reports a reset that replaced the data during an outside call.
 var errReplaced = errors.New("a reset replaced the data")
 
+// outsideCtx runs call outside the lock and returns errReplaced when a reset
+// replaced the data while the call ran.
 func (d *orders) outsideCtx(ctx context.Context, call func(context.Context)) error {
 	epoch := d.epoch
 	d.outside(ctx, func() { call(ctx) })

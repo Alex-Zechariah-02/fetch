@@ -154,15 +154,17 @@ func TestClientAccountsAreInTheSeed(t *testing.T) {
 
 func TestLabRolesMatchTheOperations(t *testing.T) {
 	t.Parallel()
-	role := regexp.MustCompile(`needs\('([A-Z]+)'`)
+	role := regexp.MustCompile(`needs\(\s*'([A-Z]+)'`)
 	call := regexp.MustCompile(`method: '([A-Z]+)',\s*path: '([^']+)'`)
 	attacks := 0
+	merchant := false
 	for _, attack := range strings.Split(clientSource(t, "lab/attacks.tsx"), "\n        id: '")[1:] {
 		named := role.FindStringSubmatch(attack)
 		if named == nil {
 			continue
 		}
 		attacks++
+		merchant = merchant || named[1] == "MERCHANT"
 		sent := call.FindStringSubmatch(attack)
 		if sent == nil {
 			t.Errorf("a lab attack needs %s but names no request", named[1])
@@ -177,8 +179,11 @@ func TestLabRolesMatchTheOperations(t *testing.T) {
 			t.Errorf("%s %s permits %q; the lab attack needs exactly %s", sent[1], sent[2], permitted, named[1])
 		}
 	}
-	if attacks < 5 {
-		t.Errorf("only %d lab attacks name a role; the check wants at least five", attacks)
+	if attacks < 6 {
+		t.Errorf("only %d lab attacks name a role; the check wants at least six", attacks)
+	}
+	if !merchant {
+		t.Error("no lab attack names the role MERCHANT")
 	}
 }
 
