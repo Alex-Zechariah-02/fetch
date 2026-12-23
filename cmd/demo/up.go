@@ -28,7 +28,7 @@ type sources struct{ apiward, fetch string }
 // up runs the demonstration with one command: on one machine by default,
 // with -standalone or -local without a gateway, or as one host of a two-host
 // setup with -role.
-func up(args []string) error {
+func up(args []string) (err error) {
 	set := flag.NewFlagSet("up", flag.ContinueOnError)
 	home := set.String("home", "", "folder for the built programs, websites and demonstration state (default: EAT40005-demo in the user's data folder)")
 	fresh := set.Bool("fresh", false, "delete the earlier demonstration state, including its administrator and policy, and start over")
@@ -55,6 +55,14 @@ func up(args []string) error {
 	if err != nil {
 		return err
 	}
+	// A second up on a held part stops before the mode's flags or a build.
+	release, err := lockHome(homeDir, homeParts(*role, *standalone || *local))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, release())
+	}()
 	switch {
 	case *role == "fetch":
 		if err := onlyFlags(set, "home", "stdin", "role", "bind", "certs", "programs", "measure", "standalone", "local"); err != nil {
@@ -111,60 +119,6 @@ func onlyFlags(set *flag.FlagSet, names ...string) error {
 		return &extraFlagsError{extra: extra}
 	}
 	return nil
-}
-
-// homeFolder is the absolute path of home or, when home is empty, of the
-// default: EAT40005-demo in the user's data folder. It names an earlier
-// default folder that still exists, so its state is not silently left behind.
-func homeFolder(home string) (string, error) {
-	if home != "" {
-		return filepath.Abs(home)
-	}
-	data, err := dataFolder()
-	if err != nil {
-		return "", fmt.Errorf("no folder for the demonstration's state (%w): pass -home", err)
-	}
-	home = filepath.Join(data, "EAT40005-demo")
-	warnEarlierDemo(home)
-	return home, nil
-}
-
-func warnEarlierDemo(home string) {
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "finding the user cache folder: %v\n", err)
-		return
-	}
-	if earlier := filepath.Join(cache, "EAT40005-demo"); earlier != home {
-		if _, err := os.Stat(earlier); err == nil {
-			fmt.Printf("An earlier demonstration is in %s; pass -home with that folder to use it.\n", earlier)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "checking %s: %v\n", earlier, err)
-		}
-	}
-}
-
-// dataFolder is where the user's application data lives: %LocalAppData% on
-// Windows, ~/Library/Application Support on macOS, and $XDG_DATA_HOME or
-// ~/.local/share elsewhere (XDG Base Directory). Unlike a cache folder,
-// nothing purges it, and the state holds the policy database and audit log.
-func dataFolder() (string, error) {
-	switch runtime.GOOS {
-	case "windows":
-		// UserCacheDir is %LocalAppData% on Windows, which is local application data, never roamed.
-		return os.UserCacheDir()
-	case "darwin":
-		return os.UserConfigDir()
-	}
-	// The XDG specification ignores a relative value.
-	if data := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(data) {
-		return data, nil
-	}
-	user, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(user, ".local", "share"), nil
 }
 
 // findSources finds this Fetch repository from the working directory's module,

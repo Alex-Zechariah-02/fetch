@@ -117,8 +117,26 @@ func checkDemo(dir string) error {
 	return nil
 }
 
-// checkFiles refuses dir when one of its demonstration files is a link or a directory.
+// linkedEntry refuses a demonstration directory entry that is a link.
+type linkedEntry struct{ name string }
+
+func (e *linkedEntry) Error() string {
+	return fmt.Sprintf("demonstration entry %s must not be a link", e.name)
+}
+
+// checkFiles refuses dir when one of its entries is a link, whatever its
+// name, or a demonstration file is a directory or another special file. The
+// contents of archive belong to the gateway and are not checked.
 func checkFiles(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return &linkedEntry{name: entry.Name()}
+		}
+	}
 	// These files belong to the demonstration directory; a link or directory may not stand in for one.
 	names := append([]string{identityFile, lockFile, configFile, privateKeyFile, publicKeyFile, assertionKeyFile, assertionSetFile, signingFile, secretFile, databaseFile, confirmedFile, pendingFile, logFile(gatewayChild)}, keyFiles()...)
 	for _, service := range fetchServices {

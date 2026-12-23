@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -114,5 +115,24 @@ bad complete record
 	var limit *lastError
 	if _, _, err := readEvents(t, "-dir", dir, "-last", "10001"); err == nil || !errors.As(err, &limit) || limit.min != 1 || limit.max != maxLast {
 		t.Fatalf("event limit above the maximum: %v", err)
+	}
+}
+
+func TestEventsRefusesALinkedLog(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), auditFile)
+	if err := os.WriteFile(target, []byte("{\"kind\":\"request.forwarded\",\"request_id\":\"linked\",\"status\":200}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, auditFile)); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("os.Symlink: %v", err)
+		}
+		t.Fatal(err)
+	}
+	output, _, err := readEvents(t, "-dir", dir)
+	if err == nil || output != "" {
+		t.Fatalf("a linked audit file: %q, %v", output, err)
 	}
 }

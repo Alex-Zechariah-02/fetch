@@ -20,6 +20,7 @@ go run ./cmd/demo up
 - When this version's baseline policy differs from the one the deployment started with, `up` says so; the confirmed policy stays as it is.
 - Each program's output goes to `<name>.log` in the state folder; a log of 16 MiB or more moves to `<name>.previous.log` at the next start.
 - While running, `up` and `run` print every later change of protected admission the gateway logs (for example after an audit log failure).
+- A second `up` in the same home folder is refused while the first one builds or runs; one host can still run `-role fetch` and `-role gateway` in one home folder.
 - `-fresh` replaces identified earlier state and creates a fresh version 4 deployment; it never migrates a version 3 policy.
 - Press Ctrl+C to stop everything.
 - `-stdin` also stops when standard input closes, after any password prompts.
@@ -82,6 +83,7 @@ The order flood signs in as Customer 2 (`cust-002`), keeping Customer 1's (`cust
 - No command automatically repeats a write without an answer.
 - `reset` tries every service, even after one fails, and names each that failed; it resets Orders, Reports and Support before Inventory and Accounts, so the stock reservations Orders releases at its reset reach Inventory before Inventory restores its seed.
 - Commands refuse a state folder whose `gateway.json` or `service.secret` changed since setup or the last key change, naming the file; after changing `gateway.json` by hand, `demo rebind -dir <home>/state` accepts it and prints the old and new digests.
+- Commands and `demo events` refuse a state folder that holds a link, whatever its name, and name the entry.
 - `-h` on any command prints its flags.
 
 ### Data

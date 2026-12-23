@@ -190,3 +190,44 @@ func TestReusedDeploymentChecksEveryUpstream(t *testing.T) {
 		t.Fatalf("an unreadable stored baseline: %v", err)
 	}
 }
+
+func TestDemoRefusesALinkOfAnyName(t *testing.T) {
+	t.Parallel()
+	dir := operatorTestState(t)
+	outside := t.TempDir()
+	target := filepath.Join(outside, "target")
+	if err := os.WriteFile(target, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(outside, "folder")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{baselineFile, denyAllFile, auditFile, "gateway.previous.log", "k1.pem", "archive"} {
+		link := filepath.Join(dir, name)
+		aim := target
+		if name == "archive" {
+			aim = folder
+		}
+		if err := os.Symlink(aim, link); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("os.Symlink: %v", err)
+			}
+			t.Fatal(err)
+		}
+		var linked *linkedEntry
+		if err := checkDemo(dir); err == nil || !errors.As(err, &linked) || linked.name != name {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A folder named archive holds the gateway's archived records; it is not a link.
+	if err := os.Mkdir(filepath.Join(dir, "archive"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDemo(dir); err != nil {
+		t.Fatalf("a folder archive: %v", err)
+	}
+}
