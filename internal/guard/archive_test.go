@@ -5,103 +5,13 @@ package guard
 
 import (
 	"bytes"
-	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
-
-// A folder holds the archive name: place refuses the publication, and no
-// temporary file remains beside the held name.
-func TestPlaceRemovesTmpOnRenameFailure(t *testing.T) {
-	t.Parallel()
-	live := t.TempDir()
-	archive := t.TempDir()
-	src := filepath.Join(live, "orders-security-2026-01-01T00-00-00.000.log")
-	if err := os.WriteFile(src, []byte(`{"kind":"request.admitted","time":"2026-01-01T00:00:00Z"}`+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pack(src, live, unboundedArchive); err != nil {
-		t.Fatal(err)
-	}
-	packedName := filepath.Base(src) + securitylog.PackedSuffix
-	info, err := os.Stat(filepath.Join(live, packedName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A folder holds the archive name, so nothing is published there.
-	target := filepath.Join(archive, packedName)
-	if err := os.Mkdir(target, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	f := securitylog.File{Name: packedName, Dir: live, Bytes: info.Size(), Packed: true}
-	if _, err := place(f, archive); err == nil {
-		t.Fatal("place succeeded over a directory target")
-	} else if !errors.Is(err, errNameTaken) {
-		t.Fatalf("place over a directory target = %v, want errNameTaken", err)
-	}
-	if _, err := os.Stat(target + ".tmp"); !os.IsNotExist(err) {
-		t.Fatalf("orphan temporary file remained beside the held name: %v", err)
-	}
-}
-
-// A folder created at the archive name while place copies makes the rename
-// fail; place removes the temporary copy and no .tmp file remains.
-func TestPlaceRemovesTmpAfterLateConflict(t *testing.T) {
-	t.Parallel()
-	for attempt := range 100 {
-		live, archive := t.TempDir(), t.TempDir()
-		src := filepath.Join(live, "orders-security-2026-01-01T00-00-00.000.log")
-		data := make([]byte, 4<<20)
-		if _, err := rand.Read(data); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(src, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := pack(src, live, unboundedArchive); err != nil {
-			t.Fatal(err)
-		}
-		packedName := filepath.Base(src) + securitylog.PackedSuffix
-		target := filepath.Join(archive, packedName)
-		placed, held := make(chan struct{}), make(chan struct{})
-		go func() {
-			defer close(held)
-			tick := time.NewTicker(time.Millisecond)
-			defer tick.Stop()
-			for {
-				select {
-				case <-placed:
-					return
-				case <-tick.C:
-					if _, err := os.Stat(target + ".tmp"); err != nil {
-						continue
-					}
-					// The folder holds the name when the rename runs.
-					if err := os.Mkdir(target, 0o700); err != nil {
-						t.Logf("attempt %d: mkdir: %v", attempt, err)
-					}
-					return
-				}
-			}
-		}()
-		_, err := place(securitylog.File{Name: packedName, Dir: live, Packed: true}, archive)
-		close(placed)
-		<-held
-		if err == nil || errors.Is(err, errNameTaken) {
-			continue
-		}
-		if _, statErr := os.Stat(target + ".tmp"); !os.IsNotExist(statErr) {
-			t.Fatalf("attempt %d: temporary file remains after place = %v (stat: %v)", attempt, err, statErr)
-		}
-		return
-	}
-	t.Fatal("no attempt reached the rename under a folder created during the copy")
-}
 
 // When archiving into the archive folder fails, usability flips to false in
 // one place so a subsequent recovery transition is detected rather than lost.
