@@ -149,7 +149,15 @@ func TestAdmissionReadsTheGatewayLog(t *testing.T) {
 	if !full {
 		client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}}
 		defer client.CloseIdleConnections()
-		for range 200 {
+		// The gateway writes and syncs its audit log beside the requests, so the
+		// time bounds the wait: a busy disk can hold the writer longer than any
+		// number of requests takes.
+		for deadline = time.Now().Add(30 * time.Second); !full; {
+			if time.Now().After(deadline) {
+				// Another state of the log than full gives no message here; the gateway's own log names it.
+				output, err := os.ReadFile(log.path)
+				t.Fatalf("30 s of requests did not fill the small audit log: no refused-admission change (%v)\n%s", err, output)
+			}
 			response, err := client.Get("http://" + host + ":9440/orders/mine")
 			if err != nil {
 				t.Fatalf("GET /orders/mine: %v", err)
@@ -160,18 +168,16 @@ func TestAdmissionReadsTheGatewayLog(t *testing.T) {
 			if err := response.Body.Close(); err != nil {
 				t.Fatal(err)
 			}
+			select {
+			case result := <-running.exited:
+				t.Fatalf("the gateway exited before its log was full: %v", result.err)
+			case <-time.After(10 * time.Millisecond):
+			}
 			events, err := log.next()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if full = seen(events); full {
-				break
-			}
-		}
-		if !full {
-			// Another state of the log than full gives no message here; the gateway's own log names it.
-			output, err := os.ReadFile(log.path)
-			t.Fatalf("200 requests did not fill the small audit log: no refused-admission change (%v)\n%s", err, output)
+			full = seen(events)
 		}
 	}
 	// The remedy the message names is the operator's: moved rotated files
