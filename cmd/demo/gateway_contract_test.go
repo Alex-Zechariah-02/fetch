@@ -101,8 +101,15 @@ func TestAdmissionReadsTheGatewayLog(t *testing.T) {
 	gateway := buildGateway(t)
 	state, _ := demoInstall(t, gateway)
 	host := "127.0.0.61"
+	// An archive folder would take full files away while the requests fill the
+	// next one, and the log might never be full: a file stands in its place.
+	blocked := filepath.Join(filepath.Dir(state), "archive")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	running, offset := runGateway(t, gateway, state, host, map[string]any{
 		"audit_max_bytes": 4096, "audit_max_files": 2, "audit_when_full": "refuse",
+		"audit_archive": blocked, "audit_compress": false,
 	})
 	log := &gatewayLog{path: filepath.Join(state, logFile(gatewayChild)), offset: offset}
 	var status string

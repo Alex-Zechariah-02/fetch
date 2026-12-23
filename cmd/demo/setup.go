@@ -51,7 +51,7 @@ func setup(args []string) (err error) {
 	if err := createDemo(dir, webDir, *gateway, os.Stdout); err != nil {
 		return err
 	}
-	fmt.Printf("demonstration directory %s is ready; start it with: demo run -dir %s -gateway %s -services <services binary> -accounts <accounts binary>\n", dir, dir, *gateway)
+	fmt.Printf("demonstration directory %s is ready; start it with: demo run -dir %s -web %s -gateway %s -services <services binary> -accounts <accounts binary>\n", dir, dir, webDir, *gateway)
 	return nil
 }
 

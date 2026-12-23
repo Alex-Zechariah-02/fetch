@@ -67,5 +67,8 @@ func TestSignAllSendsNoSignInAfterARefusal(t *testing.T) {
 		if err := <-result; !errors.As(err, &failure) || failure.id != "s0" {
 			t.Errorf("a refused sign-in did not fail the file: %v", err)
 		}
+		if got := sent.Load(); got != 8 {
+			t.Errorf("%d sign-ins sent once the others ended, want 8", got)
+		}
 	})
 }
