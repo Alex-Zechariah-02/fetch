@@ -78,6 +78,14 @@ func userByID(id string) (User, bool) {
 	return user, found
 }
 
+// The shop's two sections: prepared food and the mart.
+const (
+	sectionFood = "food"
+	sectionMart = "mart"
+)
+
+func sections() [2]string { return [2]string{sectionFood, sectionMart} }
+
 type Category struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -114,16 +122,16 @@ type stockItem struct {
 }
 
 func seedCategories() []Category {
-	return []Category{{"nasi-lemak", "Nasi lemak", "food"}, {"mamak", "Mamak", "food"}, {"kopitiam", "Kopitiam", "food"}, {"hawker", "Hawker favourites", "food"}, {"groceries", "Groceries", "mart"}, {"essentials", "Health and household", "mart"}}
+	return []Category{{"nasi-lemak", "Nasi lemak", sectionFood}, {"mamak", "Mamak", sectionFood}, {"kopitiam", "Kopitiam", sectionFood}, {"hawker", "Hawker favourites", sectionFood}, {"groceries", "Groceries", sectionMart}, {"essentials", "Health and household", sectionMart}}
 }
 func seedMerchants() []Merchant {
 	return []Merchant{
-		{"MER-001", "Warung Nasi Lemak", "food", "nasi-lemak", "Bangsar, Kuala Lumpur", DeliveryMinutes{20, 35}, 399, true},
-		{"MER-002", "Restoran Bintang Mamak", "food", "mamak", "Petaling Jaya, Selangor", DeliveryMinutes{15, 30}, 299, true},
-		{"MER-003", "Kopitiam Lama", "food", "kopitiam", "Cheras, Kuala Lumpur", DeliveryMinutes{20, 35}, 399, true},
-		{"MER-004", "Dapur Penang", "food", "hawker", "Subang Jaya, Selangor", DeliveryMinutes{25, 40}, 499, true},
-		{"MER-005", "Fetch Mart Express", "mart", "groceries", "Mont Kiara, Kuala Lumpur", DeliveryMinutes{25, 40}, 499, true},
-		{"MER-006", "Sihat Essentials", "mart", "essentials", "Kuala Lumpur", DeliveryMinutes{30, 45}, 499, true},
+		{"MER-001", "Warung Nasi Lemak", sectionFood, "nasi-lemak", "Bangsar, Kuala Lumpur", DeliveryMinutes{20, 35}, 399, true},
+		{"MER-002", "Restoran Bintang Mamak", sectionFood, "mamak", "Petaling Jaya, Selangor", DeliveryMinutes{15, 30}, 299, true},
+		{"MER-003", "Kopitiam Lama", sectionFood, "kopitiam", "Cheras, Kuala Lumpur", DeliveryMinutes{20, 35}, 399, true},
+		{"MER-004", "Dapur Penang", sectionFood, "hawker", "Subang Jaya, Selangor", DeliveryMinutes{25, 40}, 499, true},
+		{"MER-005", "Fetch Mart Express", sectionMart, "groceries", "Mont Kiara, Kuala Lumpur", DeliveryMinutes{25, 40}, 499, true},
+		{"MER-006", "Sihat Essentials", sectionMart, "essentials", "Kuala Lumpur", DeliveryMinutes{30, 45}, 499, true},
 	}
 }
 
@@ -179,7 +187,7 @@ func seedItems() []stockItem {
 var martMerchants = sync.OnceValue(func() map[string]bool {
 	mart := map[string]bool{}
 	for _, merchant := range seedMerchants() {
-		if merchant.Section == "mart" {
+		if merchant.Section == sectionMart {
 			mart[merchant.ID] = true
 		}
 	}

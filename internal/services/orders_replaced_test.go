@@ -1,0 +1,66 @@
+// A request whose call outside the lock overlapped a reset is refused, and
+// the data the reset seeded is unchanged.
+
+package services
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// A quote or a checkout whose Inventory call overlapped a reset is refused
+// and writes nothing into the reset data.
+func TestOrdersResetDuringOutsideCall(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		call func(*Service) *httptest.ResponseRecorder
+	}{
+		{"quote", func(service *Service) *httptest.ResponseRecorder {
+			return serviceRequest(service, fixture{method: http.MethodGet, path: "/orders/quote?merchant=MER-005", subject: "cust-003", roles: "CUSTOMER"})
+		}},
+		{"checkout", func(service *Service) *httptest.ResponseRecorder {
+			return testCheckout(service, checkoutBody)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, service := newCommerce(t)
+			d, ok := service.data.(*orders)
+			if !ok {
+				t.Fatalf("orders data is %T", service.data)
+			}
+			var reset *httptest.ResponseRecorder
+			var once sync.Once
+			outside := d.outside
+			d.outside = func(ctx context.Context, call func()) {
+				outside(ctx, func() {
+					call()
+					once.Do(func() { reset = controlAnswer(service, http.MethodPost, "/reset") })
+				})
+			}
+			w := tc.call(service)
+			if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "inventory_unavailable") {
+				t.Fatalf("request whose outside call overlapped a reset: %d %s", w.Code, w.Body)
+			}
+			if reset == nil {
+				t.Fatal("the request never waited outside the lock")
+			}
+			if reset.Code != http.StatusOK {
+				t.Fatalf("reset: %d %s", reset.Code, reset.Body)
+			}
+			d.locked(func() {
+				if len(d.list) != d.seeded {
+					t.Errorf("orders after reset: %d, want the seed's %d", len(d.list), d.seeded)
+				}
+				if d.wallets["cust-003"] != walletSeed {
+					t.Errorf("cust-003 wallet after reset: %d, want %d", d.wallets["cust-003"], walletSeed)
+				}
+			})
+		})
+	}
+}

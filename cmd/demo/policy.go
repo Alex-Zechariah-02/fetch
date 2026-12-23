@@ -27,9 +27,7 @@ func websiteOperations() []guard.Operation {
 		// 600 a minute per client address: generous for browsing, and it caps a flood.
 		operations = append(operations, webOperation("web.page."+name, page, 600))
 	}
-	for _, route := range []struct{ id, prefix string }{
-		{"web.store", "/store/"}, {"web.item", "/item/"}, {"web.my-order", "/my-orders/"}, {"web.help-ticket", "/help/"},
-	} {
+	for _, route := range sitePrefixes {
 		operations = append(operations, webOperation(route.id, route.prefix+"*", 600))
 	}
 	return append(operations, webOperation("web.assets", assetsPrefix+"*", 6000))

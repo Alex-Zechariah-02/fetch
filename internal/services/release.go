@@ -104,10 +104,9 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 	cleanup, cancel := context.WithDeadline(detached, deadline)
 	defer cancel()
 	d.releasing[key] = true
-	epoch := d.epoch
 	status := 0
 	var answer []byte
-	d.outside(detached, func() {
+	replaced := d.outsideCtx(detached, func(context.Context) {
 		for range 2 {
 			code, data, err := d.inventory.call(cleanup, "DELETE", reservationPrefix+key, nil, key)
 			// A 409 says the delivery consumed the stock before the release.
@@ -121,7 +120,7 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 			}
 		}
 	})
-	if d.epoch != epoch {
+	if replaced != nil {
 		if status != 0 {
 			return settled
 		}

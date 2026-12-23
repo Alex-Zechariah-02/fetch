@@ -189,9 +189,14 @@ func (d *orders) find(id string) *Order {
 	}
 	return &d.list[i]
 }
+
+// freeMart is the quote's reason for free delivery: the customer's first
+// order at a mart merchant.
+const freeMart = "first_mart_order"
+
 func (d *orders) fee(subject string, merchant Merchant) (int64, *string) {
-	if merchant.Section == "mart" && d.martOrders[subject] == 0 {
-		reason := "first_mart_order"
+	if merchant.Section == sectionMart && d.martOrders[subject] == 0 {
+		reason := freeMart
 		return 0, &reason
 	}
 	return merchant.DeliveryFee, nil
@@ -267,12 +272,11 @@ func (d *orders) quote(r *http.Request, subject string) result {
 	var status int
 	var body []byte
 	var err error
-	epoch := d.epoch
-	d.outsideCtx(r.Context(), func(ctx context.Context) {
+	replaced := d.outsideCtx(r.Context(), func(ctx context.Context) {
 		status, body, err = d.inventory.call(ctx, http.MethodGet, merchantPrefix+url.PathEscape(q.Get("merchant")), nil, "")
 	})
 	// The fee below is read from the orders as they are now.
-	if err != nil || status >= http.StatusInternalServerError || d.epoch != epoch {
+	if replaced != nil || err != nil || status >= http.StatusInternalServerError {
 		return inventoryUnavailable()
 	}
 	if status != http.StatusOK {

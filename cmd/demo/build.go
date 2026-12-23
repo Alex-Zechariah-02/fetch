@@ -276,7 +276,7 @@ func settingsCA(state string) (string, error) {
 
 // printSignIns prints only the deliberately public fictional demo credentials.
 func printSignIns() {
-	fmt.Println("\nFetch demo accounts (all fictional). Password: FetchDemo2026!")
+	fmt.Println("\nFetch demo accounts (all fictional). Password: " + services.DemoPassword)
 	fmt.Printf("%-14s %-22s %-24s %-20s %-8s %s\n", "Subject", "Name", "Email", "Roles", "Merchant", "Home")
 	for _, user := range services.Users() {
 		merchant := ""

@@ -24,7 +24,8 @@ import (
 )
 
 const (
-	demoPassword = "FetchDemo2026!"
+	// DemoPassword is the published password every seed account signs in with.
+	DemoPassword = "FetchDemo2026!"
 	minEmail     = 3
 	maxEmail     = 254
 	maxPassword  = 256
@@ -66,7 +67,7 @@ func newAccounts(file string, measure bool, log *slog.Logger, outside func(conte
 	if _, err := rand.Read(d.salt); err != nil {
 		return nil, err
 	}
-	d.passwordHash = passwordKey(demoPassword, d.salt)
+	d.passwordHash = passwordKey(DemoPassword, d.salt)
 	// Each derivation runs two threads, so half the processors keep every
 	// one busy; each slot holds 64 MiB while it runs.
 	d.hashing = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))

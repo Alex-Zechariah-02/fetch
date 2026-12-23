@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -119,8 +120,16 @@ func (d *orders) remember(keyed checkout, res result) result {
 	return res
 }
 
-func (d *orders) outsideCtx(ctx context.Context, call func(context.Context)) {
+// errReplaced reports a reset that replaced the data during an outside call.
+var errReplaced = errors.New("a reset replaced the data")
+
+func (d *orders) outsideCtx(ctx context.Context, call func(context.Context)) error {
+	epoch := d.epoch
 	d.outside(ctx, func() { call(ctx) })
+	if d.epoch != epoch {
+		return errReplaced
+	}
+	return nil
 }
 
 func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
@@ -144,13 +153,12 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 	}
 	var status int
 	var reply []byte
-	epoch := d.epoch
-	d.outsideCtx(r.Context(), func(ctx context.Context) {
+	replaced := d.outsideCtx(r.Context(), func(ctx context.Context) {
 		status, reply, err = d.inventory.call(ctx, "POST", reservationsPath, data, reservationKey)
 	})
 	// Everything below reads the wallet, the orders and the next order
 	// number as they are now. After a reset the order is not placed.
-	if err != nil || status >= http.StatusInternalServerError || status == http.StatusUnauthorized || d.epoch != epoch {
+	if replaced != nil || err != nil || status >= http.StatusInternalServerError || status == http.StatusUnauthorized {
 		d.release(r.Context(), reservationKey, time.Now().Add(cleanupTimeout))
 		return inventoryUnavailable()
 	}
@@ -182,10 +190,9 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 
 func (d *orders) record(r *http.Request, request orderRequest, reserved reservationResult, key string, keyed checkout) result {
 	if len(d.list)+1 >= d.seeded+2*d.retention() {
-		epoch := d.epoch
-		d.outside(r.Context(), d.retirement.Lock)
+		replaced := d.outsideCtx(r.Context(), func(context.Context) { d.retirement.Lock() })
 		defer d.retirement.Unlock()
-		if d.epoch != epoch {
+		if replaced != nil {
 			return inventoryUnavailable()
 		}
 	}

@@ -177,7 +177,7 @@ func run(args []string, output io.Writer) error {
 // login signs in at origin's Accounts and returns the token; credentials
 // never reach the output.
 func login(client *http.Client, origin, email string) (string, error) {
-	credentials, err := json.Marshal(map[string]string{"email": email, "password": "FetchDemo2026!"})
+	credentials, err := json.Marshal(map[string]string{"email": email, "password": services.DemoPassword})
 	if err != nil {
 		return "", err
 	}

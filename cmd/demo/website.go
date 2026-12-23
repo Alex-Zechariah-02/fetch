@@ -43,12 +43,21 @@ func assetType(extension string) string {
 	return ""
 }
 
+// siteRoute is one client route that takes a path segment: the ID of its
+// policy operation and the URL prefix the website serves.
+type siteRoute struct {
+	id     string
+	prefix string
+}
+
 // sitePages are the shop's exact client routes, and sitePrefixes those that
 // take one more path segment (an ID or a name); every one returns the page.
 var (
 	sitePages = []string{"/", "/food", "/mart", "/cart", "/checkout", "/my-orders", "/help", "/signin",
 		"/merchant", "/rider", "/support", "/ops", "/lab", "/account"}
-	sitePrefixes = []string{"/store/", "/item/", "/my-orders/", "/help/"}
+	sitePrefixes = []siteRoute{
+		{"web.store", "/store/"}, {"web.item", "/item/"}, {"web.my-order", "/my-orders/"}, {"web.help-ticket", "/help/"},
+	}
 )
 
 // page is one file of the shop, loaded at start.
@@ -144,8 +153,8 @@ func isWebsitePage(target string) bool {
 	if slices.Contains(sitePages, target) {
 		return true
 	}
-	for _, prefix := range sitePrefixes {
-		if id, found := strings.CutPrefix(target, prefix); found && isSegment(id) {
+	for _, route := range sitePrefixes {
+		if id, found := strings.CutPrefix(target, route.prefix); found && isSegment(id) {
 			return true
 		}
 	}

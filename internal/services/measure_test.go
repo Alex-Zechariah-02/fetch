@@ -90,7 +90,7 @@ func TestLoadAccountsOnlyInMeasureMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	login := `{"email":"load0001@fetch.test","password":"` + demoPassword + `"}`
+	login := `{"email":"load0001@fetch.test","password":"` + DemoPassword + `"}`
 	if w := serviceRequest(measured, fixture{method: "POST", path: "/accounts/login", body: login}); w.Code != http.StatusOK {
 		t.Fatalf("load account in measurement mode: status %d %s", w.Code, w.Body)
 	}

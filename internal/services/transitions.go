@@ -118,10 +118,9 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 	}
 	key := d.reservations[id]
 	if key != "" && action == "deliver" {
-		epoch := d.epoch
-		d.outside(r.Context(), d.retirement.RLock)
+		replaced := d.outsideCtx(r.Context(), func(context.Context) { d.retirement.RLock() })
 		defer d.retirement.RUnlock()
-		if d.epoch != epoch {
+		if replaced != nil {
 			return inventoryUnavailable()
 		}
 		order = d.find(id)
@@ -131,9 +130,12 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		position := d.index[id]
 		var status int
 		var err error
-		d.outsideCtx(r.Context(), func(ctx context.Context) {
+		replaced = d.outsideCtx(r.Context(), func(ctx context.Context) {
 			status, _, err = d.inventory.call(ctx, "POST", reservationPrefix+key+commitSuffix, nil, key)
 		})
+		if replaced != nil {
+			return inventoryUnavailable()
+		}
 		// Checkouts can move the backing array, but retirement holds the index stable.
 		order = &d.list[position]
 		if err != nil || status >= http.StatusInternalServerError {

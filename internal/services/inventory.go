@@ -269,7 +269,15 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 }
 
 func validSection(section string) bool {
-	return section == "" || section == "food" || section == "mart"
+	if section == "" {
+		return true
+	}
+	for _, known := range sections() {
+		if section == known {
+			return true
+		}
+	}
+	return false
 }
 func oneID(path, prefix string) (string, bool) {
 	id, ok := strings.CutPrefix(path, prefix)
