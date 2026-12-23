@@ -1,0 +1,18 @@
+[
+  {"name": "a file of the limit's size", "kind": "file", "mode": "600", "size": 3, "limit": 3, "check": "private", "read": true},
+  {"name": "an empty file under limit 0", "kind": "file", "mode": "600", "size": 0, "limit": 0, "check": "private", "read": true},
+  {"name": "a file one byte over the limit", "kind": "file", "mode": "600", "size": 4, "limit": 3, "check": "private", "read": false},
+  {"name": "a negative limit", "kind": "file", "mode": "600", "size": 3, "limit": -1, "check": "private", "read": false},
+  {"name": "a limit with no room for the probe byte", "kind": "file", "mode": "600", "size": 3, "limit": 9223372036854775807, "check": "private", "read": false},
+  {"name": "a missing file", "kind": "missing", "limit": 3, "check": "private", "read": false},
+  {"name": "a directory", "kind": "directory", "limit": 3, "check": "none", "read": false},
+  {"name": "a FIFO with no writer", "kind": "fifo", "mode": "600", "limit": 3, "check": "none", "read": false, "unix": true},
+  {"name": "a link to a private file", "kind": "link", "mode": "600", "size": 3, "limit": 3, "check": "private", "read": true, "unix": true},
+  {"name": "a link to a file others can write", "kind": "link", "mode": "602", "size": 3, "limit": 3, "check": "trusted", "read": false, "unix": true},
+  {"name": "a trust anchor others can read", "kind": "file", "mode": "644", "size": 3, "limit": 3, "check": "trusted", "read": true, "unix": true},
+  {"name": "a trust anchor the group can write", "kind": "file", "mode": "620", "size": 3, "limit": 3, "check": "trusted", "read": false, "unix": true},
+  {"name": "a trust anchor others can write", "kind": "file", "mode": "602", "size": 3, "limit": 3, "check": "trusted", "read": false, "unix": true},
+  {"name": "a secret the group can read", "kind": "file", "mode": "640", "size": 3, "limit": 3, "check": "private", "read": false, "unix": true},
+  {"name": "a secret others can read", "kind": "file", "mode": "604", "size": 3, "limit": 3, "check": "private", "read": false, "unix": true},
+  {"name": "a file everyone can write, unchecked", "kind": "file", "mode": "666", "size": 3, "limit": 3, "check": "none", "read": true, "unix": true}
+]

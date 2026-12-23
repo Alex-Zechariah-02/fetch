@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"runtime"
 )
@@ -56,6 +57,10 @@ func ReadBounded(path string, limit int64, check func(os.FileInfo) error) ([]byt
 // ReadInfo is ReadBounded that also returns the opened file's information,
 // so a caller can stamp the bytes with the version they were read from.
 func ReadInfo(path string, limit int64, check func(os.FileInfo) error) (data []byte, info os.FileInfo, err error) {
+	// The bounded read below reads one byte past limit.
+	if limit < 0 || limit == math.MaxInt64 {
+		return nil, nil, fmt.Errorf("read limit %d is outside 0 to %d", limit, int64(math.MaxInt64-1))
+	}
 	// Opened first, then checked: a FIFO cannot block the open (openRead).
 	file, err := openRead(path)
 	if err != nil {
@@ -75,6 +80,10 @@ func ReadInfo(path string, limit int64, check func(os.FileInfo) error) (data []b
 		if err := check(info); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
+	}
+	// Refused before any read; the bounded read still stops a file that grows.
+	if info.Size() > limit {
+		return nil, nil, errors.New(path + " is too large")
 	}
 	data, err = io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
