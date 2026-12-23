@@ -11,7 +11,7 @@ FROM node:26.15.1-trixie-slim@sha256:4c639e467eb49f2898bf18c790355d70dbc50d4b179
 WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
-COPY e2e/package.json e2e/ports.ts /src/e2e/
+COPY e2e/package.json e2e/ports.ts e2e/topology.json /src/e2e/
 COPY client/index.html client/tsconfig.json client/vite.config.ts ./
 COPY client/src ./src
 RUN npm run build

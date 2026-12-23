@@ -13,5 +13,6 @@
 !client/src/
 !e2e/package.json
 !e2e/ports.ts
+!e2e/topology.json
 **/*_test.go
 **/testdata/

@@ -95,6 +95,7 @@ The programs and folders of this repository, with their flags. Back to the [READ
 - The n-th request takes the n-th class of a cycle that spreads the classes by share, and the n-th account of a seeded shuffle, so no account's rate depends on chance.
 - `STEPS` (comma-separated rates) with `STEP` (duration) runs a capacity ramp instead of one rate; the header of `run.js` lists every setting.
 - Mixes: `mix.json` (`fetch-mix-1`, every class), `poster.json` (signed-in reads and the checkout, which answer the same in every mode) and `security.json` (that mix plus refusals, for modes with checks).
+- `stack.json` holds the service ports and account names that `run.js` uses in the `direct` and `local` modes; keep it beside `run.js`.
 - `reset` restores every service's seed and clears its receipts.
 - `events` prints request events from the gateway's active audit file (`-last` 1 to 10,000); retained rotated files are not searched.
 - `run` takes `-direct` as `up` does: without it the APIs require the gateway's assertion and a state folder lacking `assertion-keys.json` is refused.

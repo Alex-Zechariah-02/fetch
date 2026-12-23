@@ -37,7 +37,7 @@ go run ./cmd/demo up
 
 ### Services
 
-- At the default offset, Inventory, Orders, Reports, Support and Accounts listen on `127.0.0.1:9501` through `9505`, with protected control listeners on `9601` through `9605`.
+- At the default offset, Inventory, Orders, Reports, Support and Accounts listen on `127.0.0.1:9501` through `9505`, with protected control listeners on `9601` through `9605`. `e2e/topology.json` lists every address for the browser suites and the gateway's tests.
 - Orders reserves Inventory stock, Reports reads Orders history and Support checks a ticket's order at Orders through fixed `/internal/` endpoints, each caller with its own `X-Service-Key`.
 - Each run writes new keys `orders.key`, `reports.key` and `support.key` into the state directory; a callee admits only its callers' keys, each at the endpoints that caller uses.
 - Those endpoints have no gateway routes.

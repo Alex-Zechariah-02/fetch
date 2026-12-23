@@ -39,7 +39,9 @@ const tokens = mode === 'direct' ? null : {
     return [{ merchants: file.merchants, limited: file.limited, expires: file.expires }];
   })[0],
 };
-const ports = { inventory: 9501, orders: 9502 };
+// The service ports and account names of the direct and local modes; cmd/demo's
+// tests compare the file with the services and the token file.
+const stack = JSON.parse(open('./stack.json'));
 const expected = new Rate('expected');
 const answers = new Counter('answers');
 // Statuses counted one by one; anything else is counted as other.
@@ -167,17 +169,18 @@ for (let n = 0; n < total; n++) {
   cycle.push(mix.kinds[best]);
 }
 
-const pad = (n) => String(n).padStart(4, '0');
+const { prefix, digits, limited } = stack.customer;
+const load = (n) => prefix + String(n).padStart(digits, '0');
 const merchantIDs = Object.keys(mix.merchant_items || {});
 function caller(as, n) {
   const customer = order[n % customers];
   const merchant = Math.floor(n / cycle.length) % Math.max(1, merchantIDs.length);
   if (mode === 'direct') {
     switch (as) {
-      // Customer i is load-(i+1), skipping load-1000 (the limited account), as in the token file.
-      case 'customer': return { id: `load-${pad(customer < 999 ? customer + 1 : customer + 2)}`, roles: 'CUSTOMER' };
-      case 'merchant': return { id: `merchant-00${merchantIDs[merchant].slice(-1)}`, roles: 'MERCHANT', merchant: merchantIDs[merchant] };
-      case 'limited': return { id: 'load-1000', roles: 'CUSTOMER' };
+      // Customer i is load-(i+1), skipping the limited account, as in the token file.
+      case 'customer': return { id: load(customer + 1 < limited ? customer + 1 : customer + 2), roles: 'CUSTOMER' };
+      case 'merchant': return { id: stack.merchants[merchantIDs[merchant]], roles: 'MERCHANT', merchant: merchantIDs[merchant] };
+      case 'limited': return { id: load(limited), roles: 'CUSTOMER' };
       default: return null;
     }
   }
@@ -193,7 +196,7 @@ function origin(path) {
   if (mode === 'gateway') {
     return gateway;
   }
-  return `https://${fetchIP}:${ports[path.split('/')[1]]}`;
+  return `https://${fetchIP}:${stack.ports[path.split('/')[1]]}`;
 }
 
 const random = stream(seed ^ 0x5bd1e995);

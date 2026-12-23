@@ -47,3 +47,48 @@ func TestSiteRoutesMatchTheClient(t *testing.T) {
 		t.Errorf("prefixes %v, client matches %v", slices.Sorted(maps.Keys(prefixed)), slices.Sorted(maps.Keys(matched)))
 	}
 }
+
+// The browser tests' pageRoutes visit each client route: every exact page
+// and at least one path under every prefix, and nothing the website
+// refuses.
+func TestSiteRoutesMatchTheBrowserTests(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("..", "..", "client", "e2e", "env.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`pageRoutes = \[([^]]*)\]`).FindStringSubmatch(string(data))
+	if block == nil {
+		t.Fatal("pageRoutes not found in client/e2e/env.ts")
+	}
+	var visited []string
+	for _, found := range regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(block[1], -1) {
+		visited = append(visited, found[1])
+	}
+	longer := func(route, prefix string) bool {
+		return strings.HasPrefix(route, prefix) && len(route) > len(prefix)
+	}
+	seen := map[string]bool{}
+	for _, route := range visited {
+		seen[route] = true
+	}
+	for _, page := range sitePages {
+		if !seen[page] {
+			t.Errorf("the browser tests never visit %s", page)
+		}
+	}
+	for _, site := range sitePrefixes {
+		if !slices.ContainsFunc(visited, func(route string) bool { return longer(route, site.prefix) }) {
+			t.Errorf("the browser tests visit nothing under %s", site.prefix)
+		}
+	}
+	served := map[string]bool{}
+	for _, page := range sitePages {
+		served[page] = true
+	}
+	for _, route := range visited {
+		if !served[route] && !slices.ContainsFunc(sitePrefixes, func(site siteRoute) bool { return longer(route, site.prefix) }) {
+			t.Errorf("the browser tests visit %s, which the website does not serve", route)
+		}
+	}
+}

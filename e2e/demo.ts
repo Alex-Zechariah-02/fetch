@@ -170,6 +170,8 @@ export class Demo {
       headers: { Authorization: `Bearer ${this.file('service.secret').trim()}` },
     })
     if (!response.ok) throw new Error(`service ${service} ${path}: ${response.status}`)
+    const answered = response.headers.get('x-service')
+    if (answered !== service) throw new Error(`service ${service} ${path}: ${answered} answered`)
     const body: unknown = await response.json()
     return body
   }

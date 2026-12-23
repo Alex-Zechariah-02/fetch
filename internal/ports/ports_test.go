@@ -1,6 +1,15 @@
+// The loopback port offset's tests: fixed address cases plus the values
+// shared through the table, run against Fetch's Read and Offset.
+
 package ports
 
-import "testing"
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 // A missed or doubled offset would bind another process's listener or misroute
 // the demonstration to that process's services.
@@ -38,6 +47,54 @@ func TestOffsetAddresses(t *testing.T) {
 		}
 		if got, err := Offset("127.0.0.1:9440", read); err != nil || got != "127.0.0.1:9440" {
 			t.Errorf("zero offset: %q %v", got, err)
+		}
+	}
+}
+
+// The values this table shares with the gateway and the browser tests must
+// behave alike here: Read parses EAT_PORT_OFFSET once, then Offset applies
+// it to the loopback port's base.
+func TestOffsetCases(t *testing.T) {
+	// Serial: EAT_PORT_OFFSET is process-wide environment.
+	table := filepath.Join("testdata", "offsets.json")
+	source, err := os.Open(table)
+	if err != nil {
+		t.Fatalf("the shared offset table: %v", err)
+	}
+	var offsets struct {
+		Base     int            `json:"base"`
+		Accepted map[string]int `json:"accepted"`
+		Refused  []string       `json:"refused"`
+	}
+	decoder := json.NewDecoder(source)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&offsets); err != nil {
+		t.Fatalf("decoding %s: %v", table, err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	address := fmt.Sprintf("127.0.0.1:%d", offsets.Base)
+	for value, number := range offsets.Accepted {
+		t.Setenv("EAT_PORT_OFFSET", value)
+		offset, err := Read()
+		if err != nil {
+			t.Errorf("offset %q: %v", value, err)
+			continue
+		}
+		want := fmt.Sprintf("127.0.0.1:%d", offsets.Base+number)
+		if got, err := Offset(address, offset); err != nil || got != want {
+			t.Errorf("offset %q: %q, %v; want %q", value, got, err, want)
+		}
+	}
+	for _, value := range offsets.Refused {
+		t.Setenv("EAT_PORT_OFFSET", value)
+		offset, err := Read()
+		if err == nil {
+			_, err = Offset(address, offset)
+		}
+		if err == nil {
+			t.Errorf("refused offset %q accepted: %d", value, offset)
 		}
 	}
 }

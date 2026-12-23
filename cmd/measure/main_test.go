@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
 func TestMeasurementArgumentRefusals(t *testing.T) {
@@ -217,5 +219,24 @@ func TestLoginRefusesAnotherAccountsProfile(t *testing.T) {
 	}
 	if _, err := login(server.Client(), server.URL, "customer2@fetch.test"); err != nil {
 		t.Fatalf("a reply for the account itself: %v", err)
+	}
+}
+
+// The warm-up rounds and the largest -samples value read the wallet once
+// each per condition. Over the operation's count for one account, the gateway
+// refuses a read, and the run ends without a measurement.
+func TestSamplesFitTheWalletQuota(t *testing.T) {
+	t.Parallel()
+	quota, found := 0, false
+	for _, operation := range services.Operations() {
+		if operation.ID == "orders.wallet" {
+			quota, found = operation.Count, true
+		}
+	}
+	if !found {
+		t.Fatal("services.Operations has no orders.wallet")
+	}
+	if warmupRounds+maxSamples > quota {
+		t.Errorf("warmupRounds + maxSamples = %d requests, over the wallet's %d", warmupRounds+maxSamples, quota)
 	}
 }

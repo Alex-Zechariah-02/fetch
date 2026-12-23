@@ -34,6 +34,7 @@ export const pageRoutes = [
   '/help',
   '/help/TKT-1001',
   '/signin',
+  '/account',
   '/merchant',
   '/rider',
   '/support',

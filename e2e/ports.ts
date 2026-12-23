@@ -1,4 +1,8 @@
 // Shared by development configuration and real-backend browser helpers only.
+// topology.json lists the demo tool's own addresses; a test of cmd/demo compares
+// the file with the tool.
+import topology from './topology.json' with { type: 'json' }
+
 export function offsetPort(base: number): number {
   const value = process.env.EAT_PORT_OFFSET ?? ''
   if (value && !/^\d+$/.test(value)) throw new Error('EAT_PORT_OFFSET must be a nonnegative decimal integer')
@@ -11,11 +15,16 @@ export function httpOrigin(host: string, base: number): string {
   return `http://${host}:${offsetPort(base)}`
 }
 
-// The demo tool's own addresses (cmd/demo/main.go); EAT_PORT_OFFSET moves them all together.
-export const adminURL = httpOrigin('127.0.0.1', 9440)
-export const siteURL = httpOrigin('127.0.0.2', 9480)
+function originOf(address: string): string {
+  const { hostname, port } = new URL(`http://${address}`)
+  return httpOrigin(hostname, Number(port))
+}
+
+// EAT_PORT_OFFSET moves the demo addresses all together.
+export const adminURL = originOf(topology.admin)
+export const siteURL = originOf(topology.data)
 export const controls: Record<string, string> = Object.fromEntries(
-  ['inventory', 'orders', 'reports', 'support', 'accounts'].map((name, i) => [name, httpOrigin('127.0.0.1', 9601 + i)]),
+  topology.services.map(({ name, control }) => [name, originOf(control)]),
 )
 
 export function developmentPort(defaultPort: number): number {

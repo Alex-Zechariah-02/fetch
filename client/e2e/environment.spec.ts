@@ -2,6 +2,8 @@
 // source identity, and the cleanup of a demonstration whose startup failed.
 import { expect, test } from '@playwright/test'
 import { resolveConfig } from 'vite'
+import { eachOffset } from '../../e2e/offsets'
+import { offsetPort } from '../../e2e/ports'
 import { adminURL, controls, Demo, gatewayIdentity, prepared, siteURL } from './env'
 
 test('the browser harness and development proxy honor the selected isolation ports', async () => {
@@ -21,6 +23,13 @@ test('the browser harness and development proxy honor the selected isolation por
   const proxy = config.server.proxy!['^/((inventory|orders|reports|accounts)(/|$)|support/)']
   expect(proxy).toMatchObject({ target: `http://127.0.0.2:${9480 + offset}` })
   if (process.env.E2E_DEV_PORT) expect(config.server.port).toBe(Number(process.env.E2E_DEV_PORT))
+})
+
+test('the port offset accepts and refuses the shared values', async () => {
+  await eachOffset((value, base, port) => {
+    if (port === undefined) expect(() => offsetPort(base), `offset "${value}"`).toThrow('EAT_PORT_OFFSET')
+    else expect(offsetPort(base), `offset "${value}"`).toBe(port)
+  })
 })
 
 test('the selected backend records its actual source identity', () => {

@@ -1,0 +1,5 @@
+{
+  "ports": {"inventory": 9501, "orders": 9502},
+  "customer": {"prefix": "load-", "digits": 4, "limited": 1000},
+  "merchants": {"MER-005": "merchant-005", "MER-006": "merchant-006"}
+}

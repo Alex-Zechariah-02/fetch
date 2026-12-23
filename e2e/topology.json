@@ -1,0 +1,16 @@
+{
+  "admin": "127.0.0.1:9440",
+  "data": "127.0.0.2:9480",
+  "metrics": "127.0.0.1:9450",
+  "site": "127.0.0.1:9506",
+  "database": "state.db",
+  "audit": "audit.log",
+  "password": "FetchDemo2026!",
+  "services": [
+    {"name": "inventory", "api": "127.0.0.1:9501", "control": "127.0.0.1:9601"},
+    {"name": "orders", "api": "127.0.0.1:9502", "control": "127.0.0.1:9602"},
+    {"name": "reports", "api": "127.0.0.1:9503", "control": "127.0.0.1:9603"},
+    {"name": "support", "api": "127.0.0.1:9504", "control": "127.0.0.1:9604"},
+    {"name": "accounts", "api": "127.0.0.1:9505", "control": "127.0.0.1:9605"}
+  ]
+}
