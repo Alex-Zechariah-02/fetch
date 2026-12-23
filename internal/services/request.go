@@ -141,6 +141,16 @@ func pagination(q url.Values, def int) (int, string, bool) {
 	}
 	return n, q.Get("after"), err == nil && n >= 1 && n <= maxPage
 }
+
+// paged answers one page of a list: at most n of items under name, and the
+// next cursor, the page's last ID, when items holds one more.
+func paged[T any](name string, items []T, n int, id func(T) string) map[string]any {
+	response := map[string]any{name: items[:min(n, len(items))]}
+	if len(items) > n {
+		response["next"] = id(items[n-1])
+	}
+	return response
+}
 func invalidQuery() result {
 	return failure(http.StatusBadRequest, "invalid_query", "Check the query parameters.", "")
 }

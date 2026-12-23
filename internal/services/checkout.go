@@ -196,7 +196,7 @@ func (d *orders) record(r *http.Request, request orderRequest, reserved reservat
 		return failure(http.StatusConflict, "insufficient_wallet", "Your Fetch wallet balance is too low for this order.", "payment")
 	}
 	now := time.Now().UTC()
-	created := Order{ID: orderID(d.next), Customer: subject, Merchant: request.Merchant, MerchantName: reserved.Merchant.Name, Items: reserved.Items, Subtotal: reserved.Subtotal, DeliveryFee: fee, Total: total, Payment: request.Payment, Address: request.Address, Note: request.Note, Status: "placed", Timeline: []TimelineEntry{{"placed", now}}, CreatedAt: now}
+	created := Order{ID: orderID(d.next), Customer: subject, Merchant: request.Merchant, MerchantName: reserved.Merchant.Name, Items: reserved.Items, Subtotal: reserved.Subtotal, DeliveryFee: fee, Total: total, Payment: request.Payment, Address: request.Address, Note: request.Note, Status: orderPlaced, Timeline: []TimelineEntry{{orderPlaced, now}}, CreatedAt: now}
 	res := d.remember(keyed, result{status: http.StatusCreated, body: map[string]any{"order": created}, effect: "created " + created.ID})
 	if res.status != http.StatusCreated {
 		return res
@@ -240,7 +240,7 @@ func validOrderRequest(request orderRequest) bool {
 		!length(request.Address.Postcode, postcodeLen, postcodeLen) ||
 		!length(request.Address.City, 1, maxCity) ||
 		!slices.Contains(accepted[:], request.Address.State) ||
-		(request.Payment != paymentCash && request.Payment != paymentWallet) {
+		!slices.Contains(payments(), request.Payment) {
 		return false
 	}
 	for _, line := range request.Items {

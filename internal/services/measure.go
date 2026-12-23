@@ -111,16 +111,6 @@ func (w *arrivals) forget() string {
 	return entry.key
 }
 
-// holdsStock reports an order status whose reservation Inventory still
-// holds: neither committed at delivery nor released at cancellation.
-func holdsStock(status string) bool {
-	switch status {
-	case "placed", "accepted", "ready", "picked_up":
-		return true
-	}
-	return false
-}
-
 // full reports that four times the limit are held, or answers of maxBytes,
 // none old enough to forget: a new key is refused rather than an unexpired
 // one forgotten.
@@ -150,8 +140,8 @@ func (d *orders) trim() {
 		key := d.reservations[order.ID]
 		if holdsStock(order.Status) {
 			_, uncertain := d.refunds[key]
-			if order.Payment == paymentWallet && !uncertain {
-				d.wallets[order.Customer] += order.Total
+			if payment, ok := owed(order); ok && !uncertain {
+				d.credit(payment)
 			}
 			if key != "" {
 				// A release with an uncertain refund goes now, before Inventory forgets

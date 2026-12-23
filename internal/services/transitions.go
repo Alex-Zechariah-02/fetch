@@ -10,13 +10,73 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
+// The order statuses, whose names are part of the API contract.
+const (
+	orderPlaced    = "placed"
+	orderAccepted  = "accepted"
+	orderReady     = "ready"
+	orderPicked    = "picked_up"
+	orderDelivered = "delivered"
+	orderCancelled = "cancelled"
+)
+
+// A statusRow is one status of an order's life cycle: Inventory holds the
+// stock of a live order, whose delivery has not used the stock and whose
+// cancellation has not released it.
+type statusRow struct {
+	name string
+	live bool
+}
+
+// statusTable is the order life cycle's one definition: every status and
+// whether it still holds stock.
+func statusTable() [6]statusRow {
+	return [6]statusRow{
+		{orderPlaced, true},
+		{orderAccepted, true},
+		{orderReady, true},
+		{orderPicked, true},
+		{orderDelivered, false},
+		{orderCancelled, false},
+	}
+}
+
+// An orderStep is one action's move between two statuses.
+type orderStep struct {
+	action string
+	from   string
+	to     string
+}
+
+// orderSteps are the moves an order's status can take.
+func orderSteps() [5]orderStep {
+	return [5]orderStep{
+		{"accept", orderPlaced, orderAccepted},
+		{"ready", orderAccepted, orderReady},
+		{"pickup", orderReady, orderPicked},
+		{"deliver", orderPicked, orderDelivered},
+		{"cancel", orderPlaced, orderCancelled},
+	}
+}
+
+// holdsStock reports an order status whose reservation Inventory still
+// holds: neither committed at delivery nor released at cancellation.
+func holdsStock(status string) bool {
+	for _, row := range statusTable() {
+		if row.name == status {
+			return row.live
+		}
+	}
+	return false
+}
+
 func seesOrder(r *http.Request, order Order) bool {
 	subject := r.Header.Get(policy.SubjectHeader)
 	return hasRole(r, "SUPPORT") || hasRole(r, "OPERATIONS") ||
 		hasRole(r, "CUSTOMER") && order.Customer == subject ||
 		ownsMerchant(r, order.Merchant) ||
 		hasRole(r, "RIDER") && (order.Rider != nil && *order.Rider == subject ||
-			order.Status == "ready" && order.Rider == nil)
+			order.Status == orderReady && order.Rider == nil)
 }
 func (d *orders) transition(r *http.Request, id, action string) result {
 	order := d.find(id)
@@ -25,21 +85,20 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 	}
 	subject := r.Header.Get(policy.SubjectHeader)
 	want, next := "", ""
+	for _, step := range orderSteps() {
+		if step.action == action {
+			want, next = step.from, step.to
+		}
+	}
 	switch action {
 	case "accept", "ready":
 		if !ownsMerchant(r, order.Merchant) {
 			return notFound()
 		}
-		if action == "accept" {
-			want, next = "placed", "accepted"
-		} else {
-			want, next = "accepted", "ready"
-		}
 	case "cancel":
 		if !hasRole(r, "CUSTOMER") || order.Customer != subject {
 			return notFound()
 		}
-		want, next = "placed", "cancelled"
 	case "pickup":
 		if !hasRole(r, "RIDER") || subject == "" {
 			return notFound()
@@ -47,12 +106,10 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		if order.Rider != nil && *order.Rider != subject {
 			return failure(http.StatusConflict, "already_assigned", "Another rider has taken this order.", "")
 		}
-		want, next = "ready", "picked_up"
 	case "deliver":
 		if !hasRole(r, "RIDER") || order.Rider == nil || *order.Rider != subject {
 			return notFound()
 		}
-		want, next = "picked_up", "delivered"
 	default:
 		return notFound()
 	}
@@ -80,8 +137,10 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		// Checkouts can move the backing array, but retirement holds the index stable.
 		order = &d.list[position]
 		if err != nil || status >= http.StatusInternalServerError {
-			if order.Status == want && order.Payment == paymentWallet {
-				d.refunds[key] = refund{order.Customer, order.Total}
+			if order.Status == want {
+				if payment, ok := owed(*order); ok {
+					d.refunds[key] = payment
+				}
 			}
 			return inventoryUnavailable()
 		}
@@ -100,8 +159,10 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		rider := subject
 		order.Rider = &rider
 	}
-	if action == "cancel" && order.Payment == paymentWallet {
-		d.wallets[subject] += order.Total
+	if action == "cancel" {
+		if payment, ok := owed(*order); ok {
+			d.credit(payment)
+		}
 	}
 	if action == "cancel" && martOrder(*order) {
 		d.martOrders[order.Customer]--

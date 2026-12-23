@@ -106,6 +106,8 @@ const (
 	paymentWallet = "wallet"
 )
 
+func payments() []string { return []string{paymentCash, paymentWallet} }
+
 // orderPrefix starts every order ID.
 const orderPrefix = "ORD-"
 
@@ -163,7 +165,7 @@ func (d *orders) recount() {
 
 // martOrder reports an order at a mart merchant that is not cancelled.
 func martOrder(order Order) bool {
-	return order.Status != "cancelled" && martMerchants()[order.Merchant]
+	return order.Status != orderCancelled && martMerchants()[order.Merchant]
 }
 
 func (d *orders) close() {
@@ -202,9 +204,9 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 		if len(body) != 0 {
 			return failure(http.StatusBadRequest, "invalid_request", "This operation accepts no request body.", "")
 		}
-		for _, action := range []string{"cancel", "accept", "ready", "pickup", "deliver"} {
-			if id, ok := oneID(r.URL.Path, "/orders/"+action+"/"); ok {
-				return d.transition(r, id, action)
+		for _, step := range orderSteps() {
+			if id, ok := oneID(r.URL.Path, "/orders/"+step.action+"/"); ok {
+				return d.transition(r, id, step.action)
 			}
 		}
 	}

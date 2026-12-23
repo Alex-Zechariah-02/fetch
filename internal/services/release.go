@@ -17,14 +17,17 @@ const (
 	maxReleaseDelay = 30 * time.Second
 	// releaseWorkers bounds the compensation releases in flight at once. Each
 	// expired checkout costs one release, so fewer let held stock outgrow the
-	// releases and refuse checkouts with CPU to spare (64 did); it equals
-	// idleCalls, so each release in flight can keep its connection.
-	releaseWorkers = idleCalls
+	// releases and refuse checkouts with CPU to spare (64 did).
+	releaseWorkers = 256
 	// releaseTick is the shortest wait of an idle compensation worker.
 	// Releases that fall due within it start together, so a paced batch costs
 	// one wake per tick, not one per release.
 	releaseTick = 100 * time.Millisecond
 )
+
+// Each release in flight can keep its connection, so the build stops when
+// the pool is smaller.
+const _ = uint(idleCalls - releaseWorkers)
 
 // outcome is how a release ended. Inventory answered, another release or a reset had the key, or no answer came.
 type outcome int
@@ -38,6 +41,20 @@ const (
 type refund struct {
 	customer string
 	amount   int64
+}
+
+// owed is the refund an ended order owes its customer: the wallet payment's
+// customer and total, or false for cash.
+func owed(order Order) (refund, bool) {
+	if order.Payment != paymentWallet {
+		return refund{}, false
+	}
+	return refund{order.Customer, order.Total}, true
+}
+
+// credit pays a refund into the customer's wallet.
+func (d *orders) credit(payment refund) {
+	d.wallets[payment.customer] += payment.amount
 }
 
 // reconcile names this process until Inventory answers, so Inventory can
@@ -120,7 +137,7 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 			return unconfirmed
 		}
 		if payment, found := d.refunds[key]; found && refundDue {
-			d.wallets[payment.customer] += payment.amount
+			d.credit(payment)
 		}
 	}
 	delete(d.refunds, key)

@@ -22,7 +22,11 @@ func seedAddress() Address {
 }
 
 func orderStatuses() [6]string {
-	return [6]string{"placed", "accepted", "ready", "picked_up", "delivered", "cancelled"}
+	var statuses [6]string
+	for i, row := range statusTable() {
+		statuses[i] = row.name
+	}
+	return statuses
 }
 
 func seedOrder(id, customer string, merchant Merchant, item Item, status string, created time.Time, quantity int) Order {
@@ -35,7 +39,7 @@ func seedOrder(id, customer string, merchant Merchant, item Item, status string,
 		}
 	}
 	var rider *string
-	if status == "delivered" {
+	if status == orderDelivered {
 		value := "rider-01"
 		rider = &value
 	}
@@ -61,7 +65,7 @@ func seedOrders() []Order {
 			if merchant.Section == "mart" && customer == 3 {
 				customer = 1
 			}
-			orders = append(orders, seedOrder(orderID(number), fmt.Sprintf("cust-%03d", customer), merchant, first[merchant.ID], "delivered", day.Add(time.Duration(i)*time.Hour), 1+(dayIndex+i)%3))
+			orders = append(orders, seedOrder(orderID(number), fmt.Sprintf("cust-%03d", customer), merchant, first[merchant.ID], orderDelivered, day.Add(time.Duration(i)*time.Hour), 1+(dayIndex+i)%3))
 			number++
 		}
 	}
@@ -70,7 +74,7 @@ func seedOrders() []Order {
 		customer string
 		merchant int
 		status   string
-	}{{"cust-001", 0, "placed"}, {"cust-002", 4, "delivered"}, {"cust-001", 1, "accepted"}, {"cust-003", 2, "ready"}} {
+	}{{"cust-001", 0, orderPlaced}, {"cust-002", 4, orderDelivered}, {"cust-001", 1, orderAccepted}, {"cust-003", 2, orderReady}} {
 		merchant := merchants[row.merchant]
 		orders = append(orders, seedOrder(orderID(1001+i), row.customer, merchant, first[merchant.ID], row.status, recent.Add(time.Duration(1+i)*time.Hour), 1))
 	}

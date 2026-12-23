@@ -135,16 +135,17 @@ func (d *inventory) handle(r *http.Request, body []byte) result {
 				return invalidQuery()
 			}
 		}
+		// One merchant past the page shows whether another page follows.
 		items := []Merchant{}
 		for _, merchant := range d.merchants {
+			if len(items) > n {
+				break
+			}
 			if merchant.ID > after && (q.Get("section") == "" || merchant.Section == q.Get("section")) && (q.Get("category") == "" || merchant.Category == q.Get("category")) {
 				items = append(items, merchant)
 			}
 		}
-		response := map[string]any{"items": items[:min(n, len(items))]}
-		if len(items) > n {
-			response["next"] = items[n-1].ID
-		}
+		response := paged("items", items, n, func(merchant Merchant) string { return merchant.ID })
 		return result{status: http.StatusOK, body: response}
 	}
 	if r.Method == http.MethodGet && path == "/inventory/search" {

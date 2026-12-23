@@ -92,10 +92,7 @@ func (d *support) list(r *http.Request, subject string) result {
 		}
 		items = append(items, summarise(ticket))
 	}
-	response := map[string]any{"items": items[:min(n, len(items))]}
-	if len(items) > n {
-		response["next"] = items[n-1].ID
-	}
+	response := paged("items", items, n, func(summary TicketSummary) string { return summary.ID })
 	return result{status: http.StatusOK, body: response}
 }
 

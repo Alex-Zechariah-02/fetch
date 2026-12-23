@@ -20,9 +20,10 @@ const (
 	maxCarried  = 20
 )
 
-// page answers the order lists: support and operations see every order, a
-// customer their own, a merchant its shop's, and Reports reads every order
-// with the page epoch, so a report can refuse pages that span a reset or retention.
+// page answers the order lists: /orders and the reports' list hold every
+// order, a customer's list their own and a merchant's board its shop's;
+// the reports list adds the page epoch, so a report can refuse pages that
+// span a reset or retention.
 func (d *orders) page(r *http.Request, path, subject string) result {
 	q, ok := query(r, "status", "limit", "after")
 	if !ok {
@@ -43,7 +44,8 @@ func (d *orders) page(r *http.Request, path, subject string) result {
 	if path == "/orders/mine" && !hasRole(r, "CUSTOMER") {
 		return notFound()
 	}
-	if path == "/orders" && !hasRole(r, "SUPPORT") && !hasRole(r, "OPERATIONS") {
+	// The gateway decides the roles, including temporary grants.
+	if path == "/orders" && subject == "" {
 		return notFound()
 	}
 	var ownMerchant string
@@ -76,10 +78,7 @@ func (d *orders) page(r *http.Request, path, subject string) result {
 			items = append(items, d.list[i])
 		}
 	}
-	response := map[string]any{"items": items[:min(n, len(items))]}
-	if len(items) > n {
-		response["next"] = items[n-1].ID
-	}
+	response := paged("items", items, n, func(order Order) string { return order.ID })
 	if path == "/internal/orders" {
 		response["epoch"] = d.pageEpoch
 	}
@@ -112,14 +111,12 @@ func (d *orders) jobs(r *http.Request, subject string) result {
 	// One job past the page shows whether another page follows.
 	available := []Order{}
 	for i := start; i < len(d.list) && len(available) <= n; i++ {
-		if d.list[i].Status == "ready" && d.list[i].Rider == nil {
+		if d.list[i].Status == orderReady && d.list[i].Rider == nil {
 			available = append(available, d.list[i])
 		}
 	}
-	response := map[string]any{"available": available[:min(n, len(available))], "mine": d.carried(subject)}
-	if len(available) > n {
-		response["next"] = available[n-1].ID
-	}
+	response := paged("available", available, n, func(order Order) string { return order.ID })
+	response["mine"] = d.carried(subject)
 	return result{status: http.StatusOK, body: response}
 }
 
@@ -127,7 +124,7 @@ func (d *orders) jobs(r *http.Request, subject string) result {
 func (d *orders) carried(rider string) []Order {
 	mine := []Order{}
 	for _, order := range d.list {
-		if order.Rider != nil && *order.Rider == rider && order.Status == "picked_up" {
+		if order.Rider != nil && *order.Rider == rider && order.Status == orderPicked {
 			mine = append(mine, order)
 		}
 	}

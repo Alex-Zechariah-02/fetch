@@ -148,7 +148,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 		merchantID = *user.Merchant
 	}
 	keep := func(order Order) bool {
-		return order.Status != "cancelled" && !order.CreatedAt.Before(from) && order.CreatedAt.Before(to.AddDate(0, 0, 1)) && (merchantID == "" || order.Merchant == merchantID)
+		return order.Status != orderCancelled && !order.CreatedAt.Before(from) && order.CreatedAt.Before(to.AddDate(0, 0, 1)) && (merchantID == "" || order.Merchant == merchantID)
 	}
 	var selected []Order
 	d.outsideCtx(r.Context(), func(ctx context.Context) { selected, err = d.load(ctx, keep) })
