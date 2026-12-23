@@ -104,7 +104,7 @@ func (s *Service) admitBody(w http.ResponseWriter, r *http.Request, trust classi
 
 // decide answers the request and returns the reset count it was answered
 // under: a refusal is counted from its arrival, a handled request from the
-// end of its handler.
+// start of its handler.
 func (s *Service) decide(r *http.Request, trust classification, admitted admission, arrival uint64) (result, uint64) {
 	var tooLarge *http.MaxBytesError
 	switch {
@@ -130,8 +130,9 @@ func (s *Service) decide(r *http.Request, trust classification, admitted admissi
 }
 
 // handle runs the resource's handler under the service lock: shared for a
-// read, exclusive for a change. The reset count is read before the lock is
-// released, as a reset changes it only under the exclusive lock.
+// read, exclusive for a change. The reset count is read before the handler
+// runs: a reset during an outside call of the handler makes the count old,
+// and the request's receipt is dropped with the old data.
 func (s *Service) handle(r *http.Request, body []byte) (result, uint64) {
 	shared := r.Method == http.MethodGet || r.Method == http.MethodHead
 	if shared {
@@ -141,8 +142,9 @@ func (s *Service) handle(r *http.Request, body []byte) (result, uint64) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 	}
+	resets := s.resets.Load()
 	res := s.data.handle(r.WithContext(context.WithValue(r.Context(), sharedLock{}, shared)), body)
-	return res, s.resets.Load()
+	return res, resets
 }
 
 // note keeps the request's receipt, or its count in measurement mode,
