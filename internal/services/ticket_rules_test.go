@@ -5,6 +5,7 @@
 // protection and to one without it; TestTicketContractMatchesTheRules reads
 // the contract text and compares its fields, bounds and required list with
 // the schema.
+// In TestTicketRulesAgree both modes store each accepted ticket.
 
 package services
 
@@ -127,7 +128,11 @@ func TestTicketRulesAgree(t *testing.T) {
 			"without built-in protection": serviceRequest(open, fixture{method: http.MethodPost, path: "/support/tickets", body: tc.body, subject: tc.customer, roles: "CUSTOMER"}),
 		}
 		for mode, w := range replies {
-			if refused := w.Code == http.StatusBadRequest; refused != tc.refuse {
+			want := http.StatusCreated
+			if tc.refuse {
+				want = http.StatusBadRequest
+			}
+			if w.Code != want {
 				t.Errorf("%s %s: %d %s", tc.name, mode, w.Code, w.Body)
 			}
 		}

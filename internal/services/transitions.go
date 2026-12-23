@@ -70,13 +70,14 @@ func holdsStock(status string) bool {
 	return false
 }
 
+// seesOrder says who reads an order: support and operations, the order's
+// own customer and merchant, and a rider only an order that the rider took.
 func seesOrder(r *http.Request, order Order) bool {
 	subject := r.Header.Get(policy.SubjectHeader)
 	return hasRole(r, "SUPPORT") || hasRole(r, "OPERATIONS") ||
 		hasRole(r, "CUSTOMER") && order.Customer == subject ||
 		ownsMerchant(r, order.Merchant) ||
-		hasRole(r, "RIDER") && (order.Rider != nil && *order.Rider == subject ||
-			order.Status == orderReady && order.Rider == nil)
+		hasRole(r, "RIDER") && order.Rider != nil && *order.Rider == subject
 }
 func (d *orders) transition(r *http.Request, id, action string) result {
 	order := d.find(id)

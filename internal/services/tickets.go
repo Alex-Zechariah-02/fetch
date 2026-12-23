@@ -96,6 +96,15 @@ func (d *support) list(r *http.Request, subject string) result {
 	return result{status: http.StatusOK, body: response}
 }
 
+func (d *support) outsideCtx(ctx context.Context, call func(context.Context)) error {
+	epoch := d.epoch
+	d.outside(ctx, func() { call(ctx) })
+	if d.epoch != epoch {
+		return errReplaced
+	}
+	return nil
+}
+
 // ownOrder checks with Orders that order is one of subject's, and returns
 // the refusal when it is not, or 503 when Orders cannot say (an error, a
 // status other than 200 or 404, or a 200 naming no customer).
@@ -103,7 +112,7 @@ func (d *support) ownOrder(ctx context.Context, subject, order string) *result {
 	var status int
 	var body []byte
 	var err error
-	d.outside(ctx, func() {
+	replaced := d.outsideCtx(ctx, func(ctx context.Context) {
 		status, body, err = d.orders.call(ctx, "GET", orderPath+url.PathEscape(order), nil, "")
 	})
 	var answer struct {
@@ -115,7 +124,7 @@ func (d *support) ownOrder(ctx context.Context, subject, order string) *result {
 	// Another customer's order is refused like one that does not exist.
 	notOwn := failure(http.StatusUnprocessableEntity, "invalid_order", "Choose one of your own orders.", "order")
 	switch {
-	case err != nil:
+	case replaced != nil || err != nil:
 		return &unavailable
 	case status == http.StatusNotFound:
 		return &notOwn

@@ -135,12 +135,8 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			return failure(http.StatusBadRequest, "invalid_request", "Check the ticket subject, message and references.", "")
 		}
 		if request.Order != nil {
-			epoch := d.epoch
 			if refused := d.ownOrder(r.Context(), subject, *request.Order); refused != nil {
 				return *refused
-			}
-			if d.epoch != epoch {
-				return failure(http.StatusServiceUnavailable, "orders_unavailable", "Orders could not confirm the order. Try again later.", "")
 			}
 		}
 		now := time.Now().UTC()
