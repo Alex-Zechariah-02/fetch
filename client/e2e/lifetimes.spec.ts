@@ -7,7 +7,7 @@
 
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { siteURL } from './env'
-import { follow } from './pages'
+import { demoPassword, follow } from './pages'
 import { person, quiet, useRoles } from './roles'
 
 type Message = { from: 'customer' | 'agent'; author: string; author_name: string; body: string; at: string }
@@ -193,7 +193,7 @@ test.describe.serial('What the shop keeps', () => {
     try {
       await visitor.goto(siteURL + '/signin', { waitUntil: 'networkidle' })
       await visitor.getByLabel('Email', { exact: true }).fill('customer1@fetch.test')
-      await visitor.getByLabel('Password', { exact: true }).fill('FetchDemo2026!')
+      await visitor.getByLabel('Password', { exact: true }).fill(demoPassword)
       await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
       await follow(visitor, '/lab')
       const done = visitor.waitForResponse('**/accounts/login')

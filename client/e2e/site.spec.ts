@@ -5,7 +5,7 @@
 
 import { expect, test, type Response } from '@playwright/test'
 import { siteURL } from './env'
-import { accessible, record, shot } from './pages'
+import { accessible, demoPassword, record, shot } from './pages'
 import { context, demo, open, site, useSite, violations } from './site'
 
 test.describe.serial('Fetch app on the gateway data plane', () => {
@@ -45,7 +45,7 @@ test.describe.serial('Fetch app on the gateway data plane', () => {
 
       await open(site, '/signin')
       await site.getByLabel('Email').fill('customer1@fetch.test')
-      await site.getByLabel('Password', { exact: true }).fill('FetchDemo2026!')
+      await site.getByLabel('Password', { exact: true }).fill(demoPassword)
       await site.getByRole('button', { name: 'Sign in', exact: true }).click()
       const refusal = site.getByRole('alert').filter({ hasText: 'Answered by the Fetch gateway · 403' })
       await expect(refusal).toBeVisible()

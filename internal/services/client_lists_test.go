@@ -130,24 +130,59 @@ func TestClientSearchBoundsMatchTheService(t *testing.T) {
 
 func TestClientAccountsAreInTheSeed(t *testing.T) {
 	t.Parallel()
-	rows := regexp.MustCompile(`\{\s*name: '([^']+)', email: '([^']+)', roles: \[([^\]]+)\]`).FindAllStringSubmatch(clientSource(t, "account/signin.tsx"), -1)
+	rows := regexp.MustCompile(`\{\s*name: '([^']+)', email: '([^']+)', roles: \[([^\]]+)\](?:, note: '([^']+)')?`).FindAllStringSubmatch(clientSource(t, "account/signin.tsx"), -1)
 	if len(rows) == 0 {
 		t.Fatal("account/signin.tsx: no demoAccounts rows")
 	}
+	seeded := seedOrders()
 	for _, row := range rows {
-		name, email := row[1], row[2]
+		name, email, note := row[1], row[2], row[4]
 		var roles []string
 		for _, quoted := range regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(row[3], -1) {
 			roles = append(roles, quoted[1])
 		}
+		var user User
 		found := false
-		for _, user := range Users() {
-			if user.Name == name && user.Email == email && sameSet(user.Roles, roles) {
-				found = true
+		for _, candidate := range Users() {
+			if candidate.Name == name && candidate.Email == email && sameSet(candidate.Roles, roles) {
+				user, found = candidate, true
 			}
 		}
 		if !found {
 			t.Errorf("no seed user is %s <%s> with roles %q", name, email, roles)
+			continue
+		}
+		// The note says what the account is for: a merchant's shop, a new
+		// mart customer's free first order, or nothing for the other roles.
+		want := ""
+		switch {
+		case slices.Contains(roles, "MERCHANT"):
+			if user.Merchant == nil {
+				t.Errorf("%s: a MERCHANT row's seed user has no merchant", email)
+				continue
+			}
+			for _, merchant := range seedMerchants() {
+				if merchant.ID == *user.Merchant {
+					want = merchant.Name
+				}
+			}
+			if want == "" {
+				t.Errorf("%s: no seed merchant is %s", email, *user.Merchant)
+				continue
+			}
+		case slices.Contains(roles, "CUSTOMER"):
+			fresh := true
+			for _, order := range seeded {
+				if order.Customer == user.ID && martOrder(order) {
+					fresh = false
+				}
+			}
+			if fresh {
+				want = "First Mart order is free"
+			}
+		}
+		if note != want {
+			t.Errorf("%s: note = %q, want %q", email, note, want)
 		}
 	}
 }
