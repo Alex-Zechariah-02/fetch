@@ -169,7 +169,9 @@ func TestAdmissionReadsTheGatewayLog(t *testing.T) {
 			}
 		}
 		if !full {
-			t.Fatal("200 requests did not fill the small audit log: no refused-admission change")
+			// Another state of the log than full gives no message here; the gateway's own log names it.
+			output, err := os.ReadFile(log.path)
+			t.Fatalf("200 requests did not fill the small audit log: no refused-admission change (%v)\n%s", err, output)
 		}
 	}
 	// The remedy the message names is the operator's: moved rotated files
