@@ -199,7 +199,10 @@ function origin(path) {
   return `https://${fetchIP}:${stack.ports[path.split('/')[1]]}`;
 }
 
-const random = stream(seed ^ 0x5bd1e995);
+// The start of the run in every checkout key: a second run against the same
+// services with the same seed would otherwise repeat the keys, and Orders would
+// answer from its saved replies instead of placing an order.
+const run = () => Math.floor(exec.scenario.startTime).toString(36);
 export function request(data) {
   if (tokens && !(data && data.expiryChecked)) {
     exec.test.abort('setup did not check the token expiry: run without --no-setup');
@@ -223,7 +226,7 @@ export function request(data) {
     body = JSON.stringify(mix.bodies[kind.body]);
     headers['Content-Type'] = 'application/json';
     // Fetch admits keys of 16 to 64 letters, digits, underscores or hyphens.
-    headers['Idempotency-Key'] = `load-${String(__VU).padStart(5, '0')}-${String(__ITER).padStart(9, '0')}-${Math.floor(random() * 1e9)}`;
+    headers['Idempotency-Key'] = `load-${run()}-${String(__VU).padStart(5, '0')}-${String(__ITER).padStart(9, '0')}`;
   }
   const window = windowAt((Date.now() - exec.scenario.startTime) / 1000);
   const tags = { class: kind.class, expect: String(kind.expect), window };

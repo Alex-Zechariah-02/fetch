@@ -72,7 +72,8 @@ func TestLoadMixesMatchTheServices(t *testing.T) {
 	}
 	var files []string
 	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") && entry.Name() != "stack.json" {
+		// demo tokens can write tokens.json into fetch/load, next to the mixes.
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") && entry.Name() != "stack.json" && entry.Name() != "tokens.json" {
 			files = append(files, entry.Name())
 		}
 	}

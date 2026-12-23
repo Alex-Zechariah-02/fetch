@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/ports"
@@ -51,6 +52,9 @@ type stack struct {
 
 // readTable decodes the JSON copy at path into into; a field the type
 // does not name fails, so a renamed or added field of a copy is noticed.
+// The decoded value encoded again must give the same generic JSON value
+// the file holds: a member's name in another letter case decodes but reads
+// undefined to a JavaScript reader.
 func readTable(t *testing.T, path string, into any) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", path))
@@ -61,6 +65,20 @@ func readTable(t *testing.T, path string, into any) {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(into); err != nil {
 		t.Fatalf("%s: %v", path, err)
+	}
+	encoded, err := json.Marshal(into)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	var held, again any
+	if err := json.Unmarshal(data, &held); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	if err := json.Unmarshal(encoded, &again); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	if !reflect.DeepEqual(held, again) {
+		t.Errorf("%s: the copy holds %v, the decoded value encodes %v", path, held, again)
 	}
 }
 
