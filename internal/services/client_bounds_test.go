@@ -1,7 +1,9 @@
 // Client bounds: the shop app checks some inputs before it sends them, with
 // copies of the services' limits. These tests read each copy from the client
 // source and fail when it no longer equals the service's constant, so a
-// changed limit cannot leave the browser and the service disagreeing.
+// changed limit cannot leave the browser and the service disagreeing. The
+// client's copies of the service names and path prefixes are checked against
+// Listeners the same way.
 
 package services
 
@@ -86,5 +88,53 @@ func TestClientStatesMatchTheOrdersService(t *testing.T) {
 	accepted := states()
 	if !slices.Equal(offered, accepted[:]) {
 		t.Errorf("client states %q, the Orders service accepts %q", offered, accepted)
+	}
+}
+
+func TestClientServicesMatchTheListeners(t *testing.T) {
+	t.Parallel()
+	// capture reads what pattern's group captures in a client source file.
+	capture := func(path, pattern string) string {
+		found := regexp.MustCompile(pattern).FindStringSubmatch(clientSource(t, path))
+		if found == nil {
+			t.Fatalf("%s: nothing matches %s", path, pattern)
+		}
+		return found[1]
+	}
+	var services []string
+	for _, listener := range Listeners() {
+		services = append(services, listener.Name)
+	}
+
+	var named []string
+	for _, key := range regexp.MustCompile(`(?m)^\s*(\w+):`).FindAllStringSubmatch(capture("lib/api.ts", `(?s)const serviceNames[^{]*\{(.*?)\n\}`), -1) {
+		named = append(named, key[1])
+	}
+	if !sameSet(named, services) {
+		t.Errorf("lib/api.ts names the services %q, Listeners has %q", named, services)
+	}
+
+	answered := strings.Split(capture("dev/mock.ts", `const apiPath = /\^\\/\(([^)]*)\)`), "|")
+	if !sameSet(answered, services) {
+		t.Errorf("dev/mock.ts answers for %q, Listeners has %q", answered, services)
+	}
+
+	proxied, err := regexp.Compile(capture("../vite.config.ts", `'(\^[^']+)': \{ target`))
+	if err != nil {
+		t.Fatalf("vite.config.ts proxy: %v", err)
+	}
+	for _, name := range services {
+		if !proxied.MatchString("/" + name + "/x") {
+			t.Errorf("vite.config.ts does not proxy /%s/x", name)
+		}
+	}
+	pages := regexp.MustCompile(`(?:path === |match\()'([^']+)'`).FindAllStringSubmatch(clientSource(t, "app/app.tsx"), -1)
+	if len(pages) == 0 {
+		t.Fatal("app/app.tsx: no pages")
+	}
+	for _, page := range pages {
+		if proxied.MatchString(page[1]) {
+			t.Errorf("vite.config.ts proxies the shop's page %s", page[1])
+		}
 	}
 }

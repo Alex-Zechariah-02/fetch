@@ -50,7 +50,7 @@ npm audit
 
 ## Browser tests
 
-`npm run e2e` runs the browser tests in `e2e/` against the real gateway through the Fetch demo tool. The gateway is built from the APIWard checkout beside this repository (`../apiward`), the services from this one. By default, both are built from an isolated export of each checkout's `HEAD`; uncommitted Go changes are excluded. Set `E2E_BACKEND_SOURCE=worktree` to snapshot each checkout's current Go sources (`cmd/`, `internal/`, `go.mod`, `go.sum`, and APIWard's `module/`), including non-ignored new files. The shared helpers in the root `e2e/` directory record both commits, source mode, input-file hashes and diff hash, and refuse a worktree snapshot that changes during copying.
+`npm run e2e` runs the browser tests in `e2e/` against the real gateway through the Fetch demo tool. The gateway is built from the APIWard checkout beside this repository (`../apiward`), the services from this one. By default, both are built from an isolated export of each checkout's `HEAD`; uncommitted Go changes are excluded. Set `E2E_BACKEND_SOURCE=worktree` to snapshot each checkout's current files, including non-ignored new files. Both modes leave out the root folders that hold no Go input (`outside` in `../e2e/backend.ts`). The shared helpers in the root `e2e/` directory record both commits, source mode, input-file hashes and diff hash, and refuse a worktree snapshot that changes during copying.
 
 `EAT_PORT_OFFSET` shifts all gateway, service and control addresses and the development proxy target. `E2E_DEV_PORT` selects the development server's port (default 5174). Run one browser suite at a time; its demonstration owns the selected backend ports. For example, to verify local backend changes on isolated ports:
 

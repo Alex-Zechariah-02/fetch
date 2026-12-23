@@ -13,11 +13,13 @@ export { adminURL, controls, httpOrigin, offsetPort, siteURL } from './ports'
 // The two checkouts, side by side: this repository and APIWard beside it.
 export const fetchRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const apiwardRoot = resolve(fetchRoot, '..', 'apiward')
-// Each snapshot holds only what the Go builds read: the program and package folders and module files.
 const checkouts = [
-  { name: 'apiward', root: apiwardRoot, inputs: ['cmd', 'internal', 'module', 'securitylog', 'go.mod', 'go.sum'] },
-  { name: 'fetch', root: fetchRoot, inputs: ['cmd', 'internal', 'go.mod', 'go.sum'] },
+  { name: 'apiward', root: apiwardRoot },
+  { name: 'fetch', root: fetchRoot },
 ]
+// The root folders of either checkout that no Go build reads. A snapshot holds everything else, so a new package folder needs no entry.
+const outside = ['.github', 'client', 'dashboard', 'deploy', 'docs', 'e2e', 'load', 'openapi']
+const inputs = ['.', ...outside.map((folder) => `:(exclude)${folder}`)]
 const executable = process.platform === 'win32' ? '.exe' : ''
 const temporary: string[] = []
 
@@ -129,16 +131,17 @@ interface Snapshot {
 function snapshot(checkout: (typeof checkouts)[number], mode: 'head' | 'worktree', target: string): Snapshot {
   const git = (args: string[], cwd = checkout.root) => run('git', ['--no-optional-locks', ...args], cwd)
   const commit = git(['rev-parse', 'HEAD']).trim()
-  const diffArgs = ['diff', '--no-ext-diff', '--binary', commit, '--', ...checkout.inputs]
+  const diffArgs = ['diff', '--no-ext-diff', '--binary', commit, '--', ...inputs]
   const diff = mode === 'worktree' ? git(diffArgs) : ''
+  // git ls-tree takes no exclude pathspec, so the head listing is filtered here.
   const selectedPaths = () => (mode === 'head'
-    ? git(['ls-tree', '-rz', '--name-only', commit, '--', ...checkout.inputs])
-    : git(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...checkout.inputs]))
-    .split('\0').filter((path) => path !== '' && (mode === 'head' || existsSync(join(checkout.root, path)))).sort()
+    ? git(['ls-tree', '-rz', '--name-only', commit]).split('\0').filter((path) => !outside.includes(path.split('/')[0]))
+    : git(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...inputs]).split('\0').filter((path) => existsSync(join(checkout.root, path))))
+    .filter((path) => path !== '').sort()
   const paths = selectedPaths()
   mkdirSync(target, { recursive: true })
   if (mode === 'head') {
-    git(['archive', '--format=tar', '-o', join(target, 'head.tar'), commit, '--', ...checkout.inputs])
+    git(['archive', '--format=tar', '-o', join(target, 'head.tar'), commit, '--', ...inputs])
     run('tar', ['-xf', 'head.tar'], target)
   }
   const files = paths.map((path) => {
