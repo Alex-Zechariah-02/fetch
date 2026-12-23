@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/fetch/internal/ports"
 )
 
 func TestServiceCommandValidation(t *testing.T) {
@@ -75,6 +77,38 @@ func TestServiceCommandRefusesAShortSecretBeforeStarting(t *testing.T) {
 	}
 	if output.Len() != 0 {
 		t.Fatalf("a refused secret printed %q", output.String())
+	}
+}
+
+// Each caller's callee address flag defaults to the callee's own listener:
+// orders to Inventory, reports and support to Orders, an operator's address
+// stays, and accounts calls none.
+func TestCommandCallsTheCallee(t *testing.T) {
+	t.Parallel()
+	for _, name := range Callers() {
+		callee, calls := Callee(name)
+		listener, found := ListenerOf(callee)
+		if !calls || !found {
+			t.Fatalf("%s has no listed callee", name)
+		}
+		url, err := calleeURL(name, "", 0)
+		if err != nil || url != "http://"+listener.API {
+			t.Errorf("%s: %q, %v; want http://%s", name, url, err, listener.API)
+		}
+		moved, err := ports.Offset(listener.API, 40)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if url, err := calleeURL(name, "", 40); err != nil || url != "http://"+moved {
+			t.Errorf("%s at offset 40: %q, %v; want http://%s", name, url, err, moved)
+		}
+		given := "http://127.0.0.1:9"
+		if url, err := calleeURL(name, given, 40); err != nil || url != given {
+			t.Errorf("%s with a given address: %q, %v; want %q", name, url, err, given)
+		}
+	}
+	if url, err := calleeURL("accounts", "", 0); err != nil || url != "" {
+		t.Errorf("accounts: %q, %v; want an empty address", url, err)
 	}
 }
 

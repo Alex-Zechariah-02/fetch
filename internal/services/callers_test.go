@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -69,6 +70,52 @@ func TestInternalCallers(t *testing.T) {
 	orders.Control(secrets.control).ServeHTTP(w, r)
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("a service key opened the control listener: %d", w.Code)
+	}
+}
+
+// TestGrantedRoutesAreServed sends each granted call to its callee with the
+// caller's key: the answer must come from a route that serves the grant, so
+// never a refused key (401), a refused grant (403) or an unserved path (404).
+func TestGrantedRoutesAreServed(t *testing.T) {
+	t.Parallel()
+	secrets := newSecrets()
+	inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
+	orders := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: unusedOrders})
+	serving := map[string]*Service{"inventory": inventory, "orders": orders}
+	// The commit grant's "*" is the reservation this call holds at Inventory.
+	r := httptest.NewRequest(http.MethodPost, reservationsPath, strings.NewReader(`{"merchant":"MER-005","items":[{"item":"ITM-501","quantity":1}]}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set(keyHeader, string(secrets.caller("orders")))
+	r.Header.Set("Idempotency-Key", "reservation-grants-01")
+	r.Header.Set(ownerHeader, testOwner)
+	w := httptest.NewRecorder()
+	inventory.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("the reservation the commit grant needs: %d %s", w.Code, w.Body)
+	}
+	ids := map[string]string{
+		reservationPrefix + "*":                "reservation-none-01",
+		reservationPrefix + "*" + commitSuffix: "reservation-grants-01",
+		merchantPrefix + "*":                   "MER-001",
+		orderPath + "*":                        "ORD-1001",
+	}
+	for _, g := range grants() {
+		callee, calls := Callee(g.caller)
+		s, served := serving[callee]
+		if !calls || !served {
+			t.Fatalf("%s %s: no callee serving %s", g.caller, g.method, g.path)
+		}
+		path := g.path
+		if strings.Contains(path, "*") {
+			id, known := ids[g.path]
+			if !known {
+				t.Fatalf("%s %s: the test names no ID", g.method, g.path)
+			}
+			path = strings.ReplaceAll(path, "*", id)
+		}
+		if status := internalCall(s, g.method, path, secrets.caller(g.caller)); status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusNotFound {
+			t.Errorf("%s %s %s: %d", g.caller, g.method, path, status)
+		}
 	}
 }
 

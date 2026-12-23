@@ -27,9 +27,27 @@ const (
 // keyHeader carries the calling service's key on an internal call.
 const keyHeader = "X-Service-Key"
 
+// The internal paths the calls between services use: one text each, shared
+// by the grants below and the callers and handlers of the calls.
+const (
+	reservationsPath  = "/internal/reservations"
+	reconcilePath     = reservationsPath + "/reconcile"
+	reservationPrefix = reservationsPath + "/"
+	commitSuffix      = "/commit"
+	merchantPrefix    = "/internal/merchants/"
+	internalOrders    = "/internal/orders"
+	orderPath         = internalOrders + "/"
+)
+
 // callees maps each calling service to the one service it calls.
 func callees() map[string]string {
 	return map[string]string{"orders": "inventory", "reports": "orders", "support": "orders"}
+}
+
+// Callee names the one service name calls, or false when it calls none.
+func Callee(name string) (string, bool) {
+	callee, calls := callees()[name]
+	return callee, calls
 }
 
 // Callers are the services that call another, each with its own key, sorted.
@@ -70,28 +88,46 @@ func called(name string) bool {
 // Each grant names its endpoints, so a new internal endpoint is refused
 // until a caller is granted it.
 func permitted(caller, method, path string) bool {
-	switch caller {
-	case "orders":
-		return reservations(method, path) || method == "GET" && single(path, "/internal/merchants/")
-	case "reports":
-		return method == "GET" && path == "/internal/orders"
-	case "support":
-		return method == "GET" && single(path, "/internal/orders/")
+	for _, g := range grants() {
+		if g.caller == caller && g.allows(method, path) {
+			return true
+		}
 	}
 	return false
 }
 
-// reservations reports whether method and path are one of Orders' calls to
-// Inventory's reservations: place one, release one, commit one or reconcile them.
-func reservations(method, path string) bool {
-	switch method {
-	case "POST":
-		key, commit := strings.CutSuffix(path, "/commit")
-		return path == "/internal/reservations" || path == "/internal/reservations/reconcile" || commit && single(key, "/internal/reservations/")
-	case "DELETE":
-		return single(path, "/internal/reservations/")
+// A grant is one internal call a caller may make: its method and its path,
+// where a "*" stands for one ID.
+type grant struct {
+	caller, method, path string
+}
+
+// grants is the one table of internal calls each caller may make.
+func grants() []grant {
+	return []grant{
+		{"orders", http.MethodPost, reservationsPath},
+		{"orders", http.MethodDelete, reservationPrefix + "*"},
+		{"orders", http.MethodPost, reservationPrefix + "*" + commitSuffix},
+		{"orders", http.MethodPost, reconcilePath},
+		{"orders", http.MethodGet, merchantPrefix + "*"},
+		{"reports", http.MethodGet, internalOrders},
+		{"support", http.MethodGet, orderPath + "*"},
 	}
-	return false
+}
+
+// allows reports whether method and path are the granted call: a path
+// without "*" is taken literally, and a "*" stands for one ID, non-empty
+// and without a slash, as oneID decides.
+func (g grant) allows(method, path string) bool {
+	if g.method != method {
+		return false
+	}
+	prefix, suffix, wildcard := strings.Cut(g.path, "*")
+	if !wildcard {
+		return path == g.path
+	}
+	base, ok := strings.CutSuffix(path, suffix)
+	return ok && single(base, prefix)
 }
 
 func single(path, prefix string) bool {

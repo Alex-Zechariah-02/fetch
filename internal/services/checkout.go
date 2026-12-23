@@ -146,7 +146,7 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 	var reply []byte
 	epoch := d.epoch
 	d.outsideCtx(r.Context(), func(ctx context.Context) {
-		status, reply, err = d.inventory.call(ctx, "POST", "/internal/reservations", data, reservationKey)
+		status, reply, err = d.inventory.call(ctx, "POST", reservationsPath, data, reservationKey)
 	})
 	// Everything below reads the wallet, the orders and the next order
 	// number as they are now. After a reset the order is not placed.

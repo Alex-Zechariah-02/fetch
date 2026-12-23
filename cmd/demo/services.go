@@ -39,14 +39,6 @@ func serviceListen(name string) (string, error) {
 // calls between services stay on loopback either way. With protect, each
 // checks requests itself with the settings in its subdirectory (built-in protection).
 func (c *children) startServices(dir, serviceBinary, accountsBinary string, host *fetchHost, protect bool) ([]string, error) {
-	inventory, err := serviceListen("inventory")
-	if err != nil {
-		return nil, err
-	}
-	orders, err := serviceListen("orders")
-	if err != nil {
-		return nil, err
-	}
 	secret := filepath.Join(dir, secretFile)
 	if err := newKeys(dir); err != nil {
 		return nil, fmt.Errorf("writing the internal call keys: %w", err)
@@ -81,12 +73,14 @@ func (c *children) startServices(dir, serviceBinary, accountsBinary string, host
 		} else {
 			args = append(args, "-service", f.name, "-keys", dir)
 		}
-		switch f.name {
-		case "orders":
-			args = append(args, "-inventory", "http://"+inventory)
-		case "reports", "support":
-			// Reports reads order history and Support checks a ticket's order at Orders.
-			args = append(args, "-orders", "http://"+orders)
+		// The flag for the address of the service that f calls has that
+		// service's name.
+		if callee, calls := services.Callee(f.name); calls {
+			address, err := serviceListen(callee)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, "-"+callee, "http://"+address)
 		}
 		if _, err := c.start(f.name, binary, args...); err != nil {
 			return nil, err

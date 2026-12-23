@@ -93,23 +93,23 @@ func ownsMerchant(r *http.Request, merchant string) bool {
 
 func (d *inventory) handle(r *http.Request, body []byte) result {
 	path := r.URL.Path
-	if path == "/internal/reservations/reconcile" && r.Method == http.MethodPost {
+	if path == reconcilePath && r.Method == http.MethodPost {
 		return d.reconcile(body)
 	}
-	if path == "/internal/reservations" && r.Method == http.MethodPost {
+	if path == reservationsPath && r.Method == http.MethodPost {
 		return d.reserve(r, body)
 	}
-	if id, ok := oneID(path, "/internal/merchants/"); ok && r.Method == http.MethodGet {
+	if id, ok := oneID(path, merchantPrefix); ok && r.Method == http.MethodGet {
 		merchant, found := d.merchant(id)
 		if !found {
 			return notFound()
 		}
 		return result{status: http.StatusOK, body: map[string]any{"merchant": merchant}}
 	}
-	if id, ok := oneID(path, "/internal/reservations/"); ok && r.Method == http.MethodDelete {
+	if id, ok := oneID(path, reservationPrefix); ok && r.Method == http.MethodDelete {
 		return d.release(id)
 	}
-	if id, ok := oneID(strings.TrimSuffix(path, "/commit"), "/internal/reservations/"); ok && strings.HasSuffix(path, "/commit") && r.Method == http.MethodPost {
+	if id, ok := oneID(strings.TrimSuffix(path, commitSuffix), reservationPrefix); ok && strings.HasSuffix(path, commitSuffix) && r.Method == http.MethodPost {
 		return d.commit(id)
 	}
 	if r.Method == http.MethodGet && path == "/inventory/categories" {

@@ -52,7 +52,7 @@ func (d *reports) load(ctx context.Context, keep func(Order) bool) ([]Order, err
 	seen := map[string]bool{}
 	epoch := -1
 	for read := 0; read < maxReportOrders; {
-		path := fmt.Sprintf("/internal/orders?limit=%d", maxPage)
+		path := fmt.Sprintf("%s?limit=%d", internalOrders, maxPage)
 		if after != "" {
 			path += "&after=" + url.QueryEscape(after)
 		}

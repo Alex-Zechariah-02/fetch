@@ -79,7 +79,7 @@ func (d *orders) page(r *http.Request, path, subject string) result {
 		}
 	}
 	response := paged("items", items, n, func(order Order) string { return order.ID })
-	if path == "/internal/orders" {
+	if path == internalOrders {
 		response["epoch"] = d.pageEpoch
 	}
 	return result{status: http.StatusOK, body: response}

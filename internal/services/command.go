@@ -60,6 +60,28 @@ func addressOr(value, base string, offset uint16) (string, error) {
 	return ports.Offset(base, offset)
 }
 
+// calleeURL is the internal HTTP origin of the service name calls: the
+// given address when the operator set one, else the callee's default API
+// listener at the port offset; a service that calls none has none.
+func calleeURL(name, given string, offset uint16) (string, error) {
+	if given != "" {
+		return given, nil
+	}
+	callee, calls := Callee(name)
+	if !calls {
+		return "", nil
+	}
+	listener, found := ListenerOf(callee)
+	if !found {
+		return "", errUnknownService
+	}
+	address, err := ports.Offset(listener.API, offset)
+	if err != nil {
+		return "", err
+	}
+	return "http://" + address, nil
+}
+
 // Command starts one service. Explicit addresses are already resolved by the
 // operator; defaults apply the process port offset exactly once.
 func Command(ctx context.Context, fixedName string, args []string, output io.Writer) error {
@@ -121,21 +143,20 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 	if *control, err = addressOr(*control, own.Control, offset); err != nil {
 		return err
 	}
-	if name == "orders" && *inventoryURL == "" {
-		inventory, _ := ListenerOf("inventory")
-		address, err := ports.Offset(inventory.API, offset)
+	// The address flag of the service name calls, named after the callee,
+	// defaults to the callee's own listener.
+	if callee, calls := Callee(name); calls {
+		target := flags.Lookup(callee)
+		if target == nil {
+			return fmt.Errorf("%s takes no -%s address flag", name, callee)
+		}
+		url, err := calleeURL(name, target.Value.String(), offset)
 		if err != nil {
 			return err
 		}
-		*inventoryURL = "http://" + address
-	}
-	if (name == "reports" || name == "support") && *ordersURL == "" {
-		orders, _ := ListenerOf("orders")
-		address, err := ports.Offset(orders.API, offset)
-		if err != nil {
+		if err := target.Value.Set(url); err != nil {
 			return err
 		}
-		*ordersURL = "http://" + address
 	}
 	secret, err := readBoundedFile(*secretFile, trusted.Private)
 	if err != nil {

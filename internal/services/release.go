@@ -71,7 +71,7 @@ func (d *orders) reconcile() {
 		if d.stopped() {
 			return
 		}
-		status, _, err := d.inventory.call(context.Background(), http.MethodPost, "/internal/reservations/reconcile", body, "")
+		status, _, err := d.inventory.call(context.Background(), http.MethodPost, reconcilePath, body, "")
 		if err == nil && status == http.StatusOK {
 			return
 		}
@@ -109,7 +109,7 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 	var answer []byte
 	d.outside(detached, func() {
 		for range 2 {
-			code, data, err := d.inventory.call(cleanup, "DELETE", "/internal/reservations/"+key, nil, key)
+			code, data, err := d.inventory.call(cleanup, "DELETE", reservationPrefix+key, nil, key)
 			// A 409 says the delivery consumed the stock before the release.
 			if err == nil && (code == http.StatusOK || code == http.StatusConflict) {
 				status = code

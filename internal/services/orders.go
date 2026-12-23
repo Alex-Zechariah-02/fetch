@@ -238,7 +238,7 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 		}
 		return result{status: http.StatusOK, body: map[string]any{"order": *order}}
 	}
-	if id, ok := oneID(path, "/internal/orders/"); ok {
+	if id, ok := oneID(path, orderPath); ok {
 		// Support checks a ticket's order reference: the order and its customer only.
 		order := d.find(id)
 		if order == nil {
@@ -249,7 +249,7 @@ func (d *orders) handle(r *http.Request, body []byte) result {
 	if path == "/orders/jobs" {
 		return d.jobs(r, subject)
 	}
-	if path == "/orders" || path == "/orders/mine" || path == "/orders/merchant" || path == "/internal/orders" {
+	if path == "/orders" || path == "/orders/mine" || path == "/orders/merchant" || path == internalOrders {
 		return d.page(r, path, subject)
 	}
 	return notFound()
@@ -269,7 +269,7 @@ func (d *orders) quote(r *http.Request, subject string) result {
 	var err error
 	epoch := d.epoch
 	d.outsideCtx(r.Context(), func(ctx context.Context) {
-		status, body, err = d.inventory.call(ctx, http.MethodGet, "/internal/merchants/"+url.PathEscape(q.Get("merchant")), nil, "")
+		status, body, err = d.inventory.call(ctx, http.MethodGet, merchantPrefix+url.PathEscape(q.Get("merchant")), nil, "")
 	})
 	// The fee below is read from the orders as they are now.
 	if err != nil || status >= http.StatusInternalServerError || d.epoch != epoch {

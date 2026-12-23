@@ -132,7 +132,7 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		var status int
 		var err error
 		d.outsideCtx(r.Context(), func(ctx context.Context) {
-			status, _, err = d.inventory.call(ctx, "POST", "/internal/reservations/"+key+"/commit", nil, key)
+			status, _, err = d.inventory.call(ctx, "POST", reservationPrefix+key+commitSuffix, nil, key)
 		})
 		// Checkouts can move the backing array, but retirement holds the index stable.
 		order = &d.list[position]

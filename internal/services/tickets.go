@@ -104,7 +104,7 @@ func (d *support) ownOrder(ctx context.Context, subject, order string) *result {
 	var body []byte
 	var err error
 	d.outside(ctx, func() {
-		status, body, err = d.orders.call(ctx, "GET", "/internal/orders/"+url.PathEscape(order), nil, "")
+		status, body, err = d.orders.call(ctx, "GET", orderPath+url.PathEscape(order), nil, "")
 	})
 	var answer struct {
 		Order struct {
