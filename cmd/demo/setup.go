@@ -37,7 +37,6 @@ func setup(args []string) (err error) {
 	set := flag.NewFlagSet("setup", flag.ContinueOnError)
 	web := set.String("web", "", "built frontend directory holding admin/ and demo/")
 	gateway := set.String("gateway", "", "the apiward binary that plays the gateway")
-	admin := set.String("admin", "admin", "name of the first administrator")
 	dir, err := parse(set, args)
 	if err != nil {
 		return err
@@ -49,7 +48,7 @@ func setup(args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := createDemo(dir, webDir, *gateway, *admin, os.Stdout); err != nil {
+	if err := createDemo(dir, webDir, *gateway, os.Stdout); err != nil {
 		return err
 	}
 	fmt.Printf("demonstration directory %s is ready; start it with: demo run -dir %s -gateway %s -services <services binary> -accounts <accounts binary>\n", dir, dir, *gateway)
@@ -58,7 +57,7 @@ func setup(args []string) (err error) {
 
 // createDemo does setup's work for one machine. The gateway's install output,
 // which holds the enrolment secret, goes to out.
-func createDemo(dir, webDir, gateway, admin string, out io.Writer) error {
+func createDemo(dir, webDir, gateway string, out io.Writer) error {
 	for _, page := range []string{adminFolder, "demo"} {
 		if _, err := os.Stat(filepath.Join(webDir, page, "index.html")); err != nil {
 			return fmt.Errorf("-web %s has no %s/index.html: build the frontend first", webDir, page)
@@ -72,7 +71,7 @@ func createDemo(dir, webDir, gateway, admin string, out io.Writer) error {
 		return err
 	}
 	files[configFile] = indented(gatewayConfig(dir, webDir))
-	return createState(dir, files, baselinePolicy(), gateway, admin, out)
+	return createState(dir, files, baselinePolicy(), gateway, out)
 }
 
 // assertionKeys makes the key the gateway signs its identity assertion with
@@ -113,7 +112,7 @@ func removeFailed(dir string) error {
 // baseline and deny-all documents and the identity, then runs the gateway's
 // install. An existing directory is never reused, and a failure removes the
 // directory, private keys included, so setup can simply run again.
-func createState(dir string, files map[string][]byte, baseline map[string]any, gateway, admin string, out io.Writer) (err error) {
+func createState(dir string, files map[string][]byte, baseline map[string]any, gateway string, out io.Writer) (err error) {
 	if err := privateDirectory(dir); err != nil {
 		return fmt.Errorf("creating a new demonstration directory: %w", err)
 	}
@@ -133,7 +132,7 @@ func createState(dir string, files map[string][]byte, baseline map[string]any, g
 	if err := identifyDemo(dir); err != nil {
 		return err
 	}
-	install := exec.Command(gateway, "install", "--config", filepath.Join(dir, configFile), "--admin", admin)
+	install := exec.Command(gateway, "install", "--config", filepath.Join(dir, configFile), "--admin", upAdmin)
 	install.Stdout, install.Stderr = out, os.Stderr
 	if err := install.Run(); err != nil {
 		return fmt.Errorf("apiward install: %w", err)

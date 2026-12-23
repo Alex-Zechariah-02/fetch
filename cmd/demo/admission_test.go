@@ -68,8 +68,8 @@ func TestGatewayLogContinuesAndSkipsLongLines(t *testing.T) {
 
 func TestCheckFreeRefusesABoundAddress(t *testing.T) {
 	t.Parallel()
-	// 127.0.0.2 avoids ephemeral port collisions with parallel tests on 127.0.0.1.
-	listener, err := net.Listen("tcp", "127.0.0.2:0")
+	// Only this test binds 127.0.0.4, so its released port stays free.
+	listener, err := net.Listen("tcp", "127.0.0.4:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,30 +77,12 @@ func TestCheckFreeRefusesABoundAddress(t *testing.T) {
 	if err := checkFree([]string{address}); err == nil {
 		t.Fatal("an address in use counted as free")
 	}
-	listener.Close()
-	// Another test process may bind the released port: try up to four fresh closed ports first.
-	for range 4 {
-		if checkFree([]string{address}) == nil {
-			return
-		}
-		address = closedAddress(t)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
 	}
 	if err := checkFree([]string{address}); err != nil {
 		t.Fatalf("a closed address: %v", err)
 	}
-}
-
-func closedAddress(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.2:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return address
 }
 
 func TestCheckOffsetRefusesAnotherOffset(t *testing.T) {

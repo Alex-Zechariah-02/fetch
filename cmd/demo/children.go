@@ -15,15 +15,17 @@ import (
 	"time"
 )
 
-// stopError keeps the joined stop text while carrying its child names and timeout.
+// stopError is the failed exit of one child, whose log is in dir.
 type stopError struct {
-	err      error
-	names    []string
-	exceeded bool
+	name, dir string
+	err       error
 }
 
-func (e *stopError) Error() string { return e.err.Error() }
-func (e *stopError) Unwrap() error { return e.err }
+func (e stopError) Error() string {
+	return fmt.Sprintf("%s stopped: %v; see its log in %s", e.name, e.err, e.dir)
+}
+
+func (e stopError) Unwrap() error { return e.err }
 
 type processExit struct {
 	name string
@@ -100,17 +102,19 @@ func (c *children) start(name, binary string, args ...string) (int64, error) {
 // shutdownWait bounds how long stopping waits for the children before it kills them.
 const shutdownWait = 12 * time.Second
 
+var errShutdown = errors.New("child shutdown exceeded " + shutdownWait.String() + "; remaining processes killed")
+
 // stop interrupts every child, waits up to shutdownWait for all of them and
 // then kills the rest. It returns every child's failure.
 func (c *children) stop() error {
-	var report stopError
+	var failed error
 	for _, process := range c.processes {
 		// A process that already exited cannot be signalled; Windows then
 		// reports EINVAL for the handle Wait released. Its exit is still
 		// received below, so every child is reaped exactly once.
 		if err := interruptProcess(process); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.EINVAL) {
-				report.err = errors.Join(report.err, err)
+				failed = errors.Join(failed, err)
 			}
 		}
 	}
@@ -127,11 +131,10 @@ func (c *children) stop() error {
 	case <-timer.C:
 		for _, process := range c.processes {
 			if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.EINVAL) {
-				report.err = errors.Join(report.err, err)
+				failed = errors.Join(failed, err)
 			}
 		}
-		report.exceeded = true
-		report.err = errors.Join(report.err, fmt.Errorf("child shutdown exceeded %v; remaining processes killed", shutdownWait))
+		failed = errors.Join(failed, errShutdown)
 		<-reaped
 	}
 	// Every reaper sends once into a buffer with a slot per child, so the
@@ -140,14 +143,10 @@ func (c *children) stop() error {
 		select {
 		case result := <-c.exited:
 			if result.err != nil {
-				report.names = append(report.names, result.name)
-				report.err = errors.Join(report.err, fmt.Errorf("%s stopped: %w; see its log in %s", result.name, result.err, c.dir))
+				failed = errors.Join(failed, stopError{name: result.name, dir: c.dir, err: result.err})
 			}
 		default:
-			if report.err == nil {
-				return nil
-			}
-			return &report
+			return failed
 		}
 	}
 }

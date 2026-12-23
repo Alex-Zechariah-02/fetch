@@ -100,45 +100,10 @@ func TestAdmissionReadsTheGatewayLog(t *testing.T) {
 	t.Parallel()
 	gateway := buildGateway(t)
 	state, _ := demoInstall(t, gateway)
-	data, err := os.ReadFile(filepath.Join(state, configFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var settings map[string]any
-	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatal(err)
-	}
-	// The gateway refuses port 0, so this run listens on fixed loopback
-	// addresses nothing else uses.
-	dataAddress := "127.0.0.61:9440"
-	control, ok := settings["gateway"].(map[string]any)
-	if !ok {
-		t.Fatal("gateway.json has no gateway section")
-	}
-	control["admin_listen"] = "127.0.0.61:9441"
-	control["metrics_listen"] = "127.0.0.61:9442"
-	control["audit_max_bytes"] = 4096
-	control["audit_max_files"] = 2
-	control["audit_when_full"] = "refuse"
-	plane, ok := settings["data"].(map[string]any)
-	if !ok {
-		t.Fatal("gateway.json has no data section")
-	}
-	plane["listen"] = dataAddress
-	file := filepath.Join(state, "gateway-admission.json")
-	if err := os.WriteFile(file, indented(settings), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	running := newChildren(state)
-	t.Cleanup(func() {
-		if err := running.stop(); err != nil {
-			t.Errorf("stopping the gateway: %v", err)
-		}
+	host := "127.0.0.61"
+	running, offset := runGateway(t, gateway, state, host, map[string]any{
+		"audit_max_bytes": 4096, "audit_max_files": 2, "audit_when_full": "refuse",
 	})
-	offset, err := running.start(gatewayChild, gateway, "run", "--config", file)
-	if err != nil {
-		t.Fatal(err)
-	}
 	log := &gatewayLog{path: filepath.Join(state, logFile(gatewayChild)), offset: offset}
 	var status string
 	var rest []logEvent
@@ -178,7 +143,7 @@ func TestAdmissionReadsTheGatewayLog(t *testing.T) {
 		client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}}
 		defer client.CloseIdleConnections()
 		for range 200 {
-			response, err := client.Get("http://" + dataAddress + "/orders/mine")
+			response, err := client.Get("http://" + host + ":9440/orders/mine")
 			if err != nil {
 				t.Fatalf("GET /orders/mine: %v", err)
 			}
@@ -222,6 +187,50 @@ func TestAdmissionReadsTheGatewayLog(t *testing.T) {
 	}
 }
 
+// runGateway starts the gateway on the demonstration in state until the test
+// ends, with changes made to its gateway settings. The gateway refuses port
+// 0, so it listens on ports 9440 (data), 9441 (admin) and 9442 (metrics) of
+// host, a loopback address no other test uses. It returns the running
+// program and where its output begins in the log.
+func runGateway(t *testing.T, gateway, state, host string, changes map[string]any) (*children, int64) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(state, configFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatal(err)
+	}
+	control, ok := settings["gateway"].(map[string]any)
+	if !ok {
+		t.Fatal("gateway.json has no gateway section")
+	}
+	maps.Copy(control, changes)
+	control["admin_listen"] = host + ":9441"
+	control["metrics_listen"] = host + ":9442"
+	plane, ok := settings["data"].(map[string]any)
+	if !ok {
+		t.Fatal("gateway.json has no data section")
+	}
+	plane["listen"] = host + ":9440"
+	file := filepath.Join(state, "gateway-test.json")
+	if err := os.WriteFile(file, indented(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	running := newChildren(state)
+	t.Cleanup(func() {
+		if err := running.stop(); err != nil {
+			t.Errorf("stopping the gateway: %v", err)
+		}
+	})
+	offset, err := running.start(gatewayChild, gateway, "run", "--config", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return running, offset
+}
+
 // demoInstall makes a minimal web folder beside a fresh state folder and
 // creates the demonstration there with the built gateway, returning the
 // state folder and the install command's output. The output holds the
@@ -241,7 +250,7 @@ func demoInstall(t *testing.T, gateway string) (state, install string) {
 	}
 	state = filepath.Join(parent, "state")
 	var out bytes.Buffer
-	if err := createDemo(state, web, gateway, upAdmin, &out); err != nil {
+	if err := createDemo(state, web, gateway, &out); err != nil {
 		t.Fatalf("creating the demonstration: %v", err)
 	}
 	return state, out.String()

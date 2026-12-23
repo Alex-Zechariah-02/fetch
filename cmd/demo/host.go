@@ -60,7 +60,7 @@ func localHost(home string, direct bool, addresses []string, input *bufio.Reader
 			return programs, errors.Join(programsErr, websitesErr)
 		},
 		create: func(programs builtPrograms, out io.Writer) error {
-			return createDemo(state, web, programs.gateway, upAdmin, out)
+			return createDemo(state, web, programs.gateway, out)
 		},
 		run: func(ctx context.Context, programs builtPrograms, ready func()) error {
 			return runDemo(ctx, state, web, programs.gateway, programs.services, programs.accounts, direct, ready)
@@ -94,7 +94,7 @@ func (h gatewayHost) inspect() (firstRun bool, err error) {
 // choose asks for the new administrator's password; nothing is created yet.
 func (h gatewayHost) choose() (string, error) {
 	fmt.Println("First run: choose the password for the Dashboard administrator", upAdmin+".")
-	return choosePasswordFrom(h.input)
+	return choosePasswordFrom(context.Background(), h.input)
 }
 
 // enrolmentLine starts the line of apiward install's output that holds the
@@ -187,6 +187,8 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 			err = errors.Join(err, cause)
 		}
 		finished <- err
+		// A prompt still waiting for its answer ends with the run.
+		cancel(nil)
 	}()
 	// The run reports ready after admission; its 30s deadline or an interrupt ends a stuck start.
 	select {
@@ -195,9 +197,14 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 		return err
 	}
 
-	if err := prepareGateway(h.state, programs.gateway, secret, password); err != nil {
+	if err := prepareGateway(running, h.state, programs.gateway, secret, password); err != nil {
 		cancel(nil)
-		return errors.Join(err, <-finished)
+		failure := <-finished
+		if errors.Is(err, context.Canceled) {
+			// The stop or the ended run interrupted the preparation: the run's result says which.
+			return failure
+		}
+		return errors.Join(err, failure)
 	}
 	printSignIns()
 	fmt.Printf("\nDashboard: http://%s/  (sign in as %s)\nShop:      %s\nPress Ctrl+C to stop.\n", adminListen, upAdmin, h.shopURL)

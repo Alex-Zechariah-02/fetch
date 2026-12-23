@@ -199,7 +199,7 @@ func createGatewayState(dir, web, gateway string, fetch netip.Addr, folder, tlsC
 	}
 	in := func(name string) string { return filepath.Join(folder, name) }
 	settings := hostSettings(stateFiles(dir, web), kid, in, tlsCert, tlsKey)
-	return createState(dir, map[string][]byte{configFile: indented(settings)}, deployedBaseline(fetch), gateway, upAdmin, out)
+	return createState(dir, map[string][]byte{configFile: indented(settings)}, deployedBaseline(fetch), gateway, out)
 }
 
 // hostSettings are the settings of a two-host setup's gateway: in names a

@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { adminURL, apiwardRoot, buildApplication, prepared, temporaryDir } from '../../e2e/backend'
 import { Demo } from '../../e2e/demo'
 import { list, object, text } from '../../e2e/json'
-export { Demo, type Receipt } from '../../e2e/demo'
+export { administrator, Demo, type Receipt } from '../../e2e/demo'
 export { adminURL, controls, gatewayIdentity, prepared, siteURL } from '../../e2e/backend'
 
 export const applicationDist = resolve(process.env.E2E_APP_DIST ?? 'dist')
@@ -15,9 +15,7 @@ export const applicationDist = resolve(process.env.E2E_APP_DIST ?? 'dist')
 // services' own receipts and the gateway's records as evidence independent of
 // what the browser shows.
 
-// The data plane's content policy for the app's page and every asset.
-export const uiPolicy =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+export { uiPolicy } from '../../e2e/ports'
 
 // The app's page routes; the gateway serves index.html for each.
 export const pageRoutes = [

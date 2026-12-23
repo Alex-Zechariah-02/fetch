@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/ports"
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
@@ -106,10 +107,10 @@ const usage = `usage:
   demo prepare -certs DIR   (a new gateway from the APIWard image: administrator and baseline)
   demo health   (the Fetch services on this host answer)
   demo migrate -out F [-apiward DIR] [-openapi DIR] [-fetch IP]
-  demo setup  -dir D -web W -gateway G [-admin NAME]
+  demo setup  -dir D -web W -gateway G
   demo run    -dir D -web W -gateway G -services S -accounts A [-stdin] [-direct]
   demo token  -dir D -subject ID [-ttl 15m]
-  demo tokens -accounts IP:PORT -certs DIR -out F [-name NAME]   (load accounts' tokens for a load run)
+  demo tokens -accounts IP:PORT -certs DIR -out F [-name NAME] [-customers N]   (load accounts' tokens for a load run)
   demo reset  -dir D
   demo attack -dir D -scenario flood-search|flood-login|flood-orders [-from 127.0.0.50] [-count N]
   demo attack -target https://HOST:PORT -scenario ... [-ca F] [-count N]
@@ -120,16 +121,10 @@ const usage = `usage:
   demo events -dir D [-request ID] [-last N]
   demo rebind -dir D   (accept the directory's current settings after a change by hand)`
 
-func main() {
-	if portSetupError != nil {
-		fmt.Fprintln(os.Stderr, "demo:", portSetupError)
-		os.Exit(1)
-	}
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, usage)
-		os.Exit(2)
-	}
-	commands := map[string]func([]string) error{
+// commands returns the function of each demo command, which parses its own
+// arguments, in a new table each call.
+func commands() map[string]func([]string) error {
+	return map[string]func([]string) error{
 		"up":      up,
 		"certs":   certs,
 		"prepare": prepare,
@@ -147,7 +142,34 @@ func main() {
 		"block":   block,
 		"rebind":  rebind,
 	}
-	command, ok := commands[os.Args[1]]
+}
+
+// actions returns the subcommands of command, or none.
+func actions(command string) []string {
+	switch command {
+	case "keys":
+		return []string{"rotate", "retire"}
+	case "policy":
+		return []string{"export", "stage"}
+	}
+	return nil
+}
+
+// choice is the refusal of a missing or unknown subcommand of command.
+func choice(command string) error {
+	return errors.New("choose " + command + " " + strings.Join(actions(command), " or "+command+" "))
+}
+
+func main() {
+	if portSetupError != nil {
+		fmt.Fprintln(os.Stderr, "demo:", portSetupError)
+		os.Exit(1)
+	}
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	command, ok := commands()[os.Args[1]]
 	if !ok {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)

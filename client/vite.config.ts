@@ -1,14 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { developmentPort, siteURL } from '../e2e/ports.ts'
-
-// The gateway's data plane serves the app at / with its page routes and its
-// flat assets at /assets/<name>, under a content policy that allows
-// only the app's own scripts, styles, images and connections.
-const gatewayPolicy =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
-  "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+import { developmentPort, siteURL, uiPolicy } from '../e2e/ports.ts'
 
 export default defineConfig(({ mode }) => ({
   base: '/',
@@ -26,7 +19,7 @@ export default defineConfig(({ mode }) => ({
   },
   // `npx vite preview` serves a build with the gateway's own content policy, so
   // policy violations show up before the gateway serves the app.
-  preview: { host: '127.0.0.1', port: 5175, strictPort: true, headers: { 'Content-Security-Policy': gatewayPolicy } },
+  preview: { host: '127.0.0.1', port: 5175, strictPort: true, headers: { 'Content-Security-Policy': uiPolicy } },
   build: {
     outDir: mode === 'mock' ? 'dist-mock' : 'dist',
     emptyOutDir: true,

@@ -1,14 +1,12 @@
 //go:build !windows
 
-// Non-Windows process and terminal support: password input without echo,
+// Non-Windows process and terminal support: hidden terminal input,
 // process interruption, the operator lock file and private directory creation.
 
 package main
 
 import (
-	"bufio"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 
@@ -16,25 +14,28 @@ import (
 	"golang.org/x/term"
 )
 
-// readSecretLine reads one line from the terminal without showing it, with
-// no outside program, so it works in the minimal container image too. Input
-// that is not a terminal, such as a pipe, is read as it is: nothing shows it.
-func readSecretLine(prompt string) (string, error) {
-	return readSecretFrom(prompt, stdinLines)
-}
-
-func readSecretFrom(prompt string, r *bufio.Reader) (string, error) {
-	fmt.Print(prompt)
-	defer fmt.Println()
-	if r != stdinLines {
-		return readLineFrom(r)
-	}
+// hideInput stops the terminal on standard input from showing what is typed
+// and returns the function that restores its mode, or nil when standard input
+// is not a terminal. It needs no outside program, so it works in the minimal
+// container image too.
+func hideInput() (show func() error, err error) {
 	terminal := int(os.Stdin.Fd())
 	if !term.IsTerminal(terminal) {
-		return readLineFrom(r)
+		return nil, nil
 	}
-	line, err := term.ReadPassword(terminal)
-	return string(line), err
+	shown, err := unix.IoctlGetTermios(terminal, readTermios)
+	if err != nil {
+		return nil, err
+	}
+	hidden := *shown
+	hidden.Lflag &^= unix.ECHO
+	// Whole lines, Enter as their end and Ctrl+C as a signal, whatever mode the terminal was left in.
+	hidden.Lflag |= unix.ICANON | unix.ISIG
+	hidden.Iflag |= unix.ICRNL
+	if err := unix.IoctlSetTermios(terminal, writeTermios, &hidden); err != nil {
+		return nil, err
+	}
+	return func() error { return unix.IoctlSetTermios(terminal, writeTermios, shown) }, nil
 }
 
 func newProcessGroup(*exec.Cmd) {}

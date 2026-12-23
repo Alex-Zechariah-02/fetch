@@ -13,10 +13,8 @@ import (
 )
 
 func TestHealthProbesServicesTogether(t *testing.T) {
-	// Serial: replaces the package's service list for the duration of the test.
-	saved := fetchServices
-	t.Cleanup(func() { fetchServices = saved })
-	fetchServices = nil
+	// Serial: an answer after 1.5 s leaves the client's two seconds little margin on a busy host.
+	var list []demoService
 	for i := range 5 {
 		name := fmt.Sprintf("service%d", i)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,10 +28,10 @@ func TestHealthProbesServicesTogether(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 		}))
 		t.Cleanup(server.Close)
-		fetchServices = append(fetchServices, demoService{name: name, control: strings.TrimPrefix(server.URL, "http://")})
+		list = append(list, demoService{name: name, control: strings.TrimPrefix(server.URL, "http://")})
 	}
 	start := time.Now()
-	if err := health(nil); err != nil {
+	if err := probe(list); err != nil {
 		t.Fatal(err)
 	}
 	if elapsed := time.Since(start); elapsed > 4*time.Second {

@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -31,7 +32,7 @@ const (
 var errScenarioChoice = errors.New("choose flood-search, flood-login or flood-orders")
 var errFloodCount = fmt.Errorf("use a count from 1 to %d", maxFlood)
 var errLoopbackSource = errors.New("use an IPv4 loopback source")
-var errPolicyChoice = errors.New("choose policy export or policy stage")
+var errPolicyChoice = choice("policy")
 var errPolicyFile = errors.New("an output or input file is required")
 
 // attack sends one scenario's requests to the demonstration's gateway from
@@ -182,7 +183,7 @@ func operatorSession(dir string) (*adminClient, error) {
 	if err := checkDemo(dir); err != nil {
 		return nil, err
 	}
-	password, err := readSecretLine("Password of Dashboard administrator " + upAdmin + " (not shown): ")
+	password, err := readSecretLine(context.Background(), "Password of Dashboard administrator "+upAdmin+" (not shown): ")
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +196,7 @@ func operatorSession(dir string) (*adminClient, error) {
 }
 
 func policy(args []string) error {
-	if len(args) == 0 || args[0] != "export" && args[0] != "stage" {
+	if len(args) == 0 || !slices.Contains(actions("policy"), args[0]) {
 		return errPolicyChoice
 	}
 	set := flag.NewFlagSet("policy "+args[0], flag.ContinueOnError)

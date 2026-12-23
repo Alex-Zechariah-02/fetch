@@ -3,7 +3,7 @@
 // step against the services' own receipts or the Admin API as well as what the
 // page shows.
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test'
-import { AdminApi, deployment, raw, siteURL, type Demo, type Receipt } from './env'
+import { administrator, AdminApi, deployment, raw, siteURL, type Demo, type Receipt } from './env'
 import { demoPassword, signIn } from './pages'
 
 export let demo: Demo
@@ -123,8 +123,8 @@ export function useRoles() {
     demo = deployment()
     const secret = demo.setup()
     await demo.start()
-    await api.enrol('admin', secret, adminPassword)
-    await api.signIn('admin', adminPassword)
+    await api.enrol(administrator, secret, adminPassword)
+    await api.signIn(administrator, adminPassword)
     await api.baseline(demo)
   })
 

@@ -145,10 +145,10 @@ func TestIdentityRefusesBytesPastItsLimit(t *testing.T) {
 		content  []byte
 		accepted bool
 	}{
-		{"exactly at the limit", append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxIdentityBytes-len(data))...), true},
-		{"one byte past the limit", append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxIdentityBytes-len(data)+1)...), false},
+		{"exactly at the limit", append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxRecord-len(data))...), true},
+		{"one byte past the limit", append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxRecord-len(data)+1)...), false},
 		{"text within the limit", append(bytes.Clone(data), "trailing"...), false},
-		{"text past the limit", append(append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxIdentityBytes)...), "trailing"...), false},
+		{"text past the limit", append(append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxRecord)...), "trailing"...), false},
 	} {
 		if err := os.WriteFile(path, tc.content, 0o600); err != nil {
 			t.Fatal(err)

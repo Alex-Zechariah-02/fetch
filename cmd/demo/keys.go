@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -22,7 +23,7 @@ import (
 // refuses first.
 const maxTrusted = 64
 
-var errKeysChoice = errors.New("choose keys rotate or keys retire")
+var errKeysChoice = choice("keys")
 
 var errKidRequired = errors.New("-kid is required")
 
@@ -43,7 +44,7 @@ func (e *pendingMismatch) Error() string {
 }
 
 func keys(args []string) error {
-	if len(args) == 0 || args[0] != "rotate" && args[0] != "retire" {
+	if len(args) == 0 || !slices.Contains(actions("keys"), args[0]) {
 		return errKeysChoice
 	}
 	set := flag.NewFlagSet("keys "+args[0], flag.ContinueOnError)
@@ -88,7 +89,7 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 	pendingPath := filepath.Join(dir, pendingFile)
 	var operation pending
 	if _, err := os.Lstat(pendingPath); err == nil {
-		if err := decodeIdentity(pendingPath, &operation); err != nil {
+		if err := decodeRecord(pendingPath, &operation); err != nil {
 			return "", fmt.Errorf("invalid pending key operation: %w", err)
 		}
 		identity, err := readIdentity(dir)

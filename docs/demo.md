@@ -101,3 +101,5 @@ go build -trimpath -o <out-dir>/demo.exe ./cmd/demo
 demo setup -dir <new-dir> -web <web-dir> -gateway <apiward-binary>
 demo run -dir <new-dir> -web <web-dir> -gateway <apiward-binary> -services <out-dir>/services.exe -accounts <out-dir>/accounts.exe
 ```
+
+`setup` prints the one-time enrolment secret of the administrator `root`; use both for the first sign-in in the Dashboard.

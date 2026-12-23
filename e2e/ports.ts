@@ -27,6 +27,11 @@ export const controls: Record<string, string> = Object.fromEntries(
   topology.services.map(({ name, control }) => [name, originOf(control)]),
 )
 
+// The data plane serves the app's page and every asset under this content policy
+// (sitePolicy in cmd/demo): only the app's own scripts, styles, images and connections.
+export const uiPolicy =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 export function developmentPort(defaultPort: number): number {
   const value = process.env.E2E_DEV_PORT
   if (value === undefined) return defaultPort

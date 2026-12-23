@@ -25,18 +25,16 @@ func TestFetchWebsiteTargets(t *testing.T) {
 		for _, target := range pages {
 			t.Run(method+target, func(t *testing.T) {
 				r := httptest.NewRequest(method, target+"?from=link", nil)
-				name, contentType, ok := websiteFile(r)
-				if !ok || name != "index.html" || contentType != "text/html; charset=utf-8" {
-					t.Fatalf("page target returned %q %q %t", name, contentType, ok)
+				name, ok := websiteFile(r)
+				if !ok || name != "index.html" {
+					t.Fatalf("page target returned %q %t", name, ok)
 				}
 			})
 		}
-		for file, contentType := range map[string]string{
-			"app-1.js": "text/javascript", "app.css": "text/css", "logo.svg": "image/svg+xml", "MER-001.webp": "image/webp",
-		} {
-			name, gotType, ok := websiteFile(httptest.NewRequest(method, "/assets/"+file, nil))
-			if !ok || name != "assets/"+file || gotType != contentType {
-				t.Errorf("asset %s: %q %q %t", file, name, gotType, ok)
+		for _, file := range []string{"app-1.js", "app.css", "logo.svg", "MER-001.webp"} {
+			name, ok := websiteFile(httptest.NewRequest(method, "/assets/"+file, nil))
+			if !ok || name != "assets/"+file {
+				t.Errorf("asset %s: %q %t", file, name, ok)
 			}
 		}
 	}
@@ -48,35 +46,44 @@ func TestFetchWebsiteTargets(t *testing.T) {
 		"/assets/sub/app.js", "/assets/%61pp.js", "/assets/%2e%2e%2fapp.js", "/%66ood", "/store/%2f",
 		"/store/.", "/item/..", "//food", "/food//", "/assets/..\\app.js",
 	} {
-		if _, _, ok := websiteFile(httptest.NewRequest(http.MethodGet, target, nil)); ok {
+		if _, ok := websiteFile(httptest.NewRequest(http.MethodGet, target, nil)); ok {
 			t.Errorf("unapproved target served as website: %s", target)
 		}
 	}
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions} {
 		for _, target := range []string{"/", "/food", "/assets/app.js"} {
-			if _, _, ok := websiteFile(httptest.NewRequest(method, target, nil)); ok {
+			if _, ok := websiteFile(httptest.NewRequest(method, target, nil)); ok {
 				t.Errorf("unapproved method served as website: %s %s", method, target)
 			}
 		}
 	}
 }
 
-// A page and an asset carry the content policy and nosniff; the page is
+// A page and an asset carry their own content type, the content policy and
+// nosniff, under which a browser refuses a mistyped script or style; the page is
 // never stored, an asset is revalidated by its ETag; a missing asset and any
 // other target are 404.
 func TestFetchWebsiteResponseHeaders(t *testing.T) {
 	files := fstest.MapFS{
 		"index.html":          {Data: []byte("test page")},
+		"assets/app-1.js":     {Data: []byte("test script")},
+		"assets/app.css":      {Data: []byte("test style")},
+		"assets/logo.svg":     {Data: []byte("test drawing")},
 		"assets/MER-001.webp": {Data: []byte("test image")},
 	}
 	handler, err := loadWebsite(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range []string{"/", "/food", "/assets/MER-001.webp", "/assets/missing.js", "/orders/mine"} {
+	for target, contentType := range map[string]string{
+		"/": "text/html; charset=utf-8", "/food": "text/html; charset=utf-8",
+		"/assets/app-1.js": "text/javascript", "/assets/app.css": "text/css",
+		"/assets/logo.svg": "image/svg+xml", "/assets/MER-001.webp": "image/webp",
+		"/assets/missing.js": "", "/orders/mine": "",
+	} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
-		if strings.Contains(target, "missing") || strings.HasPrefix(target, "/orders") {
+		if contentType == "" {
 			if w.Code != http.StatusNotFound {
 				t.Errorf("%s: %d, want 404", target, w.Code)
 			}
@@ -85,6 +92,9 @@ func TestFetchWebsiteResponseHeaders(t *testing.T) {
 		if w.Code != http.StatusOK || w.Header().Get("Content-Security-Policy") != sitePolicy || w.Header().Get("X-Content-Type-Options") != "nosniff" ||
 			w.Header().Get("X-Frame-Options") != "DENY" {
 			t.Errorf("%s: status %d headers %v", target, w.Code, w.Header())
+		}
+		if got := w.Header().Get("Content-Type"); got != contentType {
+			t.Errorf("%s: content type %q, want %q", target, got, contentType)
 		}
 		page := !strings.HasPrefix(target, "/assets/")
 		if page && (w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("ETag") != "") ||

@@ -41,15 +41,15 @@ var (
 	errStoredUnreadable  = errors.New("the gateway could not read its stored policy")
 )
 
-func prepareGateway(state, gateway, secret, password string) error {
+func prepareGateway(ctx context.Context, state, gateway, secret, password string) error {
 	admin := newAdminClient()
-	mode, err := admin.health(context.Background())
+	mode, err := admin.health(ctx)
 	if err != nil {
 		return err
 	}
 	switch mode {
 	case "normal":
-		return resumeGateway(admin, state, func() (string, error) { return readSecretLine(passwordPrompt) })
+		return resumeGateway(admin, state, func() (string, error) { return readSecretLine(ctx, passwordPrompt) })
 	case "recovery_required":
 		fmt.Println("The gateway needs recovery: sign in to the Dashboard and establish a recovery base on the Changes page.")
 		return nil
@@ -59,7 +59,7 @@ func prepareGateway(state, gateway, secret, password string) error {
 	}
 	if secret == "" {
 		showEnrolment(state, gateway)
-		secret, password, err = bootstrapInput()
+		secret, password, err = bootstrapInput(ctx)
 		if err != nil {
 			return err
 		}
@@ -89,16 +89,16 @@ func bootstrapGateway(admin *adminClient, state, secret, password string) error 
 	return admin.establishBaseline(state)
 }
 
-func bootstrapInput() (secret, password string, err error) {
-	secret, err = readSecretLine("Enrolment secret (not shown, press Enter if already enrolled): ")
+func bootstrapInput(ctx context.Context) (secret, password string, err error) {
+	secret, err = readSecretLine(ctx, "Enrolment secret (not shown, press Enter if already enrolled): ")
 	if err != nil {
 		return "", "", err
 	}
 	if secret == "" {
-		password, err = readSecretLine(passwordPrompt)
+		password, err = readSecretLine(ctx, passwordPrompt)
 	} else {
 		fmt.Println("Choose the password for the Dashboard administrator", upAdmin+".")
-		password, err = choosePassword()
+		password, err = choosePassword(ctx)
 	}
 	return secret, password, err
 }

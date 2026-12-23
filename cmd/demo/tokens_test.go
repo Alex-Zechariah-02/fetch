@@ -120,6 +120,12 @@ func TestTokensSignEveryAccountOnce(t *testing.T) {
 	if count != services.LoadAccounts+2 {
 		t.Fatalf("%d visitors for %d sign-ins", count, services.LoadAccounts+2)
 	}
+	// load-1000 signs in first, then the customers in order: the 257th sign-in carries into the third byte.
+	for visitor, want := range map[string]string{"198.18.0.0": "load1000@fetch.test", "198.18.0.1": "load0001@fetch.test", "198.18.1.0": "load0256@fetch.test"} {
+		if email, _ := visitors.Load(visitor); email != want {
+			t.Errorf("visitor %s signed in %v, want %s", visitor, email, want)
+		}
+	}
 	if file.Expires.Before(start.Add(maxTokenTTL)) || file.Expires.After(finish.Add(maxTokenTTL)) {
 		t.Fatalf("expiry %s outside the sign-in window", file.Expires)
 	}

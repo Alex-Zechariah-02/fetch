@@ -121,8 +121,8 @@ func accessFor(dir string, direct bool, out io.Writer) (apiAccess, error) {
 	return apiAccess{checks: gatewayChecks, keySet: path}, nil
 }
 
-// stopped is the result of a server goroutine: done closes once err is set,
-// so any number of readers can wait for it and read err.
+// stopped is the result of a goroutine, a server's or the input watch's: done
+// closes once err is set, so any number of readers can wait for it and read err.
 type stopped struct {
 	done chan struct{}
 	err  error

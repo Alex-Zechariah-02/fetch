@@ -1,7 +1,7 @@
 // The internal call keys a run writes: one new key per calling service,
 // named as the services read them, replaced on each run; stop's report of
 // the children whose exit no watcher received; and stop letting an
-// interrupted child exit by itself.
+// interrupted child exit by itself, the real service programs included.
 // A start past the fixed child count is refused before its log opens.
 
 package main
@@ -70,9 +70,85 @@ func TestStopReportsOnlyUnreceivedExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = c.stop()
-	var stop *stopError
-	if err == nil || !errors.As(err, &stop) || !slices.Contains(stop.names, "second") || slices.Contains(stop.names, "first") || stop.exceeded {
+	var names []string
+	for _, failure := range failures[stopError](err) {
+		names = append(names, failure.name)
+	}
+	if !slices.Equal(names, []string{"second"}) || errors.Is(err, errShutdown) {
 		t.Fatalf("stop after %s was reported: %v", reported.name, err)
+	}
+}
+
+// failures are the errors of type T among the errors joined in err.
+func failures[T error](err error) []T {
+	switch e := any(err).(type) {
+	case T:
+		return []T{e}
+	case interface{ Unwrap() []error }:
+		var found []T
+		for _, joined := range e.Unwrap() {
+			found = append(found, failures[T](joined)...)
+		}
+		return found
+	}
+	return nil
+}
+
+// The built services and accounts programs stop cleanly on demo run's
+// interrupt: stop reports a child that the signal killed.
+func TestServiceProgramsStopOnAnInterrupt(t *testing.T) {
+	t.Parallel()
+	fetch, err := fetchRepository()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	services, accounts, err := buildServices(fetch, filepath.Join(dir, "bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := serviceFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := newKeys(dir); err != nil {
+		t.Fatal(err)
+	}
+	// Only this test binds 127.0.0.5, so its released ports stay free for the children.
+	var addresses []string
+	var held []net.Listener
+	for range 4 {
+		listener, err := net.Listen("tcp", "127.0.0.5:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, listener)
+		addresses = append(addresses, listener.Addr().String())
+	}
+	for _, listener := range held {
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret := filepath.Join(dir, secretFile)
+	c := newChildren(dir)
+	_, inventoryErr := c.start("inventory", services, "-service", "inventory", "-listen", addresses[0], "-control", addresses[1], "-control-secret", secret, "-keys", dir)
+	_, accountsErr := c.start("accounts", accounts, "-listen", addresses[2], "-control", addresses[3], "-control-secret", secret, "-signing-settings", filepath.Join(dir, signingFile))
+	startErr := errors.Join(inventoryErr, accountsErr)
+	if startErr == nil {
+		startErr = c.awaitListening(t.Context(), addresses, time.Now().Add(30*time.Second))
+	}
+	stopErr := c.stop()
+	if startErr != nil {
+		t.Fatal(startErr)
+	}
+	if stopErr != nil {
+		t.Fatalf("stop: %v", stopErr)
 	}
 }
 

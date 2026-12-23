@@ -1,10 +1,9 @@
-// Windows process and console support: password input without echo,
+// Windows process and console support: hidden console input,
 // process interruption, the operator lock file and private directory creation.
 
 package main
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"math"
@@ -14,35 +13,25 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/term"
 )
 
-// readSecretLine reads one line from the console without showing it. Input
-// that is not a console, such as a pipe, is read as it is: nothing shows it.
-func readSecretLine(prompt string) (string, error) {
-	return readSecretFrom(prompt, stdinLines)
-}
-
-func readSecretFrom(prompt string, r *bufio.Reader) (line string, err error) {
-	fmt.Print(prompt)
-	if r != stdinLines {
-		defer fmt.Println()
-		return readLineFrom(r)
-	}
+// hideInput stops the console on standard input from showing what is typed
+// and returns the function that restores its mode, or nil when standard input
+// is not a console.
+func hideInput() (show func() error, err error) {
 	console := windows.Handle(os.Stdin.Fd())
+	if !term.IsTerminal(int(console)) {
+		return nil, nil
+	}
 	var mode uint32
-	if windows.GetConsoleMode(console, &mode) != nil {
-		defer fmt.Println()
-		return readLineFrom(r)
+	if err := windows.GetConsoleMode(console, &mode); err != nil {
+		return nil, err
 	}
-	// Echo off while the administrator password is typed; the old mode returns after the read.
 	if err := windows.SetConsoleMode(console, mode&^windows.ENABLE_ECHO_INPUT); err != nil {
-		return "", err
+		return nil, err
 	}
-	defer func() {
-		err = errors.Join(err, windows.SetConsoleMode(console, mode))
-		fmt.Println()
-	}()
-	return readLineFrom(r)
+	return func() error { return windows.SetConsoleMode(console, mode) }, nil
 }
 
 func newProcessGroup(cmd *exec.Cmd) {

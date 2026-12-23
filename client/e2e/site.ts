@@ -5,7 +5,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { AdminApi, deployment, siteURL, type Demo } from './env'
+import { administrator, AdminApi, deployment, siteURL, type Demo } from './env'
 
 export let demo: Demo
 export let context: BrowserContext
@@ -55,8 +55,8 @@ export function useSite() {
     await demo.start()
     const api = new AdminApi()
     const password = `Site-Admin-${crypto.randomUUID()}`
-    await api.enrol('admin', secret, password)
-    await api.signIn('admin', password)
+    await api.enrol(administrator, secret, password)
+    await api.signIn(administrator, password)
     await api.shopOnly(demo)
     // A common desktop size: the site is a full desktop website.
     context = await browser.newContext({ viewport: { width: 1440, height: 900 } })

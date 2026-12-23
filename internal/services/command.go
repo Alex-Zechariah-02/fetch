@@ -5,14 +5,18 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 	"github.com/Alex-Zechariah-02/fetch/internal/ports"
@@ -80,6 +84,17 @@ func calleeURL(name, given string, offset uint16) (string, error) {
 		return "", err
 	}
 	return "http://" + address, nil
+}
+
+// Main is the whole program of a service command: Command with the process's
+// arguments until an interrupt or SIGTERM. An error exits with status 1.
+func Main(fixedName string) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := Command(ctx, fixedName, os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, cmp.Or(fixedName, "services")+":", err)
+		os.Exit(1)
+	}
 }
 
 // Command starts one service. Explicit addresses are already resolved by the

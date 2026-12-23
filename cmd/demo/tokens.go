@@ -27,7 +27,7 @@ import (
 // other services.LoadAccounts accounts are its customers.
 const limited = 1000
 
-var errTokensUsage = errors.New("use: demo tokens -accounts IP:PORT -certs DIR -out FILE [-name NAME] [-customers 1-9999]")
+var errTokensUsage = fmt.Errorf("tokens takes -accounts, -certs and -out, and optionally -name and -customers (1 to %d)\n%s", services.LoadAccounts-1, usage)
 var errTokenExists = errors.New("already exists: name a new token file")
 var errTokensExpired = errors.New("a token expired before the last sign-in: sign in fewer customers")
 
@@ -40,7 +40,7 @@ type signer struct {
 }
 
 // tokenFile is what demo tokens writes: the customers load-0001 to
-// load-10000 except load-1000, the merchants whose stock a mix reads, and
+// load-10000 except load-1000, the merchants with a counted stock, and
 // load-1000.
 type tokenFile struct {
 	Customers []signer  `json:"customers"`
@@ -105,7 +105,8 @@ func tokens(args []string) error {
 }
 
 // measurementSigners are the accounts of a token file, without tokens: the
-// first customers load accounts other than load-1000, and load-1000.
+// first customers load accounts other than load-1000, the merchants with a
+// counted stock, and load-1000.
 func measurementSigners(customers int) tokenFile {
 	var file tokenFile
 	for n := 1; len(file.Customers) < customers; n++ {
@@ -118,8 +119,7 @@ func measurementSigners(customers int) tokenFile {
 	user := services.LoadUser(limited)
 	file.Limited = signer{ID: user.ID, email: user.Email}
 	for _, user := range services.Users() {
-		// MER-005 and MER-006 count their stock; the mixes read only theirs.
-		if user.Merchant != nil && (*user.Merchant == "MER-005" || *user.Merchant == "MER-006") {
+		if user.Merchant != nil && services.CountsStock(*user.Merchant) {
 			file.Merchants = append(file.Merchants, signer{ID: user.ID, Merchant: *user.Merchant, email: user.Email})
 		}
 	}
@@ -146,11 +146,15 @@ func signAll(client *http.Client, origin string, everyone []*signer) (time.Time,
 		failed   error
 		group    sync.WaitGroup
 	)
-	work := make(chan int)
+	type job struct {
+		account *signer
+		visitor netip.Addr
+	}
+	work := make(chan job)
 	// Eight at a time: Accounts hashes each password with Argon2id, so more only queue there.
 	for range 8 {
 		group.Go(func() {
-			for n := range work {
+			for next := range work {
 				mutex.Lock()
 				stop := failed != nil
 				mutex.Unlock()
@@ -158,19 +162,12 @@ func signAll(client *http.Client, origin string, everyone []*signer) (time.Time,
 				if stop {
 					continue
 				}
-				if n < 0 || n > 0xffff {
-					mutex.Lock()
-					failed = errors.Join(failed, fmt.Errorf("visitor index %d out of range", n))
-					mutex.Unlock()
-					continue
-				}
-				visitor := netip.AddrFrom4([4]byte{198, 18, byte(n >> 8), byte(n & 0xff)}).String()
-				token, expires, err := loginWithClient(client, origin, everyone[n].email, visitor)
+				token, expires, err := loginWithClient(client, origin, next.account.email, next.visitor.String())
 				mutex.Lock()
 				if err != nil {
-					failed = errors.Join(failed, signFailure{id: everyone[n].ID, err: err})
+					failed = errors.Join(failed, signFailure{id: next.account.ID, err: err})
 				}
-				everyone[n].Token = token
+				next.account.Token = token
 				if earliest.IsZero() || expires.Before(earliest) {
 					earliest = expires
 				}
@@ -178,8 +175,10 @@ func signAll(client *http.Client, origin string, everyone []*signer) (time.Time,
 			}
 		})
 	}
-	for n := range everyone {
-		work <- n
+	visitor := netip.AddrFrom4([4]byte{198, 18, 0, 0})
+	for _, account := range everyone {
+		work <- job{account: account, visitor: visitor}
+		visitor = visitor.Next()
 	}
 	close(work)
 	group.Wait()

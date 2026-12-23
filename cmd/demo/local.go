@@ -97,7 +97,7 @@ func block(args []string) (err error) {
 		return err
 	}
 	if !*local || set.NArg() != 1 || !document.IsSubjectID(set.Arg(0)) {
-		return errors.New("use: demo block -local [-home H] [-unblock] ACCOUNT")
+		return errors.New("block takes -local and one account ID\n" + usage)
 	}
 	homeDir, err := homeFolder(*home)
 	if err != nil {
@@ -140,14 +140,17 @@ func block(args []string) (err error) {
 	return putBlocked(fetchServices, content, strings.TrimSpace(string(secret)))
 }
 
+// blockedFailure is one API that did not take the blocked list.
 type blockedFailure struct {
-	services []string
-	joined   error
+	service string
+	err     error
 }
 
-func (e *blockedFailure) Error() string { return e.joined.Error() }
+func (f blockedFailure) Error() string {
+	return fmt.Sprintf("%s: %v; its blocked list may be the old one", f.service, f.err)
+}
 
-func (e *blockedFailure) Unwrap() error { return e.joined }
+func (f blockedFailure) Unwrap() error { return f.err }
 
 // putBlocked replaces the blocked list of every API, trying each one even
 // after a failure; every API that does not take it is named in the error.
@@ -156,19 +159,14 @@ func putBlocked(apis []demoService, list []byte, secret string) error {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: refuseRedirect}
 	defer client.CloseIdleConnections()
 	var failed error
-	failedServices := []string{}
 	for _, service := range apis {
 		if err := putList(client, "http://"+service.control+services.BlockedPath, list, secret); err != nil {
-			failedServices = append(failedServices, service.name)
-			failed = errors.Join(failed, fmt.Errorf("%s: %w; its blocked list may be the old one", service.name, err))
+			failed = errors.Join(failed, blockedFailure{service: service.name, err: err})
 			continue
 		}
 		fmt.Printf("%-9s blocked list updated\n", service.name)
 	}
-	if failed == nil {
-		return nil
-	}
-	return &blockedFailure{services: failedServices, joined: failed}
+	return failed
 }
 
 // putList sends one blocked list to one control address.

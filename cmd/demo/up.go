@@ -6,6 +6,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,7 +19,7 @@ import (
 	"unicode/utf8"
 )
 
-// The administrator enrolled by the one-command launcher.
+// The first administrator of every deployment, whom the operator commands sign in as.
 const upAdmin = "root"
 
 // sources are the two checkouts up builds from: APIWard (the gateway and its
@@ -210,7 +211,7 @@ func readLineFrom(r *bufio.Reader) (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
-// The gateway's password rule: at least 15 code points, at most 256 bytes.
+// The gateway's password rule: at least minPassword code points, at most maxPassword bytes.
 const (
 	minPassword = 15
 	maxPassword = 256
@@ -218,23 +219,24 @@ const (
 
 // choosePassword asks for a new password twice. The gateway decides whether
 // it is acceptable; the length check here only saves a failed enrolment.
-func choosePassword() (string, error) {
-	return choosePasswordFrom(stdinLines)
+func choosePassword(ctx context.Context) (string, error) {
+	return choosePasswordFrom(ctx, stdinLines)
 }
 
-func choosePasswordFrom(r *bufio.Reader) (string, error) {
+func choosePasswordFrom(ctx context.Context, r *bufio.Reader) (string, error) {
+	prompt := fmt.Sprintf("Password (at least %d characters, at most %d bytes, not shown): ", minPassword, maxPassword)
 	for {
-		first, err := readSecretFrom("Password (at least 15 characters, at most 256 bytes, not shown): ", r)
+		first, err := readSecretFrom(ctx, prompt, r)
 		if err != nil {
 			return "", err
 		}
-		second, err := readSecretFrom("Repeat the password: ", r)
+		second, err := readSecretFrom(ctx, "Repeat the password: ", r)
 		if err != nil {
 			return "", err
 		}
 		switch {
 		case !utf8.ValidString(first) || utf8.RuneCountInString(first) < minPassword || len(first) > maxPassword:
-			fmt.Println("Use at least 15 characters and at most 256 bytes. A phrase of 15 plain characters works.")
+			fmt.Printf("Use at least %d characters and at most %d bytes. A phrase of %d plain characters works.\n", minPassword, maxPassword, minPassword)
 		case first != second:
 			fmt.Println("The two passwords differ. Please enter them again.")
 		default:

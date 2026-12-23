@@ -104,7 +104,7 @@ func loadWebsite(files fs.FS) (http.Handler, error) {
 
 func website(pages map[string]page) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name, _, ok := websiteFile(r)
+		name, ok := websiteFile(r)
 		file, found := pages[name]
 		if !ok || !found {
 			http.NotFound(w, r)
@@ -132,20 +132,19 @@ func website(pages map[string]page) http.Handler {
 // flat assets directory at /assets/<name>. The target is compared as
 // received, before any decoding, and an asset name may hold only letters,
 // digits, '.', '-' and '_', so no target reaches any other file.
-func websiteFile(r *http.Request) (name, contentType string, ok bool) {
+func websiteFile(r *http.Request) (name string, ok bool) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		return "", "", false
+		return "", false
 	}
 	target, _, _ := strings.Cut(r.RequestURI, "?")
 	if isWebsitePage(target) {
-		return "index.html", "text/html; charset=utf-8", true
+		return "index.html", true
 	}
 	asset, found := strings.CutPrefix(target, assetsPrefix)
-	contentType = assetType(path.Ext(asset))
-	if !found || contentType == "" || !isPlainName(asset) {
-		return "", "", false
+	if !found || assetType(path.Ext(asset)) == "" || !isPlainName(asset) {
+		return "", false
 	}
-	return "assets/" + asset, contentType, true
+	return "assets/" + asset, true
 }
 
 // isWebsitePage reports whether target is an exact client route, or a

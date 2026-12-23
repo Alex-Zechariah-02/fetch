@@ -182,6 +182,17 @@ func seedItems() []stockItem {
 	return items
 }
 
+// CountsStock reports whether the seed counts the stock of at least one of
+// the merchant's items.
+func CountsStock(merchant string) bool {
+	for _, stock := range seedItems() {
+		if stock.Item.Merchant == merchant && stock.Stock != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // martMerchants are the seed merchants in the mart section; the seed never
 // changes, so the set is built once.
 var martMerchants = sync.OnceValue(func() map[string]bool {

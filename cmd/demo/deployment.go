@@ -157,31 +157,31 @@ func checkFiles(dir string) error {
 	return nil
 }
 
-const maxIdentityBytes = 4096
+const maxRecord = 4096
 
-// decodeIdentity reads the identity file at path into identity: one object of
-// known members, nothing after it, and no more than maxIdentityBytes in all.
-func decodeIdentity(path string, identity any) (err error) {
+// decodeRecord reads the identity or pending key file at path into record: one
+// object of known members, nothing after it, and at most maxRecord bytes in all.
+func decodeRecord(path string, record any) (err error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	data, err := io.ReadAll(io.LimitReader(file, maxIdentityBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, maxRecord+1))
 	if err != nil {
 		return err
 	}
-	if len(data) > maxIdentityBytes {
-		return fmt.Errorf("%s is larger than %d bytes", path, maxIdentityBytes)
+	if len(data) > maxRecord {
+		return fmt.Errorf("%s is larger than %d bytes", path, maxRecord)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(identity); err != nil {
+	if err := decoder.Decode(record); err != nil {
 		return err
 	}
-	// A second value or trailing text means this is not the identity that setup wrote.
+	// A second value or trailing text means this is not the record that demo wrote.
 	if _, err := decoder.Token(); err != io.EOF {
-		return errors.New("data after the identity")
+		return errors.New("data after the record")
 	}
 	return nil
 }
@@ -198,7 +198,7 @@ func readIdentity(dir string) (demoIdentity, error) {
 	if _, err := os.Lstat(path); err != nil {
 		return identity, fmt.Errorf("not an identified demonstration directory: %w", err)
 	}
-	if err := decodeIdentity(path, &identity); err != nil {
+	if err := decodeRecord(path, &identity); err != nil {
 		return identity, fmt.Errorf("invalid demonstration identity: %w", err)
 	}
 	return identity, nil
@@ -271,7 +271,7 @@ func checkEarlierDemo(dir string) error {
 		Config    string `json:"config_sha256"`
 		Secret    string `json:"fixture_secret_sha256"`
 	}
-	if err := decodeIdentity(filepath.Join(dir, identityFile), &identity); err != nil {
+	if err := decodeRecord(filepath.Join(dir, identityFile), &identity); err != nil {
 		return fmt.Errorf("invalid earlier demo identity: %w", err)
 	}
 	config, err := demoDigest(filepath.Join(dir, configFile))

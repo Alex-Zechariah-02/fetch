@@ -23,6 +23,9 @@ function exitOf(child: ChildProcessWithoutNullStreams, wait: number): Promise<bo
   })
 }
 
+// The first administrator of a deployment that setup creates (upAdmin in cmd/demo).
+export const administrator = 'root'
+
 export interface Receipt {
   seq: number
   request_id: string

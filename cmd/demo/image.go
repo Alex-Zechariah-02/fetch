@@ -73,7 +73,7 @@ func prepare(args []string) error {
 	}
 	switch mode {
 	case "bootstrap_locked":
-		secret, password, err := bootstrapInput()
+		secret, password, err := bootstrapInput(context.Background())
 		if err != nil {
 			return err
 		}
@@ -81,7 +81,7 @@ func prepare(args []string) error {
 			return err
 		}
 	case "normal":
-		if err := signInBaseline(admin, folder, func() (string, error) { return readSecretLine(passwordPrompt) }); err != nil {
+		if err := signInBaseline(admin, folder, func() (string, error) { return readSecretLine(context.Background(), passwordPrompt) }); err != nil {
 			return err
 		}
 	case "unavailable":
@@ -131,12 +131,17 @@ func health(args []string) error {
 	if len(args) != 0 {
 		return errors.New("health takes no arguments\n" + usage)
 	}
+	return probe(fetchServices)
+}
+
+// probe asks every service in list at once and joins the failures.
+func probe(list []demoService) error {
 	// Two seconds an answer, all services at once: the image's probe allows five
 	// for the whole check, which five answers in turn could exceed.
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: refuseRedirect}
-	failures := make([]error, len(fetchServices))
+	failures := make([]error, len(list))
 	var wait sync.WaitGroup
-	for i, service := range fetchServices {
+	for i, service := range list {
 		wait.Go(func() {
 			if err := answers(client, service); err != nil {
 				failures[i] = fmt.Errorf("%s does not answer on %s: %w", service.name, service.control, err)
