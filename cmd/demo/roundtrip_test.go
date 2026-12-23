@@ -20,16 +20,7 @@ import (
 // the canonical policy must not change and the import must map everything.
 func TestBaselineRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	gateway := filepath.Join(dir, "apiward.exe")
-	// The gateway comes from the APIWard checkout beside this repository.
-	source, err := findSources("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	build := exec.Command("go", "build", "-C", source.apiward, "-o", gateway, "./cmd/apiward")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building the gateway: %v\n%s", err, out)
-	}
+	gateway := buildGateway(t)
 	base := filepath.Join(dir, "baseline.json")
 	if err := os.WriteFile(base, indented(baselinePolicy()), 0600); err != nil {
 		t.Fatal(err)
@@ -49,6 +40,23 @@ func TestBaselineRoundTrip(t *testing.T) {
 			t.Fatalf("%s: round trip changed the baseline:\n%s", api.ID, got)
 		}
 	}
+}
+
+// buildGateway builds the gateway from the APIWard checkout beside this
+// repository into a fresh folder and returns the program's path.
+func buildGateway(t *testing.T) string {
+	t.Helper()
+	// The gateway comes from the APIWard checkout beside this repository.
+	source, err := findSources("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := filepath.Join(t.TempDir(), executable("apiward"))
+	build := exec.Command("go", "build", "-C", source.apiward, "-o", gateway, "./cmd/apiward")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building the gateway: %v\n%s", err, out)
+	}
+	return gateway
 }
 
 // policyCommand runs one gateway policy command, which must exit with one of

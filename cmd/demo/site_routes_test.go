@@ -24,8 +24,10 @@ func TestSiteRoutesMatchTheClient(t *testing.T) {
 	source := string(data)
 
 	compared := map[string]bool{}
+	routes := map[string]bool{}
 	for _, found := range regexp.MustCompile(`path === '([^']+)'`).FindAllStringSubmatch(source, -1) {
 		compared[found[1]] = true
+		routes[found[1]] = true
 	}
 	pages := map[string]bool{}
 	for _, page := range sitePages {
@@ -38,6 +40,7 @@ func TestSiteRoutesMatchTheClient(t *testing.T) {
 	matched := map[string]bool{}
 	for _, found := range regexp.MustCompile(`match\('([^']+)'`).FindAllStringSubmatch(source, -1) {
 		matched[found[1][:strings.LastIndex(found[1], "/")+1]] = true
+		routes[found[1]] = true
 	}
 	prefixed := map[string]bool{}
 	for _, route := range sitePrefixes {
@@ -45,6 +48,22 @@ func TestSiteRoutesMatchTheClient(t *testing.T) {
 	}
 	if !maps.Equal(matched, prefixed) {
 		t.Errorf("prefixes %v, client matches %v", slices.Sorted(maps.Keys(prefixed)), slices.Sorted(maps.Keys(matched)))
+	}
+
+	// A client route written another way stays unseen by the two expressions
+	// above: every '/'-starting literal inside Route must be one they found.
+	start := strings.Index(source, "function Route(")
+	if start < 0 {
+		t.Fatal("client/src/app/app.tsx has no function Route")
+	}
+	body := source[start:]
+	if end := strings.Index(body, "\nfunction "); end > 0 {
+		body = body[:end]
+	}
+	for _, found := range regexp.MustCompile("['\"`](/[^'\"`]*)").FindAllStringSubmatch(body, -1) {
+		if !routes[found[1]] {
+			t.Errorf("Route writes %s in a form this test does not read", found[1])
+		}
 	}
 }
 
