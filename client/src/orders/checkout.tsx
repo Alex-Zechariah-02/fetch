@@ -7,7 +7,7 @@ import { addressErrors, addressLimits, blankAddress, cleanPostcode, defaultAddre
 import { newIdempotencyKey, type Answer } from '../lib/api'
 import { basketSubtotal, currentBasket, emptyBasket, orderTotal, useBasket, type Basket } from '../lib/basket'
 import { useWallet } from '../lib/endpoints'
-import { rm } from '../lib/format'
+import { freeText, paymentNames, rm } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
 import { Link, navigate } from '../lib/router'
 import { call } from '../lib/session'
@@ -48,6 +48,7 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
   const [refusal, setRefusal] = useState<{ problem: Problem; line: string | null } | null>(null)
 
   const { quote, answer: quoteAnswer } = useQuote(basket.merchant.id)
+  const free = freeText(quote)
   const wallet = useWallet()
   const subtotal = basketSubtotal(basket)
   const fee = quote?.delivery_fee_sen ?? null
@@ -153,13 +154,12 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
           <legend className="sr-only">Payment</legend>
           <h2 className="text-lg font-extrabold tracking-[-0.015em]" aria-hidden="true">Payment</h2>
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <PaymentOption value="cash" current={payment} onChange={setPayment} icon={<Money size={22} />} title="Cash on delivery" detail="Pay the rider when your order arrives." />
+            <PaymentOption value="cash" current={payment} onChange={setPayment} icon={<Money size={22} />} detail="Pay the rider when your order arrives." />
             <PaymentOption
               value="wallet"
               current={payment}
               onChange={setPayment}
               icon={<Wallet size={22} />}
-              title="Fetch wallet"
               detail={balance === null ? (wallet.answer && !wallet.data ? 'Balance unavailable right now.' : 'Reading your balance…') : walletShort ? `Balance ${rm(balance)}: not enough for this order.` : `Balance ${rm(balance)}. Charged when you place the order.`}
               disabled={walletShort || balance === null}
             />
@@ -187,7 +187,7 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
           <div className="flex flex-wrap justify-between text-ink-2">
             <dt>Delivery</dt>
             <dd>{fee === null ? (quoteAnswer && !quote ? 'Unavailable' : '…') : quote?.free_delivery ? <span className="font-semibold text-brand">Free</span> : rm(fee)}</dd>
-            {quote?.free_delivery && <dd className="w-full text-xs text-ink-3">Free because this is your first Fetch Mart order.</dd>}
+            {free && <dd className="w-full text-xs text-ink-3">{free.sentence}</dd>}
           </div>
           <div className="mt-2 flex justify-between text-base font-extrabold text-ink"><dt>Total</dt><dd>{total === null ? `${rm(subtotal)} + delivery` : rm(total)}</dd></div>
         </dl>
@@ -224,13 +224,13 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
   )
 }
 
-function PaymentOption({ value, current, onChange, icon, title, detail, disabled = false }: { value: Payment; current: Payment; onChange: (p: Payment) => void; icon: React.ReactNode; title: string; detail: string; disabled?: boolean }) {
+function PaymentOption({ value, current, onChange, icon, detail, disabled = false }: { value: Payment; current: Payment; onChange: (p: Payment) => void; icon: React.ReactNode; detail: string; disabled?: boolean }) {
   const id = `payment-${value}`
   return (
     <label htmlFor={id} className={cx('flex cursor-pointer gap-3 rounded-2xl p-4 ring-1 transition-shadow', current === value ? 'bg-brand-soft ring-2 ring-brand' : 'ring-line hover:ring-line-strong', disabled && 'cursor-not-allowed opacity-60')}>
       <input id={id} type="radio" name="payment" value={value} checked={current === value} disabled={disabled} onChange={() => onChange(value)} className="mt-1 size-4 accent-[var(--brand)]" />
       <span className="flex flex-col">
-        <span className="flex items-center gap-2 font-bold text-ink">{icon}{title}</span>
+        <span className="flex items-center gap-2 font-bold text-ink">{icon}{paymentNames[value]}</span>
         <span className="mt-1 text-sm text-ink-2">{detail}</span>
       </span>
     </label>

@@ -5,10 +5,11 @@
 // the order instead" or a change of person ends it.
 
 import { useSyncExternalStore } from 'react'
+import { isIdempotencyKey } from '../lib/api'
 import { describe, type Problem, type Write } from '../lib/messages'
 import { lapsedAtLoad, onIdentityChange } from '../lib/session'
 import type { Basket } from '../lib/basket'
-import type { Address, Payment } from '../lib/types'
+import { payments, type Address, type Payment } from '../lib/types'
 
 export interface Attempt {
   key: string
@@ -43,10 +44,10 @@ function isAttempt(value: unknown): value is Attempt {
   if (!isObject(value)) return false
   const key = field(value, 'key')
   const body = field(value, 'body')
-  if (!isText(key) || !/^[0-9a-f]{32}$/.test(key) || !isObject(body)) return false
+  if (!isText(key) || !isIdempotencyKey(key) || !isObject(body)) return false
   const items = field(body, 'items')
   const payment = field(body, 'payment')
-  return isText(field(body, 'merchant')) && isText(field(body, 'note')) && (payment === 'cash' || payment === 'wallet') &&
+  return isText(field(body, 'merchant')) && isText(field(body, 'note')) && payments.some((known) => known === payment) &&
     Array.isArray(items) && items.every(isLine) && isAddress(field(body, 'address'))
 }
 

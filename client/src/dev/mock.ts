@@ -7,6 +7,7 @@
 // Fault injection for building the unknown-outcome screens: in the browser
 // console, sessionStorage.setItem('fetch.dev.fail', 'orders.create=504') or
 // '...=lost' (the write is applied, then the answer is lost).
+import { searchLimits } from '../lib/endpoints'
 import type { Ticket, User } from '../lib/types'
 import * as seed from './seed'
 import { addOrders } from './orders'
@@ -27,8 +28,8 @@ on('GET', /^\/inventory\/merchants\/([^/]+)$/, 'inventory.merchant', null, 'inve
 })
 on('GET', /^\/inventory\/search$/, 'inventory.search', null, 'inventory', ({ query }) => {
   const q = (query.get('q') ?? '').trim().toLowerCase()
-  // The Inventory service's search bounds.
-  if (q.length < 2 || q.length > 40) return err(400, 'invalid_query', 'Search for 2 to 40 characters.', 'q')
+  const length = [...q].length
+  if (length < searchLimits.searchMin || length > searchLimits.searchMax) return err(400, 'invalid_query', `Search for ${searchLimits.searchMin} to ${searchLimits.searchMax} characters.`, 'q')
   const section = query.get('section')
   const hits = seed.items
     .filter((i) => i.name.toLowerCase().includes(q) || i.description.toLowerCase().includes(q) || (merchantOf(i.merchant)?.name.toLowerCase().includes(q) ?? false))

@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { send, type Answer, type Request } from './api'
-import type { Role, SignedIn, User } from './types'
+import { homes, type Role, type SignedIn, type User } from './types'
 
 interface Session {
   token: string
@@ -36,10 +36,6 @@ export const roleNames: Record<Role, string> = {
   OPERATIONS: 'Operations',
 }
 
-// homes are the app's own home pages; a user's home is linked to as given,
-// so any other value is refused. Declared before state, which reads it.
-const homes = ['/', '/merchant', '/rider', '/support', '/ops']
-
 // lapsed is set when this tab's stored session had expired at load: what the
 // tab still holds for that person must not pass to the next one.
 let lapsed = false
@@ -53,7 +49,7 @@ let signing: AbortController | null = null
 
 // checked returns value as a session when every member has the expected
 // form: a token, a finite expiry and a user whose roles and home the app
-// knows. Stored sessions and Fetch Accounts' answers both pass through it.
+// knows: a user's home is linked to as given. Stored sessions and Fetch Accounts' answers both pass through it.
 function checked(value: Partial<Session> | null): Session | null {
   const user = value?.user
   if (

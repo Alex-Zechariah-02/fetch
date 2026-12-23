@@ -3,7 +3,7 @@
 
 import { ShoppingBagOpen, Storefront } from '@phosphor-icons/react'
 import { basketCount, basketSubtotal, emptyBasket, maxQuantity, orderTotal, setQuantity, useBasket } from '../lib/basket'
-import { rm } from '../lib/format'
+import { freeText, rm } from '../lib/format'
 import { Link } from '../lib/router'
 import { useSession } from '../lib/session'
 import { Button, ButtonLink } from '../ui/button'
@@ -17,6 +17,7 @@ export function BasketPage() {
   const basket = useBasket()
   const { session } = useSession()
   const { quote } = useQuote(basket?.merchant.id ?? null)
+  const free = freeText(quote)
   if (!basket) {
     return (
       <Empty
@@ -66,7 +67,7 @@ export function BasketPage() {
           <div className="flex flex-wrap justify-between text-ink-2">
             <dt>Delivery</dt>
             <dd>{fee === null ? <span className="text-ink-3">{session ? '…' : 'After sign-in'}</span> : quote?.free_delivery ? <span className="font-semibold text-brand">Free</span> : rm(fee)}</dd>
-            {quote?.free_delivery && <dd className="w-full text-xs text-ink-3">Free because this is your first Fetch Mart order.</dd>}
+            {free && <dd className="w-full text-xs text-ink-3">{free.sentence}</dd>}
           </div>
           <div className="mt-2 flex justify-between border-t border-line pt-3 text-base font-extrabold text-ink"><dt>To pay</dt><dd>{total === null ? `${rm(subtotal)} + delivery` : rm(total)}</dd></div>
         </dl>

@@ -3,7 +3,7 @@ import { rm, when, reference } from '../lib/format'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
 import { Link } from '../lib/router'
-import type { List, Order } from '../lib/types'
+import { endedStatuses, type List, type Order } from '../lib/types'
 import { OrderBadge } from '../ui/badge'
 import { ButtonLink } from '../ui/button'
 import { Empty, Loading, ProblemNotice, RefreshProblem, Skeleton } from '../ui/notice'
@@ -14,8 +14,8 @@ export function OrdersPage() {
   const orders = useQuery<List<Order>>('/orders/mine?limit=50', { poll: 15_000 })
   const problem = orders.answer && !orders.data ? describe(orders.answer) : null
   const items = orders.data?.items ?? []
-  const active = items.filter((o) => o.status !== 'delivered' && o.status !== 'cancelled')
-  const past = items.filter((o) => o.status === 'delivered' || o.status === 'cancelled')
+  const active = items.filter((o) => !endedStatuses.includes(o.status))
+  const past = items.filter((o) => endedStatuses.includes(o.status))
   return (
     <div className="mx-auto mt-8 max-w-[860px]">
       <h1 className="text-[36px] leading-none font-extrabold tracking-[-0.035em]">My orders</h1>

@@ -2,7 +2,7 @@
 // screens can run locally without the services. Never part of a production
 // build. Descriptions other than ITM-001's are placeholders: the Inventory
 // seed owns the real ones.
-import type { Category, Item, Merchant, Order, Ticket, User } from '../lib/types'
+import { orderStatuses, type Category, type Item, type Merchant, type Order, type Ticket, type User } from '../lib/types'
 
 export const password = 'FetchDemo2026!'
 
@@ -96,7 +96,7 @@ function order(id: string, customer: string, merchantId: string, lines: [string,
     return { item: itemId, name: item.name, quantity, unit_price_sen: item.price_sen }
   })
   const subtotal = orderLines.reduce((sum, line) => sum + line.quantity * line.unit_price_sen, 0)
-  const path: Order['status'][] = status === 'cancelled' ? ['placed', 'cancelled'] : (['placed', 'accepted', 'ready', 'picked_up', 'delivered'] as const).slice(0, ['placed', 'accepted', 'ready', 'picked_up', 'delivered'].indexOf(status) + 1)
+  const path: Order['status'][] = status === 'cancelled' ? ['placed', 'cancelled'] : orderStatuses.slice(0, orderStatuses.indexOf(status) + 1)
   return {
     id, customer, merchant: merchantId, merchant_name: merchant.name, items: orderLines,
     subtotal_sen: subtotal, delivery_fee_sen: merchant.delivery_fee_sen, total_sen: subtotal + merchant.delivery_fee_sen,

@@ -6,6 +6,7 @@ import { supportPath, useOrderDetail, useSupportQueue, useTicket } from '../lib/
 import { when, reference } from '../lib/format'
 import { describe } from '../lib/messages'
 import { navigate, useLocation } from '../lib/router'
+import { ticketStatuses } from '../lib/types'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { cx } from '../ui/cx'
@@ -14,14 +15,10 @@ import { ticketStatus, ticketTone } from '../help/help'
 import { OrderCard, Tabs, WorkspaceTitle, useAction } from './staff'
 import { Thread } from '../help/ticket'
 
-type Filter = 'open' | 'answered' | 'resolved' | 'all'
-const filters: readonly Filter[] = ['open', 'answered', 'resolved', 'all']
-const queueTabs: readonly { id: Filter; label: string }[] = [
-  { id: 'open', label: 'Waiting' },
-  { id: 'answered', label: 'Answered' },
-  { id: 'resolved', label: 'Resolved' },
-  { id: 'all', label: 'All' },
-]
+const filters = [...ticketStatuses, 'all'] as const
+type Filter = (typeof filters)[number]
+const filterNames: Record<Filter, string> = { open: 'Waiting', answered: 'Answered', resolved: 'Resolved', all: 'All' }
+const queueTabs = filters.map((id) => ({ id, label: filterNames[id] }))
 
 function supportHref(status: Filter, ticket?: string | null): string {
   const q = new URLSearchParams()

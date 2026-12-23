@@ -11,6 +11,7 @@ import { basketCount, useBasket } from '../lib/basket'
 import { Link, navigate, useLocation } from '../lib/router'
 import { dismissNotice, hasRole, roleNames, signOut, useSession } from '../lib/session'
 import { isThemeChoice, setTheme, useTheme, type ThemeChoice } from '../lib/theme'
+import { searchLimits } from '../lib/endpoints'
 import { states, type Address, type Role, type User } from '../lib/types'
 import { Button, ButtonLink } from '../ui/button'
 import { cx } from '../ui/cx'
@@ -214,8 +215,8 @@ function SearchBox() {
     <form role="search" onSubmit={submit} className="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-full px-4 text-ink-3 focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-brand">
       <MagnifyingGlass size={18} aria-hidden="true" />
       <label htmlFor={id} className="sr-only">Search dishes, shops or groceries</label>
-      {/* 40 characters: the Inventory service refuses a longer search. */}
-      <input id={id} type="search" value={text} onChange={(e) => setText(e.target.value)} maxLength={40} placeholder="Search dishes, shops or groceries" className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none" />
+      {/* The Inventory service refuses a longer search. */}
+      <input id={id} type="search" value={text} onChange={(e) => setText(e.target.value)} maxLength={searchLimits.searchMax} placeholder="Search dishes, shops or groceries" className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none" />
     </form>
   )
 }

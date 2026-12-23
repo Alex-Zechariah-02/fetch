@@ -18,7 +18,7 @@ export function Badge({ tone = 'neutral', children, className }: { tone?: Tone; 
   return <span className={cx('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-bold whitespace-nowrap', tones[tone], className)}>{children}</span>
 }
 
-// Stock states come from the API: "low" means 1 to 15 left. The app never
+// Stock states come from the API, which decides what is low. The app never
 // shows exact counts or invents urgency.
 export function StockBadge({ state }: { state: StockState }) {
   if (state === 'low') return <Badge tone="warn">Low stock</Badge>

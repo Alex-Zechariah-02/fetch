@@ -3,7 +3,7 @@ import { day, rm, statusNames, when, reference } from '../lib/format'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
 import { navigate, useLocation } from '../lib/router'
-import type { List, Order, OrderStatus, Sales, Summary, TopItems } from '../lib/types'
+import { orderStatuses, type List, type Order, type Sales, type Summary, type TopItems } from '../lib/types'
 import { OrderBadge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { BarChart } from '../ui/chart'
@@ -117,7 +117,7 @@ function Panel<T>({ query, label, height, children }: { query: ReturnType<typeof
   return <Loading label={label}><Skeleton className={cx(height, 'rounded-3xl')} /></Loading>
 }
 
-const filters: (OrderStatus | 'all')[] = ['all', 'placed', 'accepted', 'ready', 'picked_up', 'delivered', 'cancelled']
+const filters = ['all', ...orderStatuses] as const
 
 function AllOrders() {
   const { params } = useLocation()

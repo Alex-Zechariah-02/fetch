@@ -29,7 +29,7 @@ export function SectionPage({ section }: { section: Section }) {
   const sort = chooseSort(shopSorts, params)
   const openOnly = params.get('open') === '1'
   const categories = useQuery<List<Category>>('/inventory/categories')
-  const merchants = useQuery<List<Merchant>>(`/inventory/merchants?section=${section}${category ? `&category=${encodeURIComponent(category)}` : ''}`)
+  const merchants = useQuery<List<Merchant>>(`/inventory/merchants?section=${section}${category ? `&category=${encodeURIComponent(category)}` : ''}`, { all: true })
   const mine = categories.data?.items.filter((c) => c.section === section) ?? []
   const chosen = mine.find((c) => c.id === category)
   const problem = merchants.answer && !merchants.data ? describe(merchants.answer) : null

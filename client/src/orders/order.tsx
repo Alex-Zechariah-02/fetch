@@ -4,11 +4,11 @@ import { useState, type ReactNode } from 'react'
 import { CheckCircle, ChefHat, Lifebuoy, MapPin, Moped, Package, Printer, Receipt, XCircle } from '@phosphor-icons/react'
 import { outcomeOfWrite } from '../lib/api'
 import { orderPath, orderPollMs, useOrderDetail } from '../lib/endpoints'
-import { rm, statusNames, time, when, reference } from '../lib/format'
+import { paymentNames, rm, statusNames, time, when, reference } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
 import { Link, useLocation } from '../lib/router'
 import { call } from '../lib/session'
-import type { Order, OrderStatus } from '../lib/types'
+import { endedStatuses, type Order, type OrderStatus } from '../lib/types'
 import { Button, ButtonLink } from '../ui/button'
 import { cx } from '../ui/cx'
 import { ConfirmDialog } from '../ui/dialog'
@@ -24,7 +24,7 @@ const steps: { status: OrderStatus; label: string; icon: React.ReactNode }[] = [
   { status: 'delivered', label: 'Delivered', icon: <CheckCircle size={18} weight="bold" /> },
 ]
 
-const final = (status: OrderStatus) => status === 'delivered' || status === 'cancelled'
+const final = (status: OrderStatus) => endedStatuses.includes(status)
 
 export function OrderPage({ id }: { id: string }) {
   const { params } = useLocation()
@@ -140,7 +140,7 @@ function OrderView({ order, justPlaced, onChanged, refresh }: { order: Order; ju
             <div className="flex justify-between text-ink-2"><dt>Subtotal</dt><dd>{rm(order.subtotal_sen)}</dd></div>
             <div className="flex justify-between text-ink-2"><dt>Delivery</dt><dd>{order.delivery_fee_sen === 0 ? 'Free' : rm(order.delivery_fee_sen)}</dd></div>
             <div className="mt-1 flex justify-between text-base font-extrabold"><dt>Total</dt><dd>{rm(order.total_sen)}</dd></div>
-            <div className="mt-1 flex justify-between text-ink-3"><dt>Payment</dt><dd>{order.payment === 'cash' ? 'Cash on delivery' : 'Fetch wallet'}</dd></div>
+            <div className="mt-1 flex justify-between text-ink-3"><dt>Payment</dt><dd>{paymentNames[order.payment]}</dd></div>
           </dl>
         </section>
         <div className="flex flex-col gap-4">

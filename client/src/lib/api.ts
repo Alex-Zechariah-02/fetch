@@ -116,3 +116,10 @@ const serviceNames: Record<string, string> = {
 export function newIdempotencyKey(): string {
   return crypto.randomUUID().replaceAll('-', '')
 }
+
+// keyForm is the form the Orders service accepts for an idempotency key.
+const keyForm = /^[A-Za-z0-9_-]{16,64}$/
+
+export function isIdempotencyKey(text: string): boolean {
+  return keyForm.test(text)
+}

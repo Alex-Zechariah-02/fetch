@@ -3,6 +3,7 @@
 
 import type { ReactNode } from 'react'
 import { Basket, CaretRight, ForkKnife, MagnifyingGlass, Storefront as ShopIcon } from '@phosphor-icons/react'
+import { searchLimits } from '../lib/endpoints'
 import { rm } from '../lib/format'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
@@ -23,8 +24,8 @@ export function Home() {
 
 function Storefront() {
   const categories = useQuery<List<Category>>('/inventory/categories')
-  const food = useQuery<List<Merchant>>('/inventory/merchants?section=food')
-  const mart = useQuery<List<Merchant>>('/inventory/merchants?section=mart')
+  const food = useQuery<List<Merchant>>('/inventory/merchants?section=food', { all: true })
+  const mart = useQuery<List<Merchant>>('/inventory/merchants?section=mart', { all: true })
   const foodCount = food.data?.items.length
   const martCount = mart.data?.items.length
   return (
@@ -112,9 +113,8 @@ const itemSorts: readonly SortOption<SearchHit>[] = [
 function SearchResults({ q }: { q: string }) {
   const { path, params } = useLocation()
   const sort = chooseSort(itemSorts, params)
-  // The Inventory service refuses a search shorter than 2 characters, counted
-  // as Unicode code points, so none is sent.
-  const tooShort = [...q].length < 2
+  // The Inventory service refuses a shorter search, so none is sent.
+  const tooShort = [...q].length < searchLimits.searchMin
   const results = useQuery<List<SearchHit>>(tooShort ? null : `/inventory/search?q=${encodeURIComponent(q)}`)
   const problem = results.answer && results.answer.kind !== 'ok' ? describe(results.answer) : null
   const hits = [...(results.data?.items ?? [])]

@@ -3,12 +3,14 @@
 import type { Answer } from './api'
 import { useQuery, type Query } from './query'
 import { call } from './session'
-import type { List, Order, Ticket, TicketSummary, User } from './types'
+import type { List, Order, Ticket, TicketStatus, TicketSummary, User } from './types'
 
 export const orderPollMs = 5_000
 export const supportPollMs = { list: 20_000, queue: 10_000, ticket: 10_000 } as const
 
 export const supportLimits = { subjectMin: 5, subjectMax: 120, messageMax: 2000, refMin: 16, refMax: 64 } as const
+// searchLimits bound a search in characters, counted as Unicode code points.
+export const searchLimits = { searchMin: 2, searchMax: 40 } as const
 export const inventoryLimits = { minPriceSen: 50, maxPriceSen: 100_000, maxStockDelta: 100 } as const
 
 export const orderPath = {
@@ -26,7 +28,7 @@ export const orderPath = {
 export const supportPath = {
   mine: '/support/mine',
   tickets: '/support/tickets',
-  queue: (status: 'open' | 'answered' | 'resolved' | 'all') => `/support/queue${status === 'all' ? '' : `?status=${status}`}`,
+  queue: (status: TicketStatus | 'all') => `/support/queue${status === 'all' ? '' : `?status=${status}`}`,
   ticket: (id: string) => `/support/ticket/${encodeURIComponent(id)}`,
   reply: (id: string) => `/support/reply/${encodeURIComponent(id)}`,
   resolve: (id: string) => `/support/resolve/${encodeURIComponent(id)}`,
@@ -53,7 +55,7 @@ export function useMyTickets(): Query<List<TicketSummary>> {
   return useQuery<List<TicketSummary>>(supportPath.mine, { poll: supportPollMs.list, all: true })
 }
 
-export function useSupportQueue(status: 'open' | 'answered' | 'resolved' | 'all'): Query<List<TicketSummary>> {
+export function useSupportQueue(status: TicketStatus | 'all'): Query<List<TicketSummary>> {
   return useQuery<List<TicketSummary>>(supportPath.queue(status), { poll: supportPollMs.queue, all: true })
 }
 

@@ -1,11 +1,26 @@
 // Shapes of the answers of the Inventory, Orders, Reports, Support and Fetch
 // Accounts APIs.
 
-export type Section = 'food' | 'mart'
-export type Role = 'CUSTOMER' | 'MERCHANT' | 'RIDER' | 'SUPPORT' | 'OPERATIONS'
+// Each list below holds every value the services send for its field, and its
+// type follows the list, so a page that handles one value less does not build.
+export const sections = ['food', 'mart'] as const
+export type Section = (typeof sections)[number]
+export const roles = ['CUSTOMER', 'MERCHANT', 'RIDER', 'SUPPORT', 'OPERATIONS'] as const
+export type Role = (typeof roles)[number]
+// homes are the app's own home pages.
+export const homes = ['/', '/merchant', '/rider', '/support', '/ops'] as const
 export type StockState = 'in_stock' | 'low' | 'out' | 'made_to_order'
-export type OrderStatus = 'placed' | 'accepted' | 'ready' | 'picked_up' | 'delivered' | 'cancelled'
-export type Payment = 'cash' | 'wallet'
+export const orderStatuses = ['placed', 'accepted', 'ready', 'picked_up', 'delivered', 'cancelled'] as const
+export type OrderStatus = (typeof orderStatuses)[number]
+// endedStatuses are the statuses no order leaves.
+export const endedStatuses: readonly OrderStatus[] = ['delivered', 'cancelled']
+export const payments = ['cash', 'wallet'] as const
+export type Payment = (typeof payments)[number]
+export const ticketStatuses = ['open', 'answered', 'resolved'] as const
+export type TicketStatus = (typeof ticketStatuses)[number]
+// freeReasons are the reasons a quote gives for a free delivery.
+export const freeReasons = ['first_mart_order'] as const
+export type FreeReason = (typeof freeReasons)[number]
 
 export interface Category { id: string; name: string; section: Section }
 
@@ -67,7 +82,7 @@ export interface Ticket {
   order: string | null
   request_ref: string | null
   subject: string
-  status: 'open' | 'answered' | 'resolved'
+  status: TicketStatus
   messages: { from: 'customer' | 'agent'; author: string; author_name: string; body: string; at: string }[]
   created_at: string
 }
@@ -80,7 +95,7 @@ export interface TicketSummary {
   order: string | null
   request_ref: string | null
   subject: string
-  status: Ticket['status']
+  status: TicketStatus
   message_count: number
   preview: string
   updated_at: string
@@ -93,7 +108,7 @@ export interface User {
   email: string
   roles: Role[]
   merchant: string | null
-  home: '/' | '/merchant' | '/rider' | '/support' | '/ops'
+  home: (typeof homes)[number]
 }
 
 export interface SignedIn { token: string; expires_at: string; user: User }

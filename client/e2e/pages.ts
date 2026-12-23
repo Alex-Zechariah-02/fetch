@@ -54,7 +54,8 @@ export async function signIn(page: Page, base: string, email: string) {
 }
 
 // follow moves the tab to path within the app, as a link does, without
-// loading the page again, so what the running page holds stays.
+// loading the page again, so what the running page holds stays. It proves
+// nothing about links: reads.spec.ts clicks a real one.
 export async function follow(page: Page, path: string) {
   await page.evaluate((to) => {
     history.pushState(null, '', to)

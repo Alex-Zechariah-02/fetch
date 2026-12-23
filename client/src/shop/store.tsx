@@ -1,6 +1,6 @@
 import { CaretRight, Clock, Moped, ShoppingBagOpen, Storefront } from '@phosphor-icons/react'
 import { basketCount, basketSubtotal, useBasket } from '../lib/basket'
-import { minutes, rm } from '../lib/format'
+import { freeText, minutes, rm } from '../lib/format'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
 import { Link } from '../lib/router'
@@ -90,7 +90,7 @@ function Store({ data, categories }: { data: MerchantPage; categories?: Category
             <li className="flex items-center gap-1.5 rounded-full bg-sunken px-3 py-1.5 text-ink-2"><Clock size={15} aria-hidden="true" />{minutes(merchant)}</li>
             <li className="flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1.5 text-ink">
               <Moped size={15} aria-hidden="true" />
-              {quote ? (quote.free_delivery ? 'Free delivery · your first Mart order' : `Delivery ${rm(quote.delivery_fee_sen)}`) : `Delivery ${rm(merchant.delivery_fee_sen)}`}
+              {quote?.free_delivery ? ['Free delivery', freeText(quote)?.phrase].filter(Boolean).join(' · ') : `Delivery ${rm(quote?.delivery_fee_sen ?? merchant.delivery_fee_sen)}`}
             </li>
           </ul>
         </div>

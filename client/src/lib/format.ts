@@ -1,7 +1,7 @@
 // Shop formatting: money in ringgit, times and days in Malaysian time, order
-// references, status names and counts.
+// references, status, payment and free-delivery wording, and counts.
 
-import type { Merchant, OrderStatus } from './types'
+import { freeReasons, type FreeReason, type Merchant, type OrderStatus, type Payment, type Quote } from './types'
 
 // Money is an integer number of sen; Malaysia writes it as "RM 12.90".
 export function rm(sen: number): string {
@@ -48,6 +48,25 @@ export const statusNames: Record<OrderStatus, string> = {
   picked_up: 'On the way',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
+}
+
+export const paymentNames: Record<Payment, string> = {
+  cash: 'Cash on delivery',
+  wallet: 'Fetch wallet',
+}
+
+// freeTexts say why a delivery is free: a sentence for a price line and a
+// phrase for a shop's header.
+const freeTexts: Record<FreeReason, { sentence: string; phrase: string }> = {
+  first_mart_order: { sentence: 'Free because this is your first Fetch Mart order.', phrase: 'your first Mart order' },
+}
+
+// freeText returns the wording of a free delivery's reason, or null when the
+// delivery has a fee or the reason is one the app does not know.
+export function freeText(quote: Quote | null): { sentence: string; phrase: string } | null {
+  if (!quote?.free_delivery) return null
+  const reason = freeReasons.find((known) => known === quote.reason)
+  return reason ? freeTexts[reason] : null
 }
 
 export function plural(count: number, one: string, many = `${one}s`): string {

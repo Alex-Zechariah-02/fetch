@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Clock, Moped, Plus } from '@phosphor-icons/react'
 import { addToBasket, basketSubtotal, orderTotal, setQuantity, maxLines, maxQuantity, useBasket } from '../lib/basket'
-import { minutes, rm } from '../lib/format'
+import { freeText, minutes, rm } from '../lib/format'
 import { useQuery } from '../lib/query'
 import { Link, navigate } from '../lib/router'
 import { hasRole, useSession } from '../lib/session'
@@ -154,6 +154,7 @@ export function useQuote(merchantId: string | null) {
 export function BasketPanel({ merchant }: { merchant?: Merchant }) {
   const basket = useBasket()
   const { quote, customer } = useQuote(basket?.merchant.id ?? null)
+  const free = freeText(quote)
   const fee = quote ? quote.delivery_fee_sen : merchant && basket?.merchant.id === merchant.id ? merchant.delivery_fee_sen : null
   const subtotal = basketSubtotal(basket)
   const total = orderTotal(subtotal, fee)
@@ -182,7 +183,7 @@ export function BasketPanel({ merchant }: { merchant?: Merchant }) {
             <div className="flex flex-wrap justify-between text-ink-2">
               <dt>Delivery</dt>
               <dd>{fee === null ? <span className="text-ink-3">At checkout</span> : quote?.free_delivery ? <span className="font-semibold text-brand">Free</span> : rm(fee)}</dd>
-              {quote?.free_delivery && <dd className="w-full text-xs text-ink-3">Free because this is your first Fetch Mart order.</dd>}
+              {free && <dd className="w-full text-xs text-ink-3">{free.sentence}</dd>}
             </div>
             <div className="mt-2 flex justify-between text-base font-extrabold text-ink"><dt>Total</dt><dd>{total === null ? `${rm(subtotal)} + delivery` : rm(total)}</dd></div>
           </dl>
