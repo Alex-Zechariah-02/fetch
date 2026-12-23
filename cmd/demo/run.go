@@ -56,6 +56,9 @@ func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBina
 	if err := checkDemo(dir); err != nil {
 		return err
 	}
+	if err := checkOffset(dir); err != nil {
+		return err
+	}
 	if err := checkFree(localAddresses()); err != nil {
 		return err
 	}
@@ -140,9 +143,6 @@ func (s *stopped) wait() <-chan struct{} {
 // serves none). A service that stops is reported and left stopped, and so is
 // every later change of the gateway's protected admission.
 func (c *children) runGateway(ctx context.Context, gateway string, addresses []string, site *stopped, shopURL string, ready func()) error {
-	if err := checkOffset(c.dir); err != nil {
-		return err
-	}
 	logStart, err := c.start(gatewayChild, gateway, "run", "--config", filepath.Join(c.dir, configFile))
 	if err != nil {
 		return err

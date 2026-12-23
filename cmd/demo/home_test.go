@@ -6,13 +6,34 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
 
-func TestUpRefusesAHomeInUse(t *testing.T) {
+func TestUpRefusesALinkedLock(t *testing.T) {
 	t.Parallel()
+	home := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.Symlink(outside, filepath.Join(home, ".up-fetch.lock")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("os.Symlink: %v", err)
+		}
+		t.Fatal(err)
+	}
+	// The mode refuses -fresh, so the run ends without a build.
+	if err := up([]string{"-home", home, "-standalone", "-fresh"}); !errors.Is(err, errHomeHeld) {
+		t.Errorf("a linked lock: %v, want %q", err, errHomeHeld)
+	}
+	if _, err := os.Lstat(outside); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the lock made a file outside the home folder: %v", err)
+	}
+}
+
+func TestUpRefusesAHomeInUse(t *testing.T) {
+	// Serial: a process that a parallel test forks holds a closed lock until its exec.
 	home := t.TempDir()
 	for _, tc := range []struct {
 		name  string

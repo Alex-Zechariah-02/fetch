@@ -121,6 +121,16 @@ func TestCheckOffsetRefusesAnotherOffset(t *testing.T) {
 	}
 }
 
+// A run under another offset stops before it replaces the call keys that the
+// running services share.
+func TestRunRefusesAnotherOffsetFirst(t *testing.T) {
+	t.Parallel()
+	dir := operatorTestState(t)
+	if err := runDemo(t.Context(), dir, t.TempDir(), "", "", "", false, nil); !errors.Is(err, errPortOffset) {
+		t.Fatalf("a deployment of another offset: %v", err)
+	}
+}
+
 func TestChildLogIsBounded(t *testing.T) {
 	t.Parallel()
 	binary, err := os.Executable()

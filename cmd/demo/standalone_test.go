@@ -82,7 +82,7 @@ func TestStandaloneIdentity(t *testing.T) {
 }
 
 func TestPrepareFolderKeepsThePreviousRunWhenAWriteFails(t *testing.T) {
-	t.Parallel()
+	// Serial: a process that a parallel test forks holds a closed lock until its exec.
 	dir := filepath.Join(t.TempDir(), "run")
 	if err := prepareOnce(dir, map[string][]byte{secretFile: []byte("old secret"), signingFile: []byte("old signing")}); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestPrepareFolderRestoresAFolderLeftAside(t *testing.T) {
 }
 
 func TestPrepareFolderRefusesASecondRunWhileTheFirstRuns(t *testing.T) {
-	t.Parallel()
+	// Serial: a process that a parallel test forks holds a closed lock until its exec.
 	dir := filepath.Join(t.TempDir(), "run")
 	first, err := prepareFolder(dir, map[string][]byte{secretFile: []byte("first secret"), signingFile: []byte("first signing")})
 	if err != nil {

@@ -58,6 +58,14 @@ func interruptProcess(cmd *exec.Cmd) error {
 }
 
 func lockEarlierDemo(path string) (*os.File, error) {
+	// A link in place of the lock would create or lock a file elsewhere.
+	info, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("lock file %s must be a regular file", path)
+	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err

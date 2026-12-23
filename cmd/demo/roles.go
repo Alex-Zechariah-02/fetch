@@ -223,6 +223,9 @@ func runGatewayHost(ctx context.Context, dir, gateway, shopURL string, ready fun
 	if err := checkDemo(dir); err != nil {
 		return err
 	}
+	if err := checkOffset(dir); err != nil {
+		return err
+	}
 	running := newChildren(dir)
 	defer func() { runErr = errors.Join(runErr, running.stop()) }()
 	return running.runGateway(ctx, gateway, nil, nil, shopURL, ready)

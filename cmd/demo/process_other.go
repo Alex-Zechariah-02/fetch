@@ -44,7 +44,8 @@ func interruptProcess(cmd *exec.Cmd) error {
 }
 
 func lockEarlierDemo(path string) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	// O_NOFOLLOW: a link in place of the lock would create or lock a file elsewhere.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, err
 	}

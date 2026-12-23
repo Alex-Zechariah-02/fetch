@@ -87,8 +87,9 @@ func TestEnrolmentSecretReadsTheInstallOutput(t *testing.T) {
 	t.Parallel()
 	_, install := demoInstall(t, buildGateway(t))
 	secret, err := enrolmentSecret(install)
-	if err != nil || secret == "" {
-		t.Fatalf("the real install output gave no enrolment secret: %v", err)
+	// The secret is one word: text after the secret on its line would enter the sign-in.
+	if err != nil || len(strings.Fields(secret)) != 1 || secret != strings.TrimSpace(secret) {
+		t.Fatalf("the real install output gave no single enrolment secret: %v", err)
 	}
 }
 
