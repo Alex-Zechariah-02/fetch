@@ -12,7 +12,7 @@ import topology from '../../e2e/topology.json' with { type: 'json' }
 import { cycle, seconds } from '../../load/plan'
 import { adminURL, controls, Demo, gatewayIdentity, prepared, siteURL } from './env'
 
-test('the browser harness and development proxy honor the selected isolation ports', async () => {
+test('the browser harness and development server honor the selected isolation ports', async () => {
   // Independent expectations keep an offset accidentally omitted by the helper
   // from choosing both the request target and its expected value.
   const offset = Number(process.env.EAT_PORT_OFFSET ?? 0)
@@ -26,8 +26,6 @@ test('the browser harness and development proxy honor the selected isolation por
     `http://127.0.0.1:${9605 + offset}`,
   ])
   const config = await resolveConfig({}, 'serve')
-  const proxy = config.server.proxy!['^/((inventory|orders|reports|accounts)(/|$)|support/)']
-  expect(proxy).toMatchObject({ target: `http://127.0.0.2:${9480 + offset}` })
   if (process.env.E2E_DEV_PORT) expect(config.server.port).toBe(Number(process.env.E2E_DEV_PORT))
 })
 

@@ -2,7 +2,7 @@
 // and stock, and the sales report.
 import { useState, type FormEvent } from 'react'
 import { ChartBar, CookingPot, Storefront } from '@phosphor-icons/react'
-import { inventoryLimits, inventoryPath, orderPath, orderPollMs, parseSen } from '../lib/endpoints'
+import { inventoryLimits, inventoryPath, orderPath, orderPollMs, parsePrice } from '../lib/endpoints'
 import { day, rm } from '../lib/format'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
@@ -116,7 +116,7 @@ function MenuRow({ item, section, onChanged }: { item: Item; section: 'food' | '
   }
   const edited = price !== ringgit(item.price_sen)
   const [delta, setDelta] = useState('')
-  const priceSen = parseSen(price)
+  const priceSen = parsePrice(price)
   const priceValid = priceSen !== null
   const deltaValue = Number(delta)
   const deltaValid = /^-?\d{1,3}$/.test(delta) && deltaValue !== 0 && Math.abs(deltaValue) <= inventoryLimits.maxStockDelta

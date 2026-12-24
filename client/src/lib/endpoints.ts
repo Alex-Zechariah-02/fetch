@@ -72,8 +72,9 @@ export function replyTicket(id: string, message: string): Promise<Answer<{ ticke
   return call<{ ticket: Ticket }>({ method: 'POST', path: supportPath.reply(id), body: { message } })
 }
 
-// parseSen converts a decimal ringgit input directly to integer sen without floating-point multiplication.
-export function parseSen(text: string): number | null {
+// parsePrice reads a menu price typed in ringgit as whole sen, or null when it
+// is no such amount or outside the prices Inventory takes.
+export function parsePrice(text: string): number | null {
   const match = /^(\d{1,4})(?:\.(\d{1,2}))?$/.exec(text)
   if (!match) return null
   const sen = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))

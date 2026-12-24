@@ -2,11 +2,12 @@
 // paged read whose cursor cannot be sent, the search boxes after a search,
 // a copied reference that changed, a reply typed or read while one is sent,
 // a request created after Help was left, a sign-in answered after its page
-// was left, and a resolved request.
+// was left, a resolved request, and an order whose route the policy gives back.
 // Answers the test controls are written over real ones in the browser.
 
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { siteURL } from './env'
+import { gate } from './gate'
 import { demoPassword, follow } from './pages'
 import { person, quiet, useRoles } from './roles'
 
@@ -17,12 +18,6 @@ function ticket(id: string, status: 'open' | 'resolved', messages: Message[]) {
 }
 
 const message = (body: string): Message => ({ from: 'customer', author: 'cust-001', author_name: 'Customer 1', body, at: new Date().toISOString() })
-
-function gate() {
-  let open = () => {}
-  const opened = new Promise<void>((done) => { open = done })
-  return { opened, open: () => open() }
-}
 
 const support = (route: Route, body: unknown) => route.fulfill({ headers: { 'X-Service': 'support' }, json: body })
 
@@ -180,11 +175,6 @@ test.describe.serial('What the shop keeps', () => {
     const visitor = await person(browser, null)
     const answered = gate()
     const chunk = gate()
-    // The lab's code arrives only after the answer, so the sign-in page is still hidden, not gone, when it lands.
-    await visitor.route('**/assets/lab-*.js', async (route) => {
-      await chunk.opened
-      await route.continue()
-    })
     await visitor.route('**/accounts/login', async (route) => {
       const response = await route.fetch()
       await answered.opened
@@ -192,10 +182,17 @@ test.describe.serial('What the shop keeps', () => {
     })
     try {
       await visitor.goto(siteURL + '/signin', { waitUntil: 'networkidle' })
+      // The lab's code arrives only after the answer, so the sign-in page is still hidden, not gone, when it lands.
+      await visitor.route('**/assets/*.js', async (route) => {
+        await chunk.opened
+        await route.continue()
+      })
       await visitor.getByLabel('Email', { exact: true }).fill('customer1@fetch.test')
       await visitor.getByLabel('Password', { exact: true }).fill(demoPassword)
       await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
+      const asked = visitor.waitForRequest('**/assets/*.js')
       await follow(visitor, '/lab')
+      await asked
       const done = visitor.waitForResponse('**/accounts/login')
       answered.open()
       await done
@@ -206,7 +203,7 @@ test.describe.serial('What the shop keeps', () => {
       answered.open()
       chunk.open()
       await visitor.unroute('**/accounts/login')
-      await visitor.unroute('**/assets/lab-*.js')
+      await visitor.unroute('**/assets/*.js')
     }
   })
 
@@ -220,6 +217,30 @@ test.describe.serial('What the shop keeps', () => {
       expect(made.filter((entry) => entry === 'GET /support/ticket/TKT-9103')).toEqual([])
     } finally {
       await customer.unroute('**/support/ticket/TKT-9103')
+    }
+  })
+
+  test('an order page the gateway has no route for is asked for again, and shows the order once the route is back', async ({ browser }) => {
+    const customer = await person(browser, 'customer1@fetch.test')
+    const order = {
+      id: 'ORD-9998', customer: 'cust-001', merchant: 'MER-001', merchant_name: 'Warung Nasi Lemak',
+      items: [{ item: 'ITM-001', name: 'Nasi Lemak Ayam Goreng', quantity: 1, unit_price_sen: 1290 }],
+      subtotal_sen: 1290, delivery_fee_sen: 399, total_sen: 1689, payment: 'cash',
+      address: { line1: '12 Jalan Telawi 3', line2: '', postcode: '59100', city: 'Kuala Lumpur', state: 'Wilayah Persekutuan Kuala Lumpur' },
+      note: '', status: 'placed', rider: null, timeline: [{ status: 'placed', at: new Date().toISOString() }], created_at: new Date().toISOString(),
+    }
+    let routed = false
+    await customer.route('**/orders/detail/ORD-9998', (route) =>
+      // Without X-Service the answer is the gateway's own.
+      routed ? route.fulfill({ headers: { 'X-Service': 'orders' }, json: { order } }) : route.fulfill({ status: 404, json: { error: 'not_found' } }))
+    try {
+      await follow(customer, '/my-orders/ORD-9998')
+      await expect(customer.getByText('Answered by the Fetch gateway · 404')).toBeVisible()
+      routed = true
+      await quiet(customer)
+      await expect(customer.getByRole('heading', { level: 1, name: 'Placed' })).toBeVisible()
+    } finally {
+      await customer.unroute('**/orders/detail/ORD-9998')
     }
   })
 })

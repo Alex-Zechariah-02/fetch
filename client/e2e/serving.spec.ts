@@ -121,6 +121,7 @@ test.describe.serial('How the gateway serves the Fetch app', () => {
     // The content policy stops the page's scripts from reaching a service or
     // the Admin API directly; /admin on the app's origin is the gateway's
     // enforcement, not the Admin API.
+    const direct = [controls.inventory + '/receipts', adminURL + '/admin/status']
     const probes = await site.evaluate(
       async ([service, admin]) => {
         const attempt = (url: string) =>
@@ -130,12 +131,12 @@ test.describe.serial('How the gateway serves the Fetch app', () => {
           )
         return { service: await attempt(service), admin: await attempt(admin), sameOrigin: await attempt('/admin/status') }
       },
-      [controls.inventory + '/receipts', adminURL + '/admin/status'],
+      direct,
     )
     expect(probes).toEqual({ service: 'blocked', admin: 'blocked', sameOrigin: 'answered 404 application/json' })
-    await expect.poll(() => violations.length).toBe(2)
-    expect(violations.every((v) => v.startsWith('connect-src http://127.0.0.1:'))).toBe(true)
-    violations.length = 0
+    await expect.poll(() => [...violations].sort()).toEqual(direct.map((url) => `connect-src ${url}`).sort())
+    // Only the two reports just checked are taken; a later one still fails the test.
+    violations.splice(0, direct.length)
     expect(scriptDialogs()).toBe(0)
     record('origin-and-storage', { requests: made.length, probes })
   })

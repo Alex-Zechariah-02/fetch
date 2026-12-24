@@ -211,10 +211,6 @@ export function useSession(): State {
   return useSyncExternalStore(subscribe, () => state)
 }
 
-export function currentGeneration(): number {
-  return state.generation
-}
-
 export function hasRole(user: User | null | undefined, role: Role): boolean {
   return !!user?.roles.includes(role)
 }

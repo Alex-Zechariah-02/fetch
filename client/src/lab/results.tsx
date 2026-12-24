@@ -32,7 +32,7 @@ export function AttackCard(props: { attack: Attack; user: User | null; result?: 
         <dt className="text-ink-3">Observed</dt>
         <dd>
           {result ? (
-            <Observed result={result} user={attack.id === 'forged-headers' ? user : null} />
+            <Observed result={result} user={attack.own ? user : null} />
           ) : (
             <span className="text-ink-3">{attack.token && !user ? 'Sign in to send this one' : 'Not sent yet'}</span>
           )}

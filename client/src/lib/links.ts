@@ -1,5 +1,6 @@
+import type { Answer } from './api'
 import type { List, Merchant, MerchantPage } from './types'
-import { useQuery } from './query'
+import { useQuery, type Query } from './query'
 
 // Shops and items have readable addresses made from their names:
 // /store/warung-nasi-lemak and /store/warung-nasi-lemak?item=teh-tarik. The
@@ -23,14 +24,22 @@ export function itemLink(merchantName: string, itemName: string): string {
 const merchantId = /^MER-\d+$/
 
 // useMerchantId resolves a shop address to the shop's ID. It is undefined
-// while the list is read and null when no shop has that address.
-export function useMerchantId(address: string): { id: string | null | undefined; list: ReturnType<typeof useQuery<List<Merchant>>> | null } {
+// while the list is read and null when no shop has that address. A list whose
+// read stopped with pages left proves no shop missing: it is given as a problem.
+export function useMerchantId(address: string): { id: string | null | undefined; list: Query<List<Merchant>> | null } {
   const byId = merchantId.test(address)
-  // One page of 50 holds every shop (there are six); the service allows up to 100 a page.
-  const list = useQuery<List<Merchant>>(byId ? null : '/inventory/merchants?limit=50')
+  const list = useQuery<List<Merchant>>(byId ? null : '/inventory/merchants', { all: true })
   if (byId) return { id: address, list: null }
   if (!list.data) return { id: undefined, list }
-  return { id: list.data.items.find((merchant) => slugOf(merchant.name) === address)?.id ?? null, list }
+  const found = list.data.items.find((merchant) => slugOf(merchant.name) === address)
+  if (found) return { id: found.id, list }
+  if (list.data.next) return { id: undefined, list: { ...list, data: null, answer: unfinished(list.answer) } }
+  return { id: null, list }
+}
+
+function unfinished<T>(answer: Answer<T> | null): Answer<T> | null {
+  if (answer?.kind !== 'ok') return answer
+  return { kind: 'failed', status: answer.status, code: 'bad_answer', message: null, ref: answer.ref, service: answer.service }
 }
 
 // itemIdIn finds an item of a shop's menu by its address.

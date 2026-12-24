@@ -4,6 +4,7 @@
 
 import { expect, test } from '@playwright/test'
 import { siteURL } from './env'
+import { gate } from './gate'
 import { addToBasket, follow, placeOrder, record, shot, storage } from './pages'
 import { api, demo, leave, person, quiet, since, useRoles } from './roles'
 
@@ -35,6 +36,7 @@ test.describe.serial('Failures and safeguards on the real services', () => {
       await expect(send).toBeEnabled()
     }
     await expect(customer2.getByRole('status').filter({ hasText: /^15 of 15 match the baseline\./ })).toBeVisible()
+    await expect(customer2.getByRole('listitem').filter({ hasText: 'Forged identity headers' })).toContainText(/All \d+ orders are cust-002’s own\./)
     await shot(customer2, 'flows-05-lab')
     // Only the forged-header read reached Orders, as the gateway's identity.
     const reached = (await demo.receipts('orders')).slice(before.length)
@@ -87,7 +89,7 @@ test.describe.serial('Failures and safeguards on the real services', () => {
 
   test('the session lives in this tab only: a new tab is signed out, nothing but the theme is in localStorage, signing out clears the person', async ({ browser }) => {
     const customer3 = await person(browser, 'customer3@fetch.test')
-    await addToBasket(customer3, siteURL, 'MER-001', 'Teh Tarik')
+    await addToBasket(customer3, 'MER-001', 'Teh Tarik')
     // Establish this test's saved-address precondition even in an isolated run.
     const addAddress = customer3.getByRole('button', { name: 'Add a delivery address' })
     if (await addAddress.isVisible()) {
@@ -118,12 +120,11 @@ test.describe.serial('Failures and safeguards on the real services', () => {
     // Customer 3 signs out, and nothing of hers stays in the tab.
     const diagnostics: { event: string; at: number; error?: string }[] = []
     const startedAt = Date.now()
-    let releaseRead: () => void = () => {}
-    const held = new Promise<void>((resolve) => { releaseRead = resolve })
+    const read = gate()
     const pending = customer3.waitForRequest((request) => new URL(request.url()).pathname === '/orders/mine')
     await customer3.route('**/orders/mine*', async (route) => {
       diagnostics.push({ event: 'read held', at: Date.now() - startedAt })
-      await held
+      await read.opened
       await route.continue().catch((error: unknown) => {
         diagnostics.push({ event: 'continue after cancellation', at: Date.now() - startedAt, error: String(error) })
       })
@@ -135,12 +136,12 @@ test.describe.serial('Failures and safeguards on the real services', () => {
       await customer3.getByRole('button', { name: /^Account: Customer 3/ }).click()
       await customer3.getByRole('menuitem', { name: 'Sign out' }).click()
       diagnostics.push({ event: 'signed out', at: Date.now() - startedAt })
-      releaseRead()
+      read.open()
       const failure = (await aborted).failure()?.errorText
       diagnostics.push({ event: 'request failed', at: Date.now() - startedAt, error: failure })
       expect(failure).toMatch(/abort/i)
     } finally {
-      releaseRead()
+      read.open()
       record('sign-out-abort-diagnostics', { diagnostics })
       await customer3.unroute('**/orders/mine*')
     }
@@ -152,13 +153,13 @@ test.describe.serial('Failures and safeguards on the real services', () => {
 
   test('a cancellation with Inventory unavailable completes while a failed checkout is a definite refusal', async ({ browser }) => {
     const customer1 = await person(browser, 'customer1@fetch.test')
-    await addToBasket(customer1, siteURL, 'MER-005', 'Full Cream Milk 1 L')
-    const order = await placeOrder(customer1, siteURL, 'Fetch wallet')
+    await addToBasket(customer1, 'MER-005', 'Full Cream Milk 1 L')
+    const order = await placeOrder(customer1, 'Fetch wallet')
     const before = (await demo.receipts('orders')).length
     const charged = (await demo.state('orders')).data as { wallets: Record<string, number> }
 
     const customer3 = await person(browser, 'customer3@fetch.test')
-    await addToBasket(customer3, siteURL, 'MER-005', 'Full Cream Milk 1 L')
+    await addToBasket(customer3, 'MER-005', 'Full Cream Milk 1 L')
     await customer3.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
     await customer3.getByLabel('Street address').fill('12 Jalan Telawi 3')
     await customer3.getByLabel('Postcode').fill('59100')

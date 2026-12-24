@@ -126,10 +126,6 @@ export class AdminApi {
     this.csrf = text(JSON.parse(reply.body), 'csrf_token')
   }
 
-  get(path: string) {
-    return this.exchange('GET', path)
-  }
-
   async status(): Promise<{ state: string; admission: string; confirmed?: number; provisional?: number; revision?: number; generation?: string; overrides?: number[] }> {
     return (await this.expect('GET', '/admin/status', 200)).body
   }

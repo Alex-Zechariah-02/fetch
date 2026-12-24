@@ -4,8 +4,8 @@
 import { expect, test } from '@playwright/test'
 import { count } from '../../e2e/json'
 import { siteURL } from './env'
-import { record, shot, signIn } from './pages'
-import { api, demo, person, quiet, ref, scriptDialogs, since, useRoles } from './roles'
+import { record, ref, shot, signIn } from './pages'
+import { api, demo, person, quiet, scriptDialogs, since, useRoles } from './roles'
 
 test.describe.serial('Staff and accounts on the real services', () => {
   useRoles()
@@ -99,36 +99,32 @@ test.describe.serial('Staff and accounts on the real services', () => {
     // A page of its own: this test signs out, which must not touch the
     // shared Customer 3 page the other tests use.
     const customer3 = await person(browser, null)
-    try {
-      await signIn(customer3, siteURL, 'customer3@fetch.test')
-      for (const width of [375, 1440]) {
-        await customer3.setViewportSize({ width, height: 900 })
-        await expect(customer3.getByRole('button', { name: 'Account: Customer 3, Customer', exact: true })).toBeVisible()
-      }
-      await customer3.getByRole('button', { name: /^Account: Customer 3/ }).click()
-      await customer3.getByRole('menuitem', { name: 'Your account' }).click()
-      await expect(customer3).toHaveURL(/\/account$/)
-      const profile = customer3.getByRole('region', { name: 'Customer 3' })
-      await expect(profile).toContainText('customer3@fetch.test')
-      await expect(profile).toContainText('cust-003')
-      const walletResp = await fetch(siteURL + '/orders/wallet', { headers: { Authorization: `Bearer ${demo.token('cust-003')}` } })
-      const walletData: unknown = await walletResp.json()
-      expect(walletResp.status).toBe(200)
-      await expect(customer3.getByRole('region', { name: 'Fetch wallet' })).toContainText(`RM ${(count(walletData, 'balance_sen') / 100).toFixed(2)}`)
-      const address = customer3.getByRole('region', { name: 'Delivery address' })
-      await address.getByRole('button', { name: /^(Add an address|Change)$/ }).click()
-      await address.getByLabel('Street address').fill('12 Jalan Telawi 3')
-      await address.getByLabel('Postcode').fill('59100')
-      await address.getByRole('button', { name: 'Save address' }).click()
-      await expect(address).toContainText('12 Jalan Telawi 3')
-      await shot(customer3, 'flows-08-account')
-      await customer3.getByRole('button', { name: 'Sign out' }).click()
-      await expect(customer3).toHaveURL(siteURL + '/')
-      await customer3.goto(siteURL + '/account', { waitUntil: 'networkidle' })
-      await expect(customer3.getByRole('heading', { name: 'Sign in to continue' })).toBeVisible()
-    } finally {
-      await customer3.context().close()
+    await signIn(customer3, 'customer3@fetch.test')
+    for (const width of [375, 1440]) {
+      await customer3.setViewportSize({ width, height: 900 })
+      await expect(customer3.getByRole('button', { name: 'Account: Customer 3, Customer', exact: true })).toBeVisible()
     }
+    await customer3.getByRole('button', { name: /^Account: Customer 3/ }).click()
+    await customer3.getByRole('menuitem', { name: 'Your account' }).click()
+    await expect(customer3).toHaveURL(/\/account$/)
+    const profile = customer3.getByRole('region', { name: 'Customer 3' })
+    await expect(profile).toContainText('customer3@fetch.test')
+    await expect(profile).toContainText('cust-003')
+    const walletResp = await fetch(siteURL + '/orders/wallet', { headers: { Authorization: `Bearer ${demo.token('cust-003')}` } })
+    const walletData: unknown = await walletResp.json()
+    expect(walletResp.status).toBe(200)
+    await expect(customer3.getByRole('region', { name: 'Fetch wallet' })).toContainText(`RM ${(count(walletData, 'balance_sen') / 100).toFixed(2)}`)
+    const address = customer3.getByRole('region', { name: 'Delivery address' })
+    await address.getByRole('button', { name: /^(Add an address|Change)$/ }).click()
+    await address.getByLabel('Street address').fill('12 Jalan Telawi 3')
+    await address.getByLabel('Postcode').fill('59100')
+    await address.getByRole('button', { name: 'Save address' }).click()
+    await expect(address).toContainText('12 Jalan Telawi 3')
+    await shot(customer3, 'flows-08-account')
+    await customer3.getByRole('button', { name: 'Sign out' }).click()
+    await expect(customer3).toHaveURL(siteURL + '/')
+    await customer3.goto(siteURL + '/account', { waitUntil: 'networkidle' })
+    await expect(customer3.getByRole('heading', { name: 'Sign in to continue' })).toBeVisible()
 
     const rider1 = await person(browser, 'rider1@fetch.test')
     await rider1.goto(siteURL + '/account', { waitUntil: 'networkidle' })
@@ -180,6 +176,14 @@ test.describe.serial('Staff and accounts on the real services', () => {
     }
     await bread.getByRole('button', { name: 'Try again' }).click()
     await expect(bread.getByText(/in stock/)).toBeVisible()
+
+    // Inventory takes RM 0.50 to RM 1,000.00 in whole sen; the page offers to save nothing else.
+    const save = bread.getByRole('button', { name: 'Save', exact: true })
+    for (const [price, taken] of [['0.49', false], ['0.50', true], ['1.234', false], ['1000.00', true], ['1000.01', false]] as const) {
+      await bread.getByLabel('Price in ringgit').fill(price)
+      await expect(save, price).toBeEnabled({ enabled: taken })
+    }
+    await merchant5.reload({ waitUntil: 'networkidle' })
 
     // Another session sets the price; the menu rereads after the next change.
     const token = demo.token('merchant-005')

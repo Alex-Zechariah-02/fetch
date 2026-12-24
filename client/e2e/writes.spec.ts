@@ -5,17 +5,12 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { siteURL } from './env'
+import { gate } from './gate'
 import { addToBasket, follow } from './pages'
 import { person, useRoles } from './roles'
 
-function gate() {
-  let open = () => {}
-  const opened = new Promise<void>((done) => { open = done })
-  return { opened, open: () => open() }
-}
-
 async function checkout(page: Page) {
-  await addToBasket(page, siteURL, 'MER-001', 'Nasi Lemak Ayam Goreng')
+  await addToBasket(page, 'MER-001', 'Nasi Lemak Ayam Goreng')
   await page.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
   await page.getByRole('main').getByLabel('Street address').fill('12 Jalan Telawi 3')
   await page.getByRole('main').getByLabel('Postcode').fill('59100')

@@ -111,8 +111,14 @@ onAuth('POST', /^\/support\/tickets$/, 'support.create', ['CUSTOMER'], 'support'
   seed.tickets.push(ticket)
   return [201, { ticket }]
 })
+const previewLength = 120
+// preview is a message as the lists show it, cut by code points as Support cuts it.
+const preview = (body: string) => {
+  const letters = [...body]
+  return letters.length <= previewLength ? body : letters.slice(0, previewLength).join('') + '…'
+}
 // summary is a ticket as the lists give it: no messages, a preview of the last.
-const summary = ({ messages, ...ticket }: Ticket) => ({ ...ticket, message_count: messages.length, preview: messages.at(-1)?.body.slice(0, 120) ?? '', updated_at: messages.at(-1)?.at ?? ticket.created_at })
+const summary = ({ messages, ...ticket }: Ticket) => ({ ...ticket, message_count: messages.length, preview: preview(messages.at(-1)?.body ?? ''), updated_at: messages.at(-1)?.at ?? ticket.created_at })
 onAuth('GET', /^\/support\/mine$/, 'support.mine', ['CUSTOMER'], 'support', ({ user }) => [200, { items: seed.tickets.filter((t) => t.customer === user.id).toReversed().map(summary) }])
 on('GET', /^\/support\/queue$/, 'support.queue', ['SUPPORT'], 'support', ({ query }) => {
   const status = query.get('status')

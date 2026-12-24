@@ -1,5 +1,5 @@
 // Shop formatting: money in ringgit, times and days in Malaysian time, order
-// references, status, payment and free-delivery wording, and counts.
+// references, and status, payment and free-delivery wording.
 
 import { freeReasons, type FreeReason, type Merchant, type OrderStatus, type Payment, type Quote } from './types'
 
@@ -67,8 +67,4 @@ export function freeText(quote: Quote | null): { sentence: string; phrase: strin
   if (!quote?.free_delivery) return null
   const reason = freeReasons.find((known) => known === quote.reason)
   return reason ? freeTexts[reason] : null
-}
-
-export function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count.toLocaleString('en-MY')} ${count === 1 ? one : many}`
 }

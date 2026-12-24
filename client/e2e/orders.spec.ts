@@ -4,8 +4,9 @@
 
 import { expect, test } from '@playwright/test'
 import { siteURL } from './env'
-import { addToBasket, follow, orderCard, placeOrder, record, shot } from './pages'
-import { demo, person, quiet, ref, since, useRoles } from './roles'
+import { gate } from './gate'
+import { addToBasket, follow, orderCard, placeOrder, record, ref, shot } from './pages'
+import { demo, person, quiet, since, useRoles } from './roles'
 
 function parseSen(text: string, pattern: RegExp): number {
   const match = pattern.exec(text)
@@ -51,20 +52,20 @@ test.describe.serial('Orders on the real services', () => {
     await shot(customer3, 'flows-00-food-sorted')
 
     const before = (await demo.receipts('orders')).length
-    await addToBasket(customer3, siteURL, 'MER-001', 'Nasi Lemak Ayam Goreng')
-    const cash = await placeOrder(customer3, siteURL, 'Cash on delivery')
+    await addToBasket(customer3, 'MER-001', 'Nasi Lemak Ayam Goreng')
+    const cash = await placeOrder(customer3, 'Cash on delivery')
     await expect(customer3.getByRole('heading', { level: 1 })).toHaveText('Placed')
     const created = (await since('orders', before)).filter((r) => r.method === 'POST' && r.target === '/orders')
     expect(created).toHaveLength(1)
     expect(created[0]).toMatchObject({ status: 201, subject: 'cust-003' })
 
     // Customer 3's first Fetch Mart order has free delivery, from Orders' own rule.
-    await addToBasket(customer3, siteURL, 'MER-005', 'Full Cream Milk 1 L')
+    await addToBasket(customer3, 'MER-005', 'Full Cream Milk 1 L')
     await customer3.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
     await expect(customer3.getByText('Free because this is your first Fetch Mart order.')).toBeVisible()
     await expect(customer3.getByText('Balance RM 100.00. Charged when you place the order.')).toBeVisible()
     await shot(customer3, 'flows-01-checkout')
-    const wallet = await placeOrder(customer3, siteURL, 'Fetch wallet')
+    const wallet = await placeOrder(customer3, 'Fetch wallet')
     const placed = (await since('orders', before)).filter((r) => r.method === 'POST' && r.target === '/orders')
     expect(placed.map((r) => [r.status, r.subject])).toEqual([[201, 'cust-003'], [201, 'cust-003']])
     await customer3.goto(siteURL + '/my-orders', { waitUntil: 'networkidle' })
@@ -76,8 +77,8 @@ test.describe.serial('Orders on the real services', () => {
 
   test('the merchant, a rider and the customer move an order through every status, each seeing it change', async ({ browser }) => {
     const customer1 = await person(browser, 'customer1@fetch.test')
-    await addToBasket(customer1, siteURL, 'MER-001', 'Teh Tarik')
-    const order = await placeOrder(customer1, siteURL, 'Cash on delivery')
+    await addToBasket(customer1, 'MER-001', 'Teh Tarik')
+    const order = await placeOrder(customer1, 'Cash on delivery')
 
     const merchant1 = await person(browser, 'merchant1@fetch.test')
     await merchant1.goto(siteURL + '/merchant', { waitUntil: 'networkidle' })
@@ -158,8 +159,8 @@ test.describe.serial('Orders on the real services', () => {
 
   test('a cancel after the shop accepted is refused as already moved on, with Orders named and the Ref; a placed order cancels', async ({ browser }) => {
     const customer2 = await person(browser, 'customer2@fetch.test')
-    await addToBasket(customer2, siteURL, 'MER-002', 'Roti Canai')
-    const accepted = await placeOrder(customer2, siteURL, 'Cash on delivery')
+    await addToBasket(customer2, 'MER-002', 'Roti Canai')
+    const accepted = await placeOrder(customer2, 'Cash on delivery')
     const bala = await person(browser, 'merchant2@fetch.test')
     await bala.goto(siteURL + '/merchant', { waitUntil: 'networkidle' })
     await orderCard(bala, accepted).getByRole('button', { name: 'Accept order' }).click()
@@ -175,8 +176,8 @@ test.describe.serial('Orders on the real services', () => {
     expect((await demo.receipts('orders')).find((r) => r.request_id === shown)).toMatchObject({ status: 409 })
     await shot(customer2, 'flows-02-cancel-refused')
 
-    await addToBasket(customer2, siteURL, 'MER-002', 'Milo Ais')
-    const placed = await placeOrder(customer2, siteURL, 'Cash on delivery')
+    await addToBasket(customer2, 'MER-002', 'Milo Ais')
+    const placed = await placeOrder(customer2, 'Cash on delivery')
     await customer2.getByRole('button', { name: 'Cancel order' }).click()
     await customer2.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click()
     await expect(customer2.getByRole('heading', { level: 1 })).toHaveText('Order cancelled')
@@ -188,17 +189,15 @@ test.describe.serial('Orders on the real services', () => {
     await customer3.goto(siteURL + '/my-orders', { waitUntil: 'networkidle' })
     const kopitiam = customer3.getByRole('link').filter({ hasText: 'Kopitiam Lama' })
     const earlier = await kopitiam.count()
-    await addToBasket(customer3, siteURL, 'MER-003', 'Kopi O Peng')
+    await addToBasket(customer3, 'MER-003', 'Kopi O Peng')
     const before = (await demo.receipts('orders')).length
-    let releaseResponse!: () => void
-    let received!: () => void
-    const pendingResponse = new Promise<void>((done) => { releaseResponse = done })
-    const reached = new Promise<void>((done) => { received = done })
+    const answer = gate()
+    const received = gate()
     await customer3.route('**/orders', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       await route.fetch()
-      received()
-      await pendingResponse
+      received.open()
+      await answer.opened
       await route.abort('connectionreset')
     })
     await customer3.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
@@ -206,10 +205,10 @@ test.describe.serial('Orders on the real services', () => {
     await customer3.getByLabel('Postcode').fill('59100')
     try {
       await customer3.getByRole('button', { name: /^Place order · RM / }).click()
-      await reached
+      await received.opened
       await expect(customer3.getByRole('button', { name: 'Placing your order…' })).toBeDisabled()
     } finally {
-      releaseResponse()
+      answer.open()
     }
     const unknown = customer3.getByRole('alert').filter({ hasText: 'No answer about your order.' })
     await expect(unknown).toContainText('It may or may not have been placed.')
@@ -241,7 +240,7 @@ test.describe.serial('Orders on the real services', () => {
 
   test('a basket changed after an unknown checkout outcome ends that attempt, so checkout offers a new order', async ({ browser }) => {
     const customer3 = await person(browser, 'customer3@fetch.test')
-    await addToBasket(customer3, siteURL, 'MER-003', 'Kopi O Peng')
+    await addToBasket(customer3, 'MER-003', 'Kopi O Peng')
     const unknown = customer3.getByRole('alert').filter({ hasText: 'No answer about your order.' })
     // Refused in the browser: nothing reaches Orders, so no order exists to clean up.
     await customer3.route('**/orders', (route) => (route.request().method() === 'POST' ? route.abort('connectionreset') : route.continue()))
@@ -254,17 +253,25 @@ test.describe.serial('Orders on the real services', () => {
     } finally {
       await customer3.unroute('**/orders')
     }
-    await addToBasket(customer3, siteURL, 'MER-003', 'Kopi O Peng')
+    await addToBasket(customer3, 'MER-003', 'Kopi O Peng')
     await customer3.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
     await expect(customer3.getByRole('button', { name: /^Place order · RM / })).toBeEnabled()
     await expect(unknown).toHaveCount(0)
-    expect(await customer3.evaluate(() => sessionStorage.getItem('fetch.checkout'))).toBeNull()
-    await customer3.evaluate(() => sessionStorage.removeItem('fetch.basket'))
+    // The first basket again: an attempt that was only hidden would come back.
+    const empty = customer3.getByRole('button', { name: 'Empty basket' })
+    await customer3.goto(siteURL + '/cart', { waitUntil: 'networkidle' })
+    await empty.click()
+    await addToBasket(customer3, 'MER-003', 'Kopi O Peng')
+    await customer3.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
+    await expect(customer3.getByRole('button', { name: /^Place order · RM / })).toBeEnabled()
+    await expect(unknown).toHaveCount(0)
+    await customer3.goto(siteURL + '/cart', { waitUntil: 'networkidle' })
+    await empty.click()
   })
 
   test('an item that runs out before checkout is refused by Orders with its line named; nothing is charged or reserved', async ({ browser }) => {
     const customer1 = await person(browser, 'customer1@fetch.test')
-    await addToBasket(customer1, siteURL, 'MER-005', 'Cooking Oil 1 kg')
+    await addToBasket(customer1, 'MER-005', 'Cooking Oil 1 kg')
     const merchant5 = await person(browser, 'merchant5@fetch.test')
     await merchant5.goto(siteURL + '/merchant?view=menu', { waitUntil: 'networkidle' })
     const oil = merchant5.getByRole('listitem').filter({ hasText: 'Cooking Oil 1 kg' })

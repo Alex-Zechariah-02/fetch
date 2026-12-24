@@ -5,7 +5,7 @@
 
 import { expect, test, type Response } from '@playwright/test'
 import { siteURL } from './env'
-import { accessible, demoPassword, record, shot } from './pages'
+import { accessible, demoPassword, record, ref, shot } from './pages'
 import { context, demo, open, site, useSite, violations } from './site'
 
 test.describe.serial('Fetch app on the gateway data plane', () => {
@@ -33,10 +33,10 @@ test.describe.serial('Fetch app on the gateway data plane', () => {
       const shown: string[] = []
       for (const problem of await problems.all()) {
         await expect(problem).toContainText('Answered by the Fetch gateway · 403')
-        const ref = ((await problem.getByTitle(/^Full reference /).getAttribute('title')) ?? '').replace(/^Full reference /, '')
-        expect(answers.get(ref), ref).toEqual({ status: 403, service: undefined })
-        await expect(problem.getByText(`Ref ${ref.slice(0, 4).toUpperCase()}-${ref.slice(4, 8).toUpperCase()}`, { exact: true })).toBeVisible()
-        shown.push(ref)
+        const value = await ref(problem)
+        expect(answers.get(value), value).toEqual({ status: 403, service: undefined })
+        await expect(problem.getByText(`Ref ${value.slice(0, 4).toUpperCase()}-${value.slice(4, 8).toUpperCase()}`, { exact: true })).toBeVisible()
+        shown.push(value)
       }
       await shot(site, '01-home-not-admitting')
 
@@ -49,11 +49,11 @@ test.describe.serial('Fetch app on the gateway data plane', () => {
       await site.getByRole('button', { name: 'Sign in', exact: true }).click()
       const refusal = site.getByRole('alert').filter({ hasText: 'Answered by the Fetch gateway · 403' })
       await expect(refusal).toBeVisible()
-      const ref = ((await refusal.getByTitle(/^Full reference /).getAttribute('title')) ?? '').replace(/^Full reference /, '')
-      expect(answers.get(ref)?.status).toBe(403)
+      const refused = await ref(refusal)
+      expect(answers.get(refused)?.status).toBe(403)
       await shot(site, '02-signin-not-admitting')
       for (const count of Object.values(await demo.counts())) expect(count).toBe(0)
-      record('refusals-with-ref', { home: shown, signIn: ref })
+      record('refusals-with-ref', { home: shown, signIn: refused })
     } finally {
       site.off('response', onResponse)
     }

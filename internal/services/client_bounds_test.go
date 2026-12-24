@@ -8,6 +8,7 @@
 package services
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -73,6 +74,35 @@ func TestClientBoundsMatchTheServices(t *testing.T) {
 		if got := clientNumber(t, c.path, c.pattern); got != c.want {
 			t.Errorf("%s %s = %d, the service's limit is %d", c.path, c.pattern, got, c.want)
 		}
+	}
+}
+
+func TestClientPagesFitTheLimit(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..", "client", "src")
+	asked := regexp.MustCompile(`[?&]limit=([0-9]+)`)
+	found := 0
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasPrefix(filepath.Ext(path), ".ts") {
+			return err
+		}
+		name, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		for _, limit := range asked.FindAllStringSubmatch(clientSource(t, name), -1) {
+			found++
+			if size, err := strconv.Atoi(limit[1]); err != nil || size < 1 || size > maxPage {
+				t.Errorf("%s asks for a page of %s, the services give 1 to %d", name, limit[1], maxPage)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == 0 {
+		t.Error("the client source names no page size")
 	}
 }
 

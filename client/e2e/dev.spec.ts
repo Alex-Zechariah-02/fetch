@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { createServer, type ViteDevServer } from 'vite'
 import { expect, test, type BrowserContext } from '@playwright/test'
 import { deployment, type Demo } from './env'
-import { record, shot } from './pages'
+import { record, ref, shot } from './pages'
 
 test.describe.serial('Fetch app development server observation', () => {
   let demo: Demo | undefined
@@ -42,17 +42,20 @@ test.describe.serial('Fetch app development server observation', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'What can we fetch for you?' })).toBeVisible()
     // A first start may reload the page once its dependencies are prepared,
     // so the reads are awaited through the reference the page shows.
-    const shown = page.getByTitle(/^Full reference [0-9a-f]{32}$/).first()
-    await expect(shown).toBeVisible({ timeout: 30_000 })
-    const title = await shown.getAttribute('title')
-    expect(title).toMatch(/^Full reference [0-9a-f]{32}$/)
-    const ref = (title ?? '').replace(/^Full reference /, '')
+    await expect(page.getByTitle(/^Full reference [0-9a-f]{32}$/).first()).toBeVisible({ timeout: 30_000 })
+    const shown = await ref(page)
     // Each API read was answered by the gateway, which recorded it under its
     // reference; the page shows one of them.
-    expect(answers.map((a) => a.ref)).toContain(ref)
+    expect(answers.map((a) => a.ref)).toContain(shown)
     for (const answer of answers) {
       expect(answer.ref, answer.path).toMatch(/^[0-9a-f]{32}$/)
       expect(activeDemo.events(answer.ref).length, answer.path).toBeGreaterThan(0)
+    }
+    // One path of each API: the gateway, not the development server, answers it.
+    for (const path of ['/inventory/categories', '/orders/mine', '/reports/summary', '/accounts/me', '/support/mine']) {
+      const id = (await page.request.get(developmentURL + path)).headers()['x-request-id']
+      expect(id, path).toMatch(/^[0-9a-f]{32}$/)
+      expect(activeDemo.events(id).length, path).toBeGreaterThan(0)
     }
     for (const count of Object.values(await activeDemo.counts())) expect(count).toBe(0)
     await shot(page, 'client-dev-1440')

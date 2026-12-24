@@ -4,7 +4,7 @@
 // page shows.
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test'
 import { administrator, AdminApi, deployment, raw, siteURL, type Demo, type Receipt } from './env'
-import { demoPassword, signIn } from './pages'
+import { demoPassword, signIn, watchPolicy } from './pages'
 
 export let demo: Demo
 export const api = new AdminApi()
@@ -16,10 +16,10 @@ const opened: BrowserContext[] = []
 const people = new Map<string, Page>()
 const violations: string[] = []
 const pageErrors: string[] = []
-let dialogs = 0
+const dialogs: string[] = []
 
 export function scriptDialogs(): number {
-  return dialogs
+  return dialogs.length
 }
 
 // person returns this person's tab, signed in and settled on the home page,
@@ -27,6 +27,7 @@ export function scriptDialogs(): number {
 // when email is null). Sign-in ends with an in-app route change, which never
 // reaches network idle, so a new person's home is opened again and awaited:
 // no read of the home page may land after a test takes its receipt counts.
+// A tab with no email closes after its test (useRoles), never in the test.
 export async function person(browser: Browser, email: string | null): Promise<Page> {
   const known = email ? people.get(email) : undefined
   if (known) {
@@ -36,25 +37,18 @@ export async function person(browser: Browser, email: string | null): Promise<Pa
   // A common desktop size: the site is a full desktop website.
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   if (!email) opened.push(context)
-  await context.exposeBinding('reportViolation', (_source, text: string) => {
-    violations.push(text)
-  })
-  await context.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (event) => {
-      void (window as unknown as { reportViolation: (text: string) => Promise<void> }).reportViolation(`${event.effectiveDirective} ${event.blockedURI}`)
-    })
-  })
+  await watchPolicy(context, violations)
   const page = await context.newPage()
   // A controlled clock lets quiet() run the tab's timers ahead; time still
   // flows on its own.
   await page.clock.install()
   page.on('pageerror', (error) => pageErrors.push(error.message))
   page.on('dialog', (dialog) => {
-    dialogs++
+    dialogs.push(dialog.message())
     void dialog.dismiss()
   })
   if (email) {
-    await signIn(page, siteURL, email)
+    await signIn(page, email)
     await page.goto(siteURL + '/', { waitUntil: 'networkidle' })
     people.set(email, page)
   }
@@ -96,16 +90,17 @@ export async function since(service: string, count: number): Promise<Receipt[]> 
   return (await demo.receipts(service)).slice(count)
 }
 
-// ref reads the full reference a Ref shows in its tooltip (the page shows a
-// short form, and Copy full reference copies this value).
-export const ref = async (page: Page) => ((await page.getByTitle(/^Full reference [0-9a-f]{32}$/).first().getAttribute('title')) ?? '').replace(/^Full reference /, '')
+// quietPages checks that no page met a content-policy violation, page error or
+// script dialog since the last check.
+function quietPages() {
+  const met = { violations: violations.splice(0), pageErrors: pageErrors.splice(0), dialogs: dialogs.splice(0) }
+  expect(met).toEqual({ violations: [], pageErrors: [], dialogs: [] })
+}
 
-// clean checks that no flow in this file met a content-policy violation, page
-// error or script dialog, and that the demo password never left the sign-in form.
+// clean checks what the pages met after the last test, and that the demo
+// password never left the sign-in form.
 async function clean() {
-  expect(violations, 'content-policy violations').toEqual([])
-  expect(pageErrors, 'page errors').toEqual([])
-  expect(dialogs, 'script dialogs').toBe(0)
+  quietPages()
   for (const service of ['orders', 'inventory', 'reports', 'support', 'accounts']) {
     const receipts = JSON.stringify(await demo.receipts(service))
     expect(receipts).not.toContain(demoPassword)
@@ -113,13 +108,13 @@ async function clean() {
   expect((await raw('GET', siteURL + '/')).body).not.toContain(demoPassword)
 }
 
-// useRoles starts this file's deployment before its tests, rests every kept
-// tab between tests and, after them, runs the clean check and stops it all.
+// useRoles starts this file's deployment before its tests, checks and rests
+// the tabs after each test and, at the end, runs the clean check and stops it all.
 export function useRoles() {
   test.beforeAll(async () => {
     violations.length = 0
     pageErrors.length = 0
-    dialogs = 0
+    dialogs.length = 0
     demo = deployment()
     const secret = demo.setup()
     await demo.start()
@@ -132,8 +127,13 @@ export function useRoles() {
   // merchant's or rider's rereads every few seconds) adds requests to the
   // next test; the tab keeps its session.
   test.afterEach(async () => {
-    for (const context of opened.splice(0)) await context.close()
-    for (const page of people.values()) await page.goto('about:blank')
+    const visitors = opened.splice(0)
+    try {
+      quietPages()
+    } finally {
+      for (const context of visitors) await context.close()
+      for (const page of people.values()) await page.goto('about:blank')
+    }
   })
 
   test.afterAll(async () => {

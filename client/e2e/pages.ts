@@ -4,7 +4,8 @@
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { siteURL } from './env'
 
 // record appends one evidence entry when E2E_EVIDENCE names a file. Entries
 // hold statuses, references and receipts, never tokens or secrets.
@@ -45,8 +46,8 @@ export async function accessible(page: Page, name: string) {
 export const demoPassword = 'FetchDemo2026!'
 
 // signIn returns once the sign-in page is gone.
-export async function signIn(page: Page, base: string, email: string) {
-  await page.goto(base + '/signin', { waitUntil: 'networkidle' })
+export async function signIn(page: Page, email: string) {
+  await page.goto(siteURL + '/signin', { waitUntil: 'networkidle' })
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(demoPassword)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -63,13 +64,13 @@ export async function follow(page: Page, path: string) {
   }, path)
 }
 
-export async function addToBasket(page: Page, base: string, merchant: string, itemName: string) {
-  await page.goto(`${base}/store/${merchant}`, { waitUntil: 'networkidle' })
+export async function addToBasket(page: Page, merchant: string, itemName: string) {
+  await page.goto(`${siteURL}/store/${merchant}`, { waitUntil: 'networkidle' })
   await page.getByRole('button', { name: `Add ${itemName} to basket` }).click()
 }
 
-export async function placeOrder(page: Page, base: string, payment: 'Cash on delivery' | 'Fetch wallet'): Promise<string> {
-  await page.goto(base + '/checkout', { waitUntil: 'networkidle' })
+export async function placeOrder(page: Page, payment: 'Cash on delivery' | 'Fetch wallet'): Promise<string> {
+  await page.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
   await page.getByLabel('Street address').fill('12 Jalan Telawi 3')
   await page.getByLabel('Postcode').fill('59100')
   await page.getByLabel(payment).check()
@@ -81,6 +82,26 @@ export async function placeOrder(page: Page, base: string, payment: 'Cash on del
 // orderCard is one order on a merchant's, rider's or support board.
 export function orderCard(page: Page, order: string): Locator {
   return page.getByRole('article', { name: `Order #${order.replace(/^ORD-/, '')}` })
+}
+
+// ref reads the full reference the first Ref in scope shows in its tooltip (the
+// page shows a short form, and Copy full reference copies this value).
+export async function ref(scope: Page | Locator): Promise<string> {
+  const title = await scope.getByTitle(/^Full reference [0-9a-f]{32}$/).first().getAttribute('title')
+  return (title ?? '').replace(/^Full reference /, '')
+}
+
+// watchPolicy adds every content-policy violation on the context's pages to
+// violations, as "directive blocked-address".
+export async function watchPolicy(context: BrowserContext, violations: string[]) {
+  await context.exposeBinding('reportViolation', (_source, text: string) => {
+    violations.push(text)
+  })
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) => {
+      void (window as unknown as { reportViolation: (text: string) => Promise<void> }).reportViolation(`${event.effectiveDirective} ${event.blockedURI}`)
+    })
+  })
 }
 
 // storage lists what the page keeps in the browser: every sessionStorage and

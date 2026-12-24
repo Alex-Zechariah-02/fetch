@@ -22,6 +22,8 @@ export interface Attack {
   // request describes what is sent.
   request: string
   token: boolean
+  // own marks a request whose allowed answer must hold only the sender's orders.
+  own?: true
   expected: (user: User | null) => Expected
   run: (token: string | null, signal: AbortSignal, user: User | null) => Promise<Answer<unknown>[]>
 }
@@ -111,6 +113,7 @@ export const groups: Group[] = [
     attacks: [
       {
         id: 'forged-headers',
+        own: true,
         title: 'Forged identity headers',
         request: 'GET /orders/mine claiming X-Gateway-Subject: cust-002 and X-Gateway-Roles: OPERATIONS',
         token: true,

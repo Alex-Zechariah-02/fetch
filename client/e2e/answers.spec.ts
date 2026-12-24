@@ -6,6 +6,7 @@
 
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { siteURL } from './env'
+import { gate } from './gate'
 import { addToBasket, demoPassword, follow, orderCard, signIn } from './pages'
 import { person, quiet, useRoles } from './roles'
 
@@ -32,70 +33,54 @@ async function riderTab(browser: Browser): Promise<Page> {
   return tab
 }
 
-async function withVisitor(browser: Browser, fn: (page: Page) => Promise<void>) {
-  const page = await person(browser, null)
-  try {
-    await fn(page)
-  } finally {
-    await page.context().close()
-  }
-}
-
 test.describe.serial('Answers the app is given', () => {
   useRoles()
 
   test('a total whose delivery fee is not known yet says so instead of passing off the subtotal as the price', async ({ browser }) => {
-    await withVisitor(browser, async (visitor) => {
-      await addToBasket(visitor, siteURL, 'MER-005', 'Full Cream Milk 1 L')
-      await follow(visitor, '/cart')
-      const total = visitor.getByRole('complementary', { name: 'Order total' })
-      await expect(total.getByRole('definition').filter({ hasText: 'After sign-in' })).toBeVisible()
-      await expect(total.getByRole('definition').last()).toHaveText(/^RM ?\d+\.\d{2} \+ delivery$/)
-    })
+    const visitor = await person(browser, null)
+    await addToBasket(visitor, 'MER-005', 'Full Cream Milk 1 L')
+    await follow(visitor, '/cart')
+    const total = visitor.getByRole('complementary', { name: 'Order total' })
+    await expect(total.getByRole('definition').filter({ hasText: 'After sign-in' })).toBeVisible()
+    await expect(total.getByRole('definition').last()).toHaveText(/^RM ?\d+\.\d{2} \+ delivery$/)
   })
 
   test('a search of one character counts it as Inventory does, so one emoji is never sent as two letters', async ({ browser }) => {
-    await withVisitor(browser, async (visitor) => {
-      await visitor.goto(siteURL + '/', { waitUntil: 'networkidle' })
-      await follow(visitor, '/?q=' + encodeURIComponent('😀'))
-      await expect(visitor.getByText('Type at least two letters to search.')).toBeVisible()
-    })
+    const visitor = await person(browser, null)
+    await visitor.goto(siteURL + '/', { waitUntil: 'networkidle' })
+    await follow(visitor, '/?q=' + encodeURIComponent('😀'))
+    await expect(visitor.getByText('Type at least two letters to search.')).toBeVisible()
   })
 
   test('a visitor keeps the basket and address they filled in when they sign in', async ({ browser }) => {
-    await withVisitor(browser, async (visitor) => {
-      await addToBasket(visitor, siteURL, 'MER-005', 'Full Cream Milk 1 L')
-      await visitor.getByRole('button', { name: 'Add a delivery address' }).click()
-      await visitor.getByLabel('Street address').fill('12 Jalan Telawi 3')
-      await visitor.getByLabel('Postcode').fill('59100')
-      await visitor.getByRole('button', { name: 'Save address' }).click()
-      await expect(visitor.getByRole('button', { name: /12 Jalan Telawi 3/ })).toBeVisible()
-      await visitor.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
-      await signIn(visitor, siteURL, 'customer2@fetch.test')
-      const kept = await visitor.evaluate(() => ({ basket: sessionStorage.getItem('fetch.basket'), address: sessionStorage.getItem('fetch.address') }))
-      expect(kept.basket).toContain('Full Cream Milk 1 L')
-      expect(kept.address).toContain('12 Jalan Telawi 3')
-      await visitor.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
-      await expect(visitor.getByText('Full Cream Milk 1 L').first()).toBeVisible()
-      await expect(visitor.getByLabel('Street address')).toHaveValue('12 Jalan Telawi 3')
-      await expect(visitor.getByLabel('Postcode')).toHaveValue('59100')
-    })
+    const visitor = await person(browser, null)
+    await addToBasket(visitor, 'MER-005', 'Full Cream Milk 1 L')
+    await visitor.getByRole('button', { name: 'Add a delivery address' }).click()
+    await visitor.getByLabel('Street address').fill('12 Jalan Telawi 3')
+    await visitor.getByLabel('Postcode').fill('59100')
+    await visitor.getByRole('button', { name: 'Save address' }).click()
+    await expect(visitor.getByRole('button', { name: /12 Jalan Telawi 3/ })).toBeVisible()
+    await visitor.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
+    await signIn(visitor, 'customer2@fetch.test')
+    await visitor.goto(siteURL + '/checkout', { waitUntil: 'networkidle' })
+    await expect(visitor.getByText('Full Cream Milk 1 L').first()).toBeVisible()
+    await expect(visitor.getByLabel('Street address')).toHaveValue('12 Jalan Telawi 3')
+    await expect(visitor.getByLabel('Postcode')).toHaveValue('59100')
   })
 
   test('a session that lapsed before the page loaded leaves its basket to nobody', async ({ browser }) => {
-    await withVisitor(browser, async (customer) => {
-      await signIn(customer, siteURL, 'customer2@fetch.test')
-      await addToBasket(customer, siteURL, 'MER-005', 'Full Cream Milk 1 L')
-      await expect.poll(() => customer.evaluate(() => sessionStorage.getItem('fetch.basket'))).toContain('Full Cream Milk 1 L')
-      await customer.evaluate(() => {
-        const raw = JSON.parse(sessionStorage.getItem('fetch.session') ?? '{}')
-        if (typeof raw !== 'object' || raw === null) throw new Error('expected stored session object')
-        sessionStorage.setItem('fetch.session', JSON.stringify({ ...raw, expiresAt: Date.now() - 1000 }))
-      })
-      await customer.reload({ waitUntil: 'networkidle' })
-      expect(await customer.evaluate(() => sessionStorage.getItem('fetch.session'))).toBeNull()
-      expect(await customer.evaluate(() => sessionStorage.getItem('fetch.basket'))).toBeNull()
+    const customer = await person(browser, null)
+    await signIn(customer, 'customer2@fetch.test')
+    await addToBasket(customer, 'MER-005', 'Full Cream Milk 1 L')
+    await expect.poll(() => customer.evaluate(() => sessionStorage.getItem('fetch.basket'))).toContain('Full Cream Milk 1 L')
+    await customer.evaluate(() => {
+      const raw = JSON.parse(sessionStorage.getItem('fetch.session') ?? '{}')
+      if (typeof raw !== 'object' || raw === null) throw new Error('expected stored session object')
+      sessionStorage.setItem('fetch.session', JSON.stringify({ ...raw, expiresAt: Date.now() - 1000 }))
     })
+    await customer.reload({ waitUntil: 'networkidle' })
+    expect(await customer.evaluate(() => sessionStorage.getItem('fetch.session'))).toBeNull()
+    expect(await customer.evaluate(() => sessionStorage.getItem('fetch.basket'))).toBeNull()
   })
 
   test('a sign-in answer with an unreadable expiry, a foreign home page or no body is refused, and no refresh follows', async ({ browser }) => {
@@ -124,7 +109,6 @@ test.describe.serial('Answers the app is given', () => {
         expect((await quiet(visitor)).filter((entry) => entry.startsWith('POST /accounts/'))).toEqual([])
       } finally {
         await visitor.unroute('**/accounts/login').catch(() => undefined)
-        await visitor.context().close()
       }
     }
   })
@@ -146,7 +130,7 @@ test.describe.serial('Answers the app is given', () => {
         refreshes++
         await route.fulfill({ json: { ...signedIn, expires_at: soon() } })
       })
-      await signIn(visitor, siteURL, 'customer1@fetch.test')
+      await signIn(visitor, 'customer1@fetch.test')
       await expect.poll(() => refreshes).toBeGreaterThan(0)
       await quiet(visitor)
       // The first refresh is due at once; the minute run ahead allows one more.
@@ -154,24 +138,21 @@ test.describe.serial('Answers the app is given', () => {
     } finally {
       await visitor.unroute('**/accounts/login').catch(() => undefined)
       await visitor.unroute('**/accounts/refresh').catch(() => undefined)
-      await visitor.context().close()
     }
   })
 
   test('a sign-in answer that arrives after a later sign-in in the same tab is dropped', async ({ browser }) => {
     const visitor = await person(browser, null)
-    let release = () => {}
-    let handled = () => {}
-    const held = new Promise<void>((done) => { release = done })
-    const answered = new Promise<void>((done) => { handled = done })
+    const held = gate()
+    const handled = gate()
     try {
       await visitor.route('**/accounts/login', async (route) => {
         if (!route.request().postData()?.includes('customer1@')) return route.continue()
         const response = await route.fetch()
-        await held
+        await held.opened
         // The app may have given up on this request by now; the answer is still offered.
         await route.fulfill({ response }).catch(() => undefined)
-        handled()
+        handled.open()
       })
       const submit = async (email: string) => {
         await visitor.getByLabel('Email').fill(email)
@@ -185,27 +166,25 @@ test.describe.serial('Answers the app is given', () => {
       await follow(visitor, '/signin')
       await submit('customer2@fetch.test')
       await expect(visitor.getByRole('heading', { level: 1, name: 'Sign in to Fetch' })).toHaveCount(0)
-      release()
-      await answered
+      held.open()
+      await handled.opened
       // A minute run ahead and a round trip give the page time to handle the late answer.
       await quiet(visitor)
       const stored = await visitor.evaluate(() => JSON.parse(sessionStorage.getItem('fetch.session') ?? 'null'))
       expect(stored).toMatchObject({ user: { email: 'customer2@fetch.test' } })
     } finally {
-      release()
+      held.open()
       await visitor.unroute('**/accounts/login').catch(() => undefined)
-      await visitor.context().close()
     }
   })
 
   test('a sign-in answer that arrives after the person left the sign-in page keeps them where they went', async ({ browser }) => {
     const visitor = await person(browser, null)
-    let release = () => {}
-    const held = new Promise<void>((done) => { release = done })
+    const held = gate()
     try {
       await visitor.route('**/accounts/login', async (route) => {
         const response = await route.fetch()
-        await held
+        await held.opened
         await route.fulfill({ response })
       })
       await visitor.goto(siteURL + '/signin', { waitUntil: 'networkidle' })
@@ -215,15 +194,14 @@ test.describe.serial('Answers the app is given', () => {
       await follow(visitor, '/store/MER-005')
       await expect(visitor.getByRole('heading', { level: 1, name: 'Sign in to Fetch' })).toHaveCount(0)
       const answered = visitor.waitForResponse('**/accounts/login')
-      release()
+      held.open()
       await answered
       await quiet(visitor)
       expect(new URL(visitor.url()).pathname).toBe('/store/MER-005')
       await expect.poll(() => visitor.evaluate(() => sessionStorage.getItem('fetch.session'))).toContain('rider1@fetch.test')
     } finally {
-      release()
+      held.open()
       await visitor.unroute('**/accounts/login').catch(() => undefined)
-      await visitor.context().close()
     }
   })
 
@@ -285,13 +263,9 @@ test.describe.serial('Answers the app is given', () => {
         await page.unroute('**/*')
       }
     }
-    try {
-      await answer(visitor, 400, {})
-      await expect(visitor.getByRole('alert').filter({ hasText: 'Fetch answered with an error (400).' }).first()).toBeVisible()
-      await answer(visitor, 409, { 'X-Service': 'constructor' })
-      await expect(visitor.getByRole('alert').filter({ hasText: 'Fetch couldn’t do this.' }).first()).toContainText('constructor')
-    } finally {
-      await visitor.context().close()
-    }
+    await answer(visitor, 400, {})
+    await expect(visitor.getByRole('alert').filter({ hasText: 'Fetch answered with an error (400).' }).first()).toBeVisible()
+    await answer(visitor, 409, { 'X-Service': 'constructor' })
+    await expect(visitor.getByRole('alert').filter({ hasText: 'Fetch couldn’t do this.' }).first()).toContainText('constructor')
   })
 })

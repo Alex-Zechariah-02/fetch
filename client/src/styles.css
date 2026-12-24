@@ -38,6 +38,15 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The page in dark mode: by the system setting (no stored choice) or by an
+   explicit choice, so neither needs a script before first paint. */
+@custom-variant night {
+  @media (prefers-color-scheme: dark) {
+    &:not(.light) { @slot; }
+  }
+  &.dark { @slot; }
+}
+
 :root {
   --bg: oklch(98.7% 0.005 160);
   --surface: oklch(100% 0 0);
@@ -70,10 +79,8 @@
   color-scheme: light;
 }
 
-/* The same dark values twice: once for the system setting (no stored choice),
-   once for an explicit choice, so neither needs a script before first paint. */
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
+:root {
+  @variant night {
     --bg: oklch(16.5% 0.012 165);
     --surface: oklch(20.5% 0.014 165);
     --sunken: oklch(14% 0.01 165);
@@ -103,36 +110,6 @@
     --sh-press: 0 2px 8px oklch(0% 0 0 / 0.5);
     color-scheme: dark;
   }
-}
-:root.dark {
-  --bg: oklch(16.5% 0.012 165);
-  --surface: oklch(20.5% 0.014 165);
-  --sunken: oklch(14% 0.01 165);
-  --ink: oklch(95% 0.008 160);
-  --ink-2: oklch(80% 0.014 160);
-  --ink-3: oklch(68% 0.014 160);
-  --line: oklch(28.5% 0.014 165);
-  --line-strong: oklch(38% 0.016 165);
-  --brand: oklch(74% 0.135 157);
-  --brand-strong: oklch(80% 0.12 157);
-  --brand-soft: oklch(27% 0.045 157);
-  --on-brand: oklch(17% 0.03 160);
-  --accent: oklch(77% 0.115 91);
-  --accent-soft: oklch(29% 0.05 90);
-  --on-accent: oklch(20% 0.035 90);
-  --ok: oklch(76% 0.13 157);
-  --ok-soft: oklch(27% 0.045 157);
-  --warn: oklch(82% 0.12 78);
-  --warn-soft: oklch(29% 0.05 75);
-  --bad: oklch(73% 0.15 25);
-  --bad-soft: oklch(29% 0.06 25);
-  --photo-edge: oklch(100% 0 0 / 0.1);
-  --chart-1: #2c9a60;
-  --chart-2: #6f8cf0;
-  --sh-card: 0 0 0 1px oklch(100% 0 0 / 0.07);
-  --sh-raised: 0 0 0 1px oklch(100% 0 0 / 0.08), 0 12px 32px oklch(0% 0 0 / 0.45);
-  --sh-press: 0 2px 8px oklch(0% 0 0 / 0.5);
-  color-scheme: dark;
 }
 
 @layer base {
@@ -165,8 +142,11 @@
   /* Photos keep a hairline edge on any surface; in dark mode they are dimmed
      slightly so white studio backgrounds do not glare. */
   img.photo { outline: 1px solid var(--photo-edge); outline-offset: -1px; }
-  .dark img.photo { filter: brightness(0.92); }
-  @media (prefers-color-scheme: dark) { :root:not(.light) img.photo { filter: brightness(0.92); } }
+  :root {
+    @variant night {
+      img.photo { filter: brightness(0.92); }
+    }
+  }
   input, textarea, select, button { font: inherit; color: inherit; }
   ::placeholder { color: var(--ink-3); opacity: 1; }
   input[type='number'] { -moz-appearance: textfield; }
