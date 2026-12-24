@@ -116,6 +116,11 @@ func admit(l *securityLog, method string) error {
 	return l.commit(context.Background(), &record{Kind: "request.admitted", Method: method, Path: "/orders"})
 }
 
+// retryNow ends the retry wait a failure started: the next ready tries at once.
+func retryNow(l *securityLog) {
+	l.tried = time.Time{}
+}
+
 // fullDisk is the error a write to a full disk gives on this system.
 func fullDisk() error {
 	if runtime.GOOS == "windows" {

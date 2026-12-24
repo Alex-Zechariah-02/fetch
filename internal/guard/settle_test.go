@@ -64,10 +64,19 @@ func TestGuardCloseRecordsOutcomeOfActiveHandler(t *testing.T) {
 		g.Close()
 		close(closed)
 	}()
+	// Close's requests.Lock waits behind the handler's read lock: a read
+	// lock stops succeeding while it does.
+	waitUntil(t, "Close to wait for the handler", func() bool {
+		if g.requests.TryRLock() {
+			g.requests.RUnlock()
+			return false
+		}
+		return true
+	})
 	select {
 	case <-closed:
 		t.Error("Guard.Close returned while an admitted handler still owed its outcome")
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 	close(release)
 	<-answered

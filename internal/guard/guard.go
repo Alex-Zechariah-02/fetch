@@ -269,7 +269,7 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 		r.Header.Set(policy.SubjectHeader, c.record.Subject)
 		r.Header.Set(policy.RolesHeader, strings.Join(c.record.Roles, ","))
 	}
-	recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	recorder := &statusRecorder{ResponseWriter: w}
 	// A handler that panics still gets its outcome: decision failed, 500
 	// unless a status was already sent. The panic goes on to net/http.
 	handled := false
@@ -277,12 +277,12 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 		if !handled {
 			status := http.StatusInternalServerError
 			if recorder.wrote {
-				status = recorder.status
+				status = recorder.code()
 			}
 			c.outcome(decisionFailed, status)
 		}
 	}()
 	next.ServeHTTP(recorder, r)
 	handled = true
-	c.outcome(decisionHandled, recorder.status)
+	c.outcome(decisionHandled, recorder.code())
 }

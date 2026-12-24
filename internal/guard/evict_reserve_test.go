@@ -114,34 +114,33 @@ func TestGuardNoSpaceEvictsOneFile(t *testing.T) {
 func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	log := &securityLog{path: filepath.Join(dir, "orders-security.log"), limit: 1 << 20}
-	if err := log.fail(fullDisk()); !errors.Is(err, errLogFailed) {
+	cfg := logSettings(Storage{Archive: filepath.Join(dir, "archive")})
+	l := newLog(filepath.Join(dir, "orders-security.log"), cfg)
+	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
 		t.Fatalf("log failure result: %v", err)
 	}
-	if health := log.currentHealth(); health != healthNoSpace {
+	if health := l.currentHealth(); health != healthNoSpace {
 		t.Fatalf("log health %v, want no space", health)
 	}
 
-	path := securitylog.RotatedName(log.path, time.Unix(0, 0)) + ".gz"
+	path := securitylog.RotatedName(l.path, time.Unix(0, 0)) + ".gz"
 	if err := os.WriteFile(path, []byte("invalid archive metadata"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	files, err := rotatedFiles(log.path, "")
+	files, err := rotatedFiles(l.path, "")
 	if err != nil || len(files) != 1 || !files[0].Packed {
 		t.Fatalf("rotated files %v, error %v", files, err)
 	}
-	archiver := &archiver{live: dir, log: log}
-	if err := archiver.trim(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	r := newArchiver(l, cfg.storage)
+	r.pass(t.Context())
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("failed eviction removed its file: %v", err)
 	}
-	if selected := archiver.underPressure(files, archiver.spaceSeen); selected != securitylog.Take(0, 1) {
-		t.Fatalf("failed eviction left selection %+v, want the pending file", selected)
+	if r.spaceSeen >= l.spaceFails.Load() {
+		t.Fatalf("a failed eviction answered %d of %d refused writes", r.spaceSeen, l.spaceFails.Load())
 	}
 	// A failure's recovery between the counter reads can leave seen above the failures.
-	if selected := archiver.underPressure(files, 2); selected != (securitylog.Choice{}) {
+	if selected := r.underPressure(files, 2); selected != (securitylog.Choice{}) {
 		t.Fatalf("an answered failure left selection %+v, want nothing", selected)
 	}
 }
@@ -172,13 +171,13 @@ func TestMakeReserveNeverTruncatesInPlace(t *testing.T) {
 func TestKeepReserveCountsExistingFileSize(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "orders-security.reserve")
-	if err := os.WriteFile(path, []byte("12345678901234567"), 0o600); err != nil {
+	cfg := logSettings(Storage{Archive: filepath.Join(dir, "archive"), Reserve: 1})
+	l := newLog(filepath.Join(dir, "orders-security.log"), cfg)
+	if err := os.WriteFile(l.reserves.general.path, []byte("12345678901234567"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	log := &securityLog{reserves: &reserves{general: reserveFile{path: path, size: 4096}}}
-	r := &archiver{log: log, live: dir}
-	r.keepReserve()
+	r := newArchiver(l, cfg.storage)
+	r.pass(t.Context())
 	if got := r.held.Load(); got != 17 {
 		t.Fatalf("log_reserve_bytes = %d, want the file's 17 bytes", got)
 	}
@@ -213,12 +212,34 @@ func TestReleaseReserveReportsRemoveError(t *testing.T) {
 	}
 }
 
+// Serial: captureStderr swaps the process's os.Stderr.
+func TestCaptureStderrHoldsLongOutput(t *testing.T) {
+	want := strings.Repeat("x", 1<<20)
+	got := captureStderr(t, func() {
+		if _, err := os.Stderr.WriteString(want); err != nil {
+			t.Error(err)
+		}
+	})
+	if got != want {
+		t.Fatalf("captured %d bytes, want %d", len(got), len(want))
+	}
+}
+
 func captureStderr(t *testing.T, run func()) string {
 	t.Helper()
+	// Serial through the process's os.Stderr: t.Setenv refuses a parallel caller.
+	t.Setenv("GUARD_CAPTURE_STDERR", "1")
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	var out []byte
+	read := make(chan error, 1)
+	go func() {
+		data, err := io.ReadAll(reader)
+		out = data
+		read <- err
+	}()
 	old := os.Stderr
 	os.Stderr = writer
 	defer func() { os.Stderr = old }()
@@ -227,8 +248,7 @@ func captureStderr(t *testing.T, run func()) string {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	out, err := io.ReadAll(reader)
-	if err != nil {
+	if err := <-read; err != nil {
 		t.Fatal(err)
 	}
 	if err := reader.Close(); err != nil {

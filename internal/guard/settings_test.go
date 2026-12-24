@@ -76,3 +76,33 @@ func TestKeysFileErrorsKeepTheirCause(t *testing.T) {
 		t.Fatalf("an empty keys list: %v, want the count found", err)
 	}
 }
+
+// The keys file's decoder refuses a repeated member, data after the value
+// and invalid UTF-8, and decodes a valid file.
+func TestKeysFileIsReadStrictly(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, KeysFile)
+	var listed []Key
+	write := func(data []byte) {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write([]byte(`[{"kid":"a","kid":"b"}]`))
+	if err := readJSON(path, &listed); err == nil {
+		t.Error("readJSON accepted a repeated member")
+	}
+	write([]byte(`[{"kid":"a"}] false`))
+	if err := readJSON(path, &listed); err == nil {
+		t.Error("readJSON accepted data after the value")
+	}
+	write([]byte{'[', '{', '"', 'k', 'i', 'd', '"', ':', '"', 0xff, '"', '}', ']'})
+	if err := readJSON(path, &listed); err == nil {
+		t.Error("readJSON accepted invalid UTF-8")
+	}
+	write([]byte(`[{"kid":"a","public_key_file":"a.pem"}]`))
+	if err := readJSON(path, &listed); err != nil || len(listed) != 1 || listed[0].Kid != "a" {
+		t.Fatalf("a valid file: %v, %d keys", err, len(listed))
+	}
+}

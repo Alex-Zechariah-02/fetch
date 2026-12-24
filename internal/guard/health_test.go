@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -49,7 +50,7 @@ func TestLogHealthStaysUnavailableDuringFailedRecovery(t *testing.T) {
 			<-done
 			t.Fatal("failed to move healthDown -> healthNoSpace")
 		}
-		l.tried = time.Time{}
+		retryNow(l)
 		if l.ready() {
 			stop.Store(true)
 			<-done
@@ -89,7 +90,7 @@ func TestSpaceRecoveryReopensMissingFile(t *testing.T) {
 	if l.currentHealth() != healthNoSpace {
 		t.Fatal("a full disk did not move the log to healthNoSpace")
 	}
-	l.tried = time.Time{}
+	retryNow(l)
 	if !l.ready() {
 		t.Fatal("ready did not recover the log without its file")
 	}
@@ -107,6 +108,37 @@ func TestSpaceRecoveryReopensMissingFile(t *testing.T) {
 	if last.Reason != "storage_space" {
 		t.Fatalf("recovered reason = %q, want storage_space", last.Reason)
 	}
+}
+
+// A failed write starts a retryEvery wait: ready() is refused one nanosecond
+// before it ends and recovers once it has passed.
+func TestRetryWaitsForItsInterval(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		l := newLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
+		if err := l.open(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if l.file != nil {
+				if err := l.file.Close(); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+		if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
+			t.Fatalf("log failure response: %v", err)
+		}
+		synctest.Sleep(retryEvery - 1)
+		if l.ready() {
+			t.Fatal("ready retried the write before retryEvery passed")
+		}
+		synctest.Sleep(time.Nanosecond)
+		if !l.ready() {
+			t.Fatal("ready did not retry the write at retryEvery")
+		}
+	})
 }
 
 // Every state move in the health table is accepted and updates healthState,
@@ -205,54 +237,6 @@ func TestLogHealthTransitions(t *testing.T) {
 	}
 	stop.Store(true)
 	wg.Wait()
-}
-
-// Recovering from a failed file counts a recovery; recovering from no space
-// does not, and a succeeding rotation clears a prior rotation failure.
-func TestLogHealthRecoveryAndRotation(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	cfg := logSettings(Storage{})
-	cfg.limit = 1
-	l := newLog(filepath.Join(dir, "orders-security.log"), cfg)
-	if err := l.open(); err != nil {
-		t.Fatal(err)
-	}
-	// Recovery replaces l.file, so the file to close is read at the end.
-	defer func() {
-		if err := l.file.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-
-	// healthRotating clears back to healthWriting on a succeeding rotation.
-	if !l.moveHealth(healthWriting, healthRotating) {
-		t.Fatal("failed to enter healthRotating")
-	}
-	if err := l.write([]entry{{line: []byte(`{"kind":"ok"}` + "\n")}}); err != nil {
-		t.Fatalf("write with rotation: %v", err)
-	}
-	if got := l.currentHealth(); got != healthWriting {
-		t.Fatalf("after succeeding rotation: health = %d, want healthWriting", got)
-	}
-
-	// healthNoSpace recovery resumes writing without incrementing recoveries.
-	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
-		t.Fatalf("log failure response: %v", err)
-	}
-	l.tried = time.Time{}
-	if !l.ready() || l.currentHealth() != healthWriting || l.recoveries.Load() != 0 {
-		t.Fatalf("after no-space recovery: health=%d recoveries=%d", l.currentHealth(), l.recoveries.Load())
-	}
-
-	// healthDown recovery replaces the file and increments recoveries.
-	if err := l.fail(errors.New("sync failed")); !errors.Is(err, errLogFailed) {
-		t.Fatalf("log failure response: %v", err)
-	}
-	l.tried = time.Time{}
-	if !l.ready() || l.currentHealth() != healthWriting || l.recoveries.Load() != 1 {
-		t.Fatalf("after down recovery: health=%d recoveries=%d", l.currentHealth(), l.recoveries.Load())
-	}
 }
 
 // Closing a log after reopen failed and left l.file nil never panics.

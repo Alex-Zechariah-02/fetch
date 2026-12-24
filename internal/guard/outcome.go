@@ -39,6 +39,15 @@ func (s *statusRecorder) Write(data []byte) (int, error) {
 	return s.ResponseWriter.Write(data)
 }
 
+// code is the status sent: a Write without WriteHeader lets net/http send
+// 200, which status never recorded.
+func (s *statusRecorder) code() int {
+	if s.status == 0 {
+		return http.StatusOK
+	}
+	return s.status
+}
+
 // Unwrap lets http.NewResponseController reach the server's writer, so a
 // handler behind the guard can still flush, set deadlines or hijack.
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }

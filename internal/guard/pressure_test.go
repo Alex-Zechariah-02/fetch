@@ -5,6 +5,7 @@
 package guard
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -56,12 +57,15 @@ func TestLogReportsLossAtClose(t *testing.T) {
 	if err := l.write([]entry{{line: appendRecord(nil, r)}}); err != nil {
 		t.Fatal(err)
 	}
-	// Two refusals the full queue could not take, as note counts them.
+	// queueSize timed-out commits fill the queue; each is withdrawn as its wait ends.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
 	for range queueSize {
-		state := new(atomic.Int32)
-		state.Store(entryWithdrawn)
-		l.enqueue(&record{Kind: "request.admitted"}, make(chan error, 1), state)
+		if err := l.commit(ctx, &record{Kind: "request.admitted"}); !errors.Is(err, errLogTimeout) {
+			t.Fatalf("a commit that could not wait: %v, want %v", err, errLogTimeout)
+		}
 	}
+	// Two refusals the full queue could not take, as note counts them.
 	l.note(&record{Kind: "request.rejected"})
 	l.note(&record{Kind: "request.rejected"})
 	go l.run()
@@ -79,79 +83,50 @@ func TestLogReportsLossAtClose(t *testing.T) {
 }
 
 // A batch that brings the active file to exactly its size bound rotates it;
-// one that stays below does not. Record lengths vary with their time, so
-// each fresh log aims its configured bound at two records.
+// one that stays below does not.
 func TestLogRotatesAtItsBound(t *testing.T) {
 	t.Parallel()
-	probeDir := t.TempDir()
-	probe, err := openLog(t.Context(), filepath.Join(probeDir, "orders-security.log"), logSettings(Storage{}))
+	dir := t.TempDir()
+	l := newLog(filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
+	if err := l.open(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if l.file != nil {
+			if err := l.file.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	line := appendRecord(nil, &record{Kind: "request.admitted", Time: time.Unix(0, 0).UTC()})
+	l.limit = 2 * int64(len(line))
+	if err := l.write([]entry{{line: line}}); err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := securitylog.Scan(dir, "orders-security.log")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := admit(probe, "GET"); err != nil {
-		probe.close()
+	if len(rotated) != 0 {
+		t.Fatalf("the active file rotated at %d bytes, below its bound of %d", l.size, l.limit)
+	}
+	if err := l.write([]entry{{line: line}}); err != nil {
 		t.Fatal(err)
 	}
-	line := probe.written.Load()
-	probe.close()
-
-	for range 20 {
-		dir := t.TempDir()
-		bound := 2 * line
-		cfg := logSettings(Storage{})
-		cfg.limit = bound
-		l, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := admit(l, "GET"); err != nil {
-			l.close()
-			t.Fatal(err)
-		}
-		first := l.written.Load()
-		if first >= bound {
-			l.close()
-			line = first
-			continue
-		}
-		rotated, err := securitylog.Scan(dir, "orders-security.log")
-		if err != nil {
-			l.close()
-			t.Fatal(err)
-		}
-		if len(rotated) != 0 {
-			l.close()
-			t.Fatalf("the active file rotated at %d bytes, below its bound of %d", first, bound)
-		}
-		if err := admit(l, "GET"); err != nil {
-			l.close()
-			t.Fatal(err)
-		}
-		rotated, err = securitylog.Scan(dir, "orders-security.log")
-		if err != nil {
-			l.close()
-			t.Fatal(err)
-		}
-		if len(rotated) == 0 {
-			got := l.written.Load()
-			l.close()
-			if got >= bound {
-				t.Fatalf("the active file reached its bound of %d bytes without rotating", bound)
-			}
-			line = got - first
-			continue
-		}
-		info, err := os.Stat(rotated[0].Path())
-		l.close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if info.Size() == bound {
-			return
-		}
-		line = info.Size() - first
+	rotated, err = securitylog.Scan(dir, "orders-security.log")
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("no batch ended exactly at the bound in 20 tries")
+	if len(rotated) != 1 {
+		t.Fatalf("%d rotated files after a batch at the bound, want 1", len(rotated))
+	}
+	info, err := os.Stat(rotated[0].Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != l.limit {
+		t.Fatalf("the rotated file holds %d bytes, want its bound %d", info.Size(), l.limit)
+	}
 }
 
 // A refusal's and an outcome's duration_ms are milliseconds since the

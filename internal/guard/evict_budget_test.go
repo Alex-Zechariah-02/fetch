@@ -6,7 +6,6 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -59,7 +58,7 @@ func TestRecoveredSpaceFailureEvictsNothing(t *testing.T) {
 	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) || l.currentHealth() != healthNoSpace {
 		t.Fatalf("a full disk gave %v and health %v", err, l.currentHealth())
 	}
-	l.tried = time.Time{}
+	retryNow(l)
 	if !l.ready() {
 		t.Fatal("the log did not resume")
 	}

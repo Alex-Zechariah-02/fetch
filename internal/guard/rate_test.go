@@ -201,8 +201,11 @@ func TestRateClockTableHeapAndRetryAfter(t *testing.T) {
 		if l.size() != 1 {
 			t.Fatalf("sweep left %d counters, want 1", l.size())
 		}
-		if l.counters[counterKey{"op", "late"}] == nil {
+		if v, _ := l.admit(counterKey{"op", "late"}, 1, time.Second, 10000); v != exceeded {
 			t.Fatal("sweep removed the late counter")
+		}
+		if v, _ := l.admit(counterKey{"op", "early"}, 1, time.Second, 0); v != admitted {
+			t.Fatal("sweep kept the expired counter")
 		}
 	})
 
@@ -215,8 +218,11 @@ func TestRateClockTableHeapAndRetryAfter(t *testing.T) {
 		if l.size() != 1 {
 			t.Fatalf("sweep left %d counters, want 1", l.size())
 		}
-		if l.counters[counterKey{"op", "early"}] == nil {
+		if v, _ := l.admit(counterKey{"op", "early"}, 1, time.Second, 2000); v != exceeded {
 			t.Fatal("sweep removed the rolled counter")
+		}
+		if v, _ := l.admit(counterKey{"op", "mid"}, 1, time.Second, 1000); v != admitted {
+			t.Fatal("sweep kept the expired counter")
 		}
 	})
 

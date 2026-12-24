@@ -80,7 +80,7 @@ func TestCommitWithdrawsOnTimeout(t *testing.T) {
 func TestStatusRecorderIgnoresInformationalStatus(t *testing.T) {
 	t.Parallel()
 	inner := &headerLog{ResponseWriter: httptest.NewRecorder()}
-	rec := &statusRecorder{ResponseWriter: inner, status: http.StatusOK}
+	rec := &statusRecorder{ResponseWriter: inner}
 	rec.WriteHeader(http.StatusEarlyHints)
 	rec.WriteHeader(http.StatusCreated)
 	if rec.status != http.StatusCreated {
@@ -100,4 +100,21 @@ type headerLog struct {
 
 func (h *headerLog) WriteHeader(status int) {
 	h.codes = append(h.codes, status)
+}
+
+// A handler that only writes sends 200, as does one that never answers:
+// code reports http.StatusOK whenever WriteHeader recorded nothing.
+func TestStatusRecorderCodeDefaultsToOK(t *testing.T) {
+	t.Parallel()
+	silent := &statusRecorder{ResponseWriter: httptest.NewRecorder()}
+	if got := silent.code(); got != http.StatusOK {
+		t.Fatalf("code without a call = %d, want %d", got, http.StatusOK)
+	}
+	written := &statusRecorder{ResponseWriter: httptest.NewRecorder()}
+	if _, err := written.Write([]byte("body")); err != nil {
+		t.Fatal(err)
+	}
+	if got := written.code(); got != http.StatusOK {
+		t.Fatalf("code after Write without WriteHeader = %d, want %d", got, http.StatusOK)
+	}
 }

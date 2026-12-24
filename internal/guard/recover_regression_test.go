@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -72,7 +71,7 @@ func TestRecoveryAfterRotationReportsTheActiveFile(t *testing.T) {
 			if err := l.fail(fault.err); !errors.Is(err, errLogFailed) {
 				t.Fatalf("log failure response: %v", err)
 			}
-			l.tried = time.Time{}
+			retryNow(l)
 			if !l.ready() {
 				t.Fatal("retry did not recover the log")
 			}
@@ -113,7 +112,7 @@ func TestRecoveryKeepsOriginalSuspectAfterReplacementWriteFails(t *testing.T) {
 	if err := l.fail(syncError{syscall.EIO}); !errors.Is(err, errLogFailed) {
 		t.Fatalf("log failure response: %v", err)
 	}
-	l.tried = time.Time{}
+	retryNow(l)
 	if l.ready() {
 		t.Fatal("first replacement acknowledged an unwritable log")
 	}
@@ -121,7 +120,7 @@ func TestRecoveryKeepsOriginalSuspectAfterReplacementWriteFails(t *testing.T) {
 	if err != nil || len(rotated) != 1 {
 		t.Fatalf("original suspect was not rotated: %v (%v)", rotated, err)
 	}
-	l.tried = time.Time{}
+	retryNow(l)
 	if !l.ready() {
 		t.Fatal("second replacement did not recover the log")
 	}
@@ -155,7 +154,7 @@ func TestEvictionWriteFailureRequiresReplacingTheLog(t *testing.T) {
 	if err := l.writeEviction(entry{line: line}); err == nil {
 		t.Fatal("eviction was acknowledged by a read-only file")
 	}
-	l.tried = time.Time{}
+	retryNow(l)
 	if !l.ready() {
 		if err := l.file.Close(); err != nil {
 			t.Error(err)
@@ -198,5 +197,53 @@ func TestOpeningNewActiveFileRequiresDurableDirectory(t *testing.T) {
 	var missing *os.PathError
 	if !errors.Is(err, os.ErrNotExist) || !errors.As(err, &missing) || filepath.Base(missing.Path) != "absent" {
 		t.Fatalf("open acknowledged an active directory that could not be synced: %v", err)
+	}
+}
+
+// Recovering from a failed file counts a recovery; recovering from no space
+// does not, and a succeeding rotation clears a prior rotation failure.
+func TestLogHealthRecoveryAndRotation(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg := logSettings(Storage{})
+	cfg.limit = 1
+	l := newLog(filepath.Join(dir, "orders-security.log"), cfg)
+	if err := l.open(); err != nil {
+		t.Fatal(err)
+	}
+	// Recovery replaces l.file, so the file to close is read at the end.
+	defer func() {
+		if err := l.file.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	// healthRotating clears back to healthWriting on a succeeding rotation.
+	if !l.moveHealth(healthWriting, healthRotating) {
+		t.Fatal("failed to enter healthRotating")
+	}
+	if err := l.write([]entry{{line: []byte(`{"kind":"ok"}` + "\n")}}); err != nil {
+		t.Fatalf("write with rotation: %v", err)
+	}
+	if got := l.currentHealth(); got != healthWriting {
+		t.Fatalf("after succeeding rotation: health = %d, want healthWriting", got)
+	}
+
+	// healthNoSpace recovery resumes writing without incrementing recoveries.
+	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
+	retryNow(l)
+	if !l.ready() || l.currentHealth() != healthWriting || l.recoveries.Load() != 0 {
+		t.Fatalf("after no-space recovery: health=%d recoveries=%d", l.currentHealth(), l.recoveries.Load())
+	}
+
+	// healthDown recovery replaces the file and increments recoveries.
+	if err := l.fail(errors.New("sync failed")); !errors.Is(err, errLogFailed) {
+		t.Fatalf("log failure response: %v", err)
+	}
+	retryNow(l)
+	if !l.ready() || l.currentHealth() != healthWriting || l.recoveries.Load() != 1 {
+		t.Fatalf("after down recovery: health=%d recoveries=%d", l.currentHealth(), l.recoveries.Load())
 	}
 }
