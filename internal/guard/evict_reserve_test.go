@@ -46,6 +46,7 @@ func TestGuardEvictionReserveRecoversFullDisk(t *testing.T) {
 	if err := l.fail(&os.PathError{Op: "write", Err: fullDisk()}); !errors.Is(err, errLogFailed) {
 		t.Fatalf("log failure response: %v", err)
 	}
+	retryLater(l)
 
 	if err := admit(l, "GET"); err == nil {
 		t.Fatal("admission succeeded while noSpace was set")
@@ -62,6 +63,7 @@ func TestGuardEvictionReserveRecoversFullDisk(t *testing.T) {
 		t.Fatalf("eviction reserve still exists after eviction under noSpace: %v", err)
 	}
 
+	retryNow(l)
 	waitUntil(t, "admission to resume after recovery", func() bool {
 		return admit(l, "GET") == nil
 	})

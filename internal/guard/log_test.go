@@ -199,10 +199,12 @@ func TestLogRecovers(t *testing.T) {
 				if err := l.fail(&os.PathError{Op: "write", Err: fullDisk()}); !errors.Is(err, errLogFailed) {
 					t.Fatalf("log failure response: %v", err)
 				}
+				retryLater(l)
 			}
 			if err := admit(l, "GET"); err == nil {
 				t.Fatal("a record admitted while the log could not write")
 			}
+			retryNow(l)
 			waitUntil(t, "writing again", func() bool { return admit(l, "GET") == nil })
 			l.close()
 			for _, r := range records(t, dir) {
@@ -215,16 +217,18 @@ func TestLogRecovers(t *testing.T) {
 	}
 }
 
-// The reserve file is made, released once, and made again.
+// The reserve file is made, released once, and made again after the refill pause.
 func TestLogReserve(t *testing.T) {
 	t.Parallel()
-	cfg := small(Storage{ArchiveBytes: 1 << 30, Reserve: 64 << 10})
-	cfg.pause = 0
-	l, _ := archived(t, cfg)
+	l, _ := archived(t, small(Storage{ArchiveBytes: 1 << 30, Reserve: 64 << 10}))
 	defer l.close()
 	waitUntil(t, "the reserve", func() bool { _, err := os.Stat(l.reserves.general.path); return err == nil })
 	if !l.releaseReserve() || l.releaseReserve() {
 		t.Fatal("the reserve was not released exactly once")
 	}
+	// Date the release back, so the pause has passed without a wait.
+	past := time.Now().Add(-defaultReservePause)
+	l.reserves.general.released.Store(&past)
+	l.archive.signal()
 	waitUntil(t, "the reserve made again", func() bool { _, err := os.Stat(l.reserves.general.path); return err == nil })
 }

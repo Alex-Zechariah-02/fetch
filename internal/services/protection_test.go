@@ -108,15 +108,15 @@ func (p protectedStack) login(t *testing.T, email string) string {
 	return reply.Token
 }
 
-// logged closes the Orders guard, which writes its queued records, and
+// logged closes s's guard, which writes its queued records, and
 // returns the security log lines that name request: a refusal's reason says
 // which control refused it.
-func (p protectedStack) logged(t *testing.T, request string) string {
+func (p protectedStack) logged(t *testing.T, s *Service, request string) string {
 	t.Helper()
-	if err := p.orders.guard.Close(); err != nil {
+	if err := s.guard.Close(); err != nil {
 		return "unreadable: " + err.Error()
 	}
-	log, err := os.ReadFile(filepath.Join(p.dir, guard.LogFile("orders")))
+	log, err := os.ReadFile(filepath.Join(p.dir, guard.LogFile(s.name)))
 	if err != nil {
 		return "unreadable: " + err.Error()
 	}
@@ -169,7 +169,7 @@ func TestProtectionRefusesBeforeHandler(t *testing.T) {
 	}
 	valid := sign(t, p.key, "fetch-test-a", claims(nil), nil)
 	if w := call(p.orders, "GET", "/orders/wallet", "", valid); w.Code != http.StatusOK || w.Header().Get("X-Request-Id") == "" {
-		t.Fatalf("a valid token was refused: %d %s; security log: %s", w.Code, w.Body, p.logged(t, w.Header().Get("X-Request-Id")))
+		t.Fatalf("a valid token was refused: %d %s; security log: %s", w.Code, w.Body, p.logged(t, p.orders, w.Header().Get("X-Request-Id")))
 	}
 	before := len(p.orders.recent.receipts)
 	checkout := `{"merchant":"MER-001","items":[{"item":"ITM-001","quantity":0}],"address":{"line1":"1 Jalan","postcode":"50000","city":"KL","state":"Selangor"},"payment":"cash"}`
@@ -217,7 +217,7 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 		t.Fatalf("forged identity reached Accounts: %d", w.Code)
 	}
 	if w := call(p.accounts, "GET", "/accounts/me", "", token, "X-Gateway-Subject", "ops-01"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"cust-001"`) {
-		t.Fatalf("verified identity not used: %d %s", w.Code, w.Body)
+		t.Fatalf("verified identity not used: %d %s; security log: %s", w.Code, w.Body, p.logged(t, p.accounts, w.Header().Get("X-Request-Id")))
 	}
 
 	w := call(p.orders, "GET", "/orders/wallet", "", token)
@@ -227,7 +227,7 @@ func TestProtectionAccountsBlockedRateAndLog(t *testing.T) {
 	}
 	admitted := `"kind":"request.admitted","request_id":"` + w.Header().Get("X-Request-Id") + `"`
 	if w.Code != http.StatusOK || !strings.Contains(string(log), admitted) {
-		t.Fatalf("admission not synced before the answer: %d", w.Code)
+		t.Fatalf("admission not synced before the answer: %d; security log: %s", w.Code, p.logged(t, p.orders, w.Header().Get("X-Request-Id")))
 	}
 
 	control := p.orders.Control(p.secrets.control)

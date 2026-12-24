@@ -1,5 +1,6 @@
 // Restarted Inventory regressions exercise a release whose answer is lost
-// across an Inventory replacement, and the held and known members it answers.
+// across an Inventory replacement or the eviction of its record, and the held
+// and known members it answers.
 
 package services
 
@@ -19,8 +20,10 @@ func TestRestartedInventoryRefundsOnce(t *testing.T) {
 		commit  bool
 		lost    int
 		balance string
+		evict   bool
 	}{
 		{name: "lost-release-answer", lost: 1, balance: `"balance_sen":10000`},
+		{name: "evicted-release-record", lost: 1, evict: true, balance: `"balance_sen":10000`},
 		{name: "lost-retry-answer", lost: 2, balance: `"balance_sen":10000`},
 		{name: "consumed", commit: true, balance: `"balance_sen":4620`},
 	} {
@@ -56,7 +59,10 @@ func TestRestartedInventoryRefundsOnce(t *testing.T) {
 				current.ServeHTTP(released, r)
 				answers := deletes.Add(1)
 				if answers <= int32(tc.lost) {
-					if answers == 1 {
+					switch {
+					case tc.evict:
+						evictRecord(t, current, strings.TrimPrefix(r.URL.Path, "/internal/reservations/"))
+					case answers == 1:
 						stock.Store(replacement)
 					}
 					w.WriteHeader(http.StatusServiceUnavailable)
@@ -84,6 +90,25 @@ func TestRestartedInventoryRefundsOnce(t *testing.T) {
 			}
 		})
 	}
+}
+
+// evictRecord fills stock's key memory until it forgets key's release record,
+// with the memory's bounds lowered to one key of any age.
+func evictRecord(t *testing.T, stock *Service, key string) {
+	d, ok := stock.data.(*inventory)
+	if !ok {
+		t.Errorf("inventory data is %T", stock.data)
+		return
+	}
+	stock.locked(func() { d.recent.limit, d.recent.life = 1, 0 })
+	if w := ownerRequest(stock, http.MethodDelete, "/internal/reservations/release-filler-01", "", "", ""); w.Code != http.StatusOK {
+		t.Errorf("filling the key memory: %d %s", w.Code, w.Body)
+	}
+	stock.locked(func() {
+		if _, found := d.reservations[key]; found {
+			t.Error("the key memory still holds the release record")
+		}
+	})
 }
 
 func TestReleaseAnswersKnown(t *testing.T) {

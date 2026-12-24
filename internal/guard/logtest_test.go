@@ -121,6 +121,12 @@ func retryNow(l *securityLog) {
 	l.tried = time.Time{}
 }
 
+// retryLater holds off the retry a failure started until retryNow, so a slow
+// host cannot let the log recover before a test sees it refuse.
+func retryLater(l *securityLog) {
+	l.tried = time.Now().Add(time.Hour)
+}
+
 // fullDisk is the error a write to a full disk gives on this system.
 func fullDisk() error {
 	if runtime.GOOS == "windows" {

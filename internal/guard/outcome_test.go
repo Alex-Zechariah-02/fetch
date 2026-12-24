@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -74,6 +75,42 @@ func TestCommitWithdrawsOnTimeout(t *testing.T) {
 	if strings.Contains(string(data), "late") {
 		t.Fatalf("withdrawn admission written:\n%s", data)
 	}
+}
+
+// A writer that takes no record within commitWait, as one held in a slow sync,
+// gets the request refused 503 before its handler, and the refusal's record
+// names the wait.
+func TestStalledLogRefusesRequest(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "orders-security.log")
+		l := newLog(path, logSettings(Storage{}))
+		if err := l.open(); err != nil {
+			t.Fatal(err)
+		}
+		table, err := newTable([]Operation{{ID: "ping", API: "orders", Method: http.MethodGet, Target: "/ping", Count: 100, Window: time.Minute}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := &Guard{api: "orders", log: l, table: table, limiter: newLimiter()}
+		w := httptest.NewRecorder()
+		start := time.Now()
+		g.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			t.Error("the handler ran without a synced admission")
+		})).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ping", nil))
+		if waited := time.Since(start); w.Code != http.StatusServiceUnavailable || waited != commitWait {
+			t.Errorf("answer %d after %v, want 503 after %v", w.Code, waited, commitWait)
+		}
+		go l.run()
+		l.close()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), string(kindAdmitted)) || !strings.Contains(string(data), `"reason":"log_timeout"`) {
+			t.Errorf("records of a refused request:\n%s", data)
+		}
+	})
 }
 
 // Informational 1xx headers do not overwrite the final HTTP status recorded.
