@@ -2,15 +2,19 @@
 // and stopped within deadlines, demo tool commands and each service's
 // receipts and state through its control listener.
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { controls, temporaryDir } from './backend'
-import { count, field, flag, list, optional, text } from './json'
+import { count, field, flag, list, object, optional, text } from './json'
 
 const exe = process.platform === 'win32' ? '.exe' : ''
 
 // The run command stops each child within 12 s, one after another.
 const stopWait = 60_000
+
+// A busy host's disk can take longer than the gateway's default 2 s to save an admission record, which
+// refuses the request; 15 s is the suites' own wait for an answer (expect in playwright.config.ts).
+const auditTimeout = '15s'
 
 function exitOf(child: ChildProcessWithoutNullStreams, wait: number): Promise<boolean> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true)
@@ -78,6 +82,11 @@ export class Demo {
   setup(): string {
     const result = this.tool('setup', '-dir', this.dir, '-web', this.web, '-gateway', join(this.bin, 'apiward' + exe))
     if (result.status !== 0) throw new Error(`setup failed: ${result.stderr}`)
+    const settings: unknown = JSON.parse(this.file('gateway.json'))
+    const gateway = { ...object(field(settings, 'gateway')), audit_timeout: auditTimeout }
+    writeFileSync(this.path('gateway.json'), JSON.stringify({ ...object(settings), gateway }, null, 2))
+    const bound = this.tool('rebind', '-dir', this.dir)
+    if (bound.status !== 0) throw new Error(`rebind failed: ${bound.stderr}`)
     return enrolmentSecret(result.stdout)
   }
 
@@ -85,8 +94,9 @@ export class Demo {
   // fault-injection gateway and one named fault, which the run command's
   // processes inherit through the environment. With armed, the fault applies
   // only while that file exists, so a test can start it and end it while
-  // the gateway runs.
-  async start(options: { fault?: string; armed?: string } = {}): Promise<void> {
+  // the gateway runs. The processes start one after another; the default wait
+  // of 60 s allows a slow runner.
+  async start(options: { fault?: string; armed?: string; wait?: number } = {}): Promise<void> {
     const gateway = options.fault ? 'apiward-fault' : 'apiward'
     const env = { ...process.env }
     delete env.GATEWAY_FAULT
@@ -105,19 +115,19 @@ export class Demo {
     // All output is kept: a run prints little, and a failure quotes it whole.
     child.stdout.on('data', (chunk: string) => (this.output += chunk))
     child.stderr.on('data', (chunk: string) => (this.output += chunk))
-    // The processes start one after another; 60 s allows a slow runner, polled every 25 ms.
-    const deadline = Date.now() + 60_000
-    while (!this.output.includes('gateway   process')) {
+    const deadline = Date.now() + (options.wait ?? 60_000)
+    this.pids = {}
+    while (this.pids.gateway === undefined) {
       if (child.exitCode !== null || child.signalCode !== null) throw new Error(`demo run exited: ${this.output}`)
       if (Date.now() > deadline) {
-        await this.stop().catch(() => undefined)
-        throw new Error(`demo run not ready: ${this.output}`)
+        const late = new Error(`demo run not ready: ${this.output}`)
+        await this.stop().catch((err: unknown) => {
+          throw new AggregateError([late, err], `${late.message}\n${String(err)}`)
+        })
+        throw late
       }
       await new Promise((r) => setTimeout(r, 25))
-    }
-    this.pids = {}
-    for (const match of this.output.matchAll(/^\s+(\w+)\s+process (\d+)$/gm)) {
-      this.pids[match[1]] = Number(match[2])
+      this.pids = processes(this.output)
     }
   }
 
@@ -135,27 +145,20 @@ export class Demo {
     throw new Error(`demo run did not stop within ${stopWait / 1000} s and was killed; its processes may remain: ${this.output}`)
   }
 
-  log(): string {
-    return this.output
-  }
-
-  // 15 minutes by default, the lifetime of a token from Fetch Accounts.
-  token(subject: string, ttl = '15m'): string {
-    const result = this.tool('token', '-dir', this.dir, '-subject', subject, '-ttl', ttl)
+  // The token lives as long as one from Fetch Accounts, the command's default.
+  token(subject: string): string {
+    const result = this.tool('token', '-dir', this.dir, '-subject', subject)
     if (result.status !== 0) throw new Error(`token failed: ${result.stderr}`)
     return result.stdout.trim()
   }
 
-  // events returns the gateway's request events, each as a field map: one request's,
+  // events returns the gateway's request events, one printed line each: one request's,
   // or the newest 1000, more than any one test sends.
-  events(requestId?: string): Record<string, string>[] {
+  events(requestId?: string): string[] {
     const args = ['events', '-dir', this.dir, ...(requestId ? ['-request', requestId] : ['-last', '1000'])]
     const result = this.tool(...args)
     if (result.status !== 0) throw new Error(`events failed: ${result.stderr}`)
-    return result.stdout
-      .split('\n')
-      .filter((line) => line.trim() !== '')
-      .map((line) => Object.fromEntries(line.split(' ').map((field) => field.split(/=(.*)/s).slice(0, 2) as [string, string])))
+    return result.stdout.split('\n').filter((line) => line.trim() !== '')
   }
 
   // Read whole: the demonstration's files are small text files the run itself writes.
@@ -196,6 +199,12 @@ export class Demo {
     for (const service of Object.keys(controls)) counts[service] = (await this.receipts(service)).filter((receipt) => !receipt.internal).length
     return counts
   }
+}
+
+// processes reads the process ID of each child from the lines the run command
+// prints once all have started.
+export function processes(output: string): Record<string, number> {
+  return Object.fromEntries([...output.matchAll(/^\s+(\w+)\s+process (\d+)\r?\n/gm)].map((match) => [match[1], Number(match[2])]))
 }
 
 export function enrolmentSecret(output: string): string {

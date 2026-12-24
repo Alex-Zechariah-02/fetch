@@ -93,8 +93,11 @@ The programs and folders of this repository, with their flags. Back to the [READ
 - `load/run.js` is a k6 run of a mix at a constant arrival rate: `MODE=gateway` through the gateway, `local` straight to each API with the caller's token (built-in protection), `direct` straight to each API with identity headers (nothing checked).
 - Tokens come from the file `demo tokens` wrote (`TOKENS`), so sign-in is never timed; a file whose first token expires before the run ends is refused at start; a run started with `k6 run --no-setup` skips that check, so it stops at its first request.
 - The n-th request takes the n-th class of a cycle that spreads the classes by share, and the n-th account of a seeded shuffle, so no account's rate depends on chance.
+- `WARMUP`, `DURATION` and `STEP` are whole seconds, as `90s`; another form (`1m`) is refused by name.
 - `STEPS` (comma-separated rates) with `STEP` (duration) runs a capacity ramp instead of one rate; the header of `run.js` lists every setting.
 - Mixes: `mix.json` (`fetch-mix-1`, every class), `poster.json` (signed-in reads and the checkout, which answer the same in every mode) and `security.json` (that mix plus refusals, for modes with checks).
+- A mix's shares are percents in steps of 0.25 that sum to 100; another share stops the run before it starts.
+- `plan.ts` reads the durations and builds the class cycle for `run.js`; keep it beside `run.js`.
 - `stack.json` holds the service ports and account names that `run.js` uses in the `direct` and `local` modes; keep it beside `run.js`.
 - `reset` restores every service's seed and clears its receipts.
 - `events` prints request events from the gateway's active audit file (`-last` 1 to 10,000); retained rotated files are not searched.

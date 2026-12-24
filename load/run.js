@@ -10,7 +10,7 @@
 // -local or -standalone for those modes).
 //
 // Environment: MODE gateway|local|direct, MIX (mix file, default mix.json),
-// RATE (requests/s), WARMUP and DURATION (k6 durations), or STEPS
+// RATE (requests/s), WARMUP and DURATION (seconds, as 90s), or STEPS
 // (comma-separated rates of a capacity ramp after the warm-up at the first
 // one) with STEP (each step's duration); GATEWAY (https origin), FETCH_IP,
 // CERT and KEY (the gateway's client certificate), TOKENS (demo tokens file),
@@ -20,6 +20,7 @@ import http from 'k6/http';
 import exec from 'k6/execution';
 import { SharedArray } from 'k6/data';
 import { Counter, Rate } from 'k6/metrics';
+import { cycle, seconds } from './plan.ts';
 
 const env = (name, fallback) => __ENV[name] || fallback;
 const mix = JSON.parse(open(env('MIX', './mix.json')));
@@ -53,12 +54,10 @@ if (!['gateway', 'local', 'direct'].includes(mode)) {
 
 // One scenario for the whole run, so the warm-up's connections carry into the
 // measured windows; each request is tagged with its window by the time it
-// starts: warmup, then measured, or step-<rate> in a ramp. Durations are in
-// seconds (k6 durations ending in s).
-const seconds = (text) => Number(text.replace(/s$/, ''));
+// starts: warmup, then measured, or step-<rate> in a ramp.
 const steps = env('STEPS', '').split(',').filter(Boolean).map(Number);
-const warmup = seconds(env('WARMUP', '30s'));
-const step = seconds(env('STEP', '40s'));
+const warmup = seconds('WARMUP', env('WARMUP', '30s'));
+const step = seconds('STEP', env('STEP', '40s'));
 const top = steps.length > 0 ? Math.max(...steps) : rate;
 const vus = { preAllocatedVUs: Math.max(50, top / 5), maxVUs: Math.max(200, top), exec: 'request' };
 let windows;
@@ -72,7 +71,7 @@ if (steps.length > 0) {
   scenarios = { run: { executor: 'ramping-arrival-rate', startRate: steps[0], timeUnit: '1s', stages, ...vus } };
 } else {
   windows = [{ name: 'measured', from: warmup }];
-  const duration = `${warmup + seconds(env('DURATION', '120s'))}s`;
+  const duration = `${warmup + seconds('DURATION', env('DURATION', '120s'))}s`;
   scenarios = { run: { executor: 'constant-arrival-rate', rate, timeUnit: '1s', duration, ...vus } };
 }
 function windowAt(elapsed) {
@@ -136,7 +135,7 @@ if (tokens && tokens.customers.length < customers) {
 // as the run starts: k6 also runs this file for each virtual user it adds
 // mid-run, where the whole run would be counted again from that moment.
 // k6 --no-setup skips setup, so each request stops the run without its mark.
-const runSeconds = steps.length > 0 ? warmup + steps.length * step : warmup + seconds(env('DURATION', '120s'));
+const runSeconds = steps.length > 0 ? warmup + steps.length * step : warmup + seconds('DURATION', env('DURATION', '120s'));
 export function setup() {
   if (tokens && !(Date.parse(tokens.expires) > Date.now() + runSeconds * 1000)) {
     throw new Error(`the first token expires at ${tokens.expires}, before the ${runSeconds} s run ends`);
@@ -151,30 +150,14 @@ for (let i = order.length - 1; i > 0; i--) {
   [order[i], order[j]] = [order[j], order[i]];
 }
 
-// The class cycle: smooth weighted round-robin over the shares (in quarters),
-// so each class recurs at even intervals instead of in runs.
-const weights = mix.kinds.map((kind) => Math.round(kind.share * 4));
-const cycle = [];
-const credit = weights.map(() => 0);
-const total = weights.reduce((sum, w) => sum + w, 0);
-for (let n = 0; n < total; n++) {
-  let best = 0;
-  weights.forEach((w, i) => {
-    credit[i] += w;
-    if (credit[i] > credit[best]) {
-      best = i;
-    }
-  });
-  credit[best] -= total;
-  cycle.push(mix.kinds[best]);
-}
+const kinds = cycle(mix.kinds);
 
 const { prefix, digits, limited } = stack.customer;
 const load = (n) => prefix + String(n).padStart(digits, '0');
 const merchantIDs = Object.keys(mix.merchant_items || {});
 function caller(as, n) {
   const customer = order[n % customers];
-  const merchant = Math.floor(n / cycle.length) % Math.max(1, merchantIDs.length);
+  const merchant = Math.floor(n / kinds.length) % Math.max(1, merchantIDs.length);
   if (mode === 'direct') {
     switch (as) {
       // Customer i is load-(i+1), skipping the limited account, as in the token file.
@@ -208,7 +191,7 @@ export function request(data) {
     exec.test.abort('setup did not check the token expiry: run without --no-setup');
   }
   const n = exec.scenario.iterationInTest;
-  const kind = cycle[n % cycle.length];
+  const kind = kinds[n % kinds.length];
   const who = caller(kind.as, n);
   let path = kind.path;
   if (kind.as === 'merchant') {

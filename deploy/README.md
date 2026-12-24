@@ -39,7 +39,7 @@ Allow only two inbound connections: TCP 22 (SSH) from your own address and TCP 9
 | Fetch | `demo up -role fetch`: the shop, Inventory, Orders, Reports, Support, Accounts | `<fetch-ip>` TCP 9501 to 9506 (TLS, gateway client certificate required); `127.0.0.1` for the control listeners (9601 to 9605) and the calls between services |
 | Gateway | `demo up -role gateway`: APIWard and its Dashboard | every interface TCP 9480 (HTTPS: the shop and the APIs); `127.0.0.1:9440` (Dashboard), `127.0.0.1:9450` (metrics, `/livez`, `/readyz`) |
 
-`<fetch-ip>` is the Fetch host's private address, which the gateway connects to. Ports move with `EAT_PORT_OFFSET` on both hosts.
+`<fetch-ip>` is the Fetch host's private address, which the gateway connects to. Ports move with `EAT_PORT_OFFSET` on both hosts: add the offset to every port of this page except 22.
 
 ## 1. Network rules
 
@@ -57,12 +57,12 @@ Allow only these inbound connections; deny everything else.
 - For the Fetch group, add an inbound rule for TCP 9501-9506 whose source is the gateway's security group: it admits the private addresses of the gateway's instances.
 - A single address is written as `/32`, for example `203.0.113.10/32` for your own address on port 22.
 
-As a second layer on the Fetch host (Ubuntu's `ufw`; replace `<gateway-ip>` with the gateway's private address and `<your-ip>` with yours):
+As a second layer on the Fetch host (Ubuntu's `ufw`; replace `<gateway-ip>` with the gateway's private address and `<your-ip>` with yours). The shell adds `EAT_PORT_OFFSET` to the Fetch ports, so set it in this shell first when you use one:
 
 ```
 sudo ufw default deny incoming
 sudo ufw allow proto tcp from <your-ip> to any port 22
-sudo ufw allow proto tcp from <gateway-ip> to any port 9501:9506
+sudo ufw allow proto tcp from <gateway-ip> to any port $((9501+${EAT_PORT_OFFSET:-0})):$((9506+${EAT_PORT_OFFSET:-0}))
 sudo ufw enable
 ```
 

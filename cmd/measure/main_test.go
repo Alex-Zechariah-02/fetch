@@ -78,6 +78,20 @@ func TestDemoAddressesMatch(t *testing.T) {
 	}
 }
 
+func TestApiAddressNamesAMissingService(t *testing.T) {
+	t.Parallel()
+	if _, err := apiAddress("missing-service", 0); !errors.Is(err, unknownService("missing-service")) {
+		t.Errorf("an unknown service: %v, want an error that names it", err)
+	}
+	orders, found := services.ListenerOf("orders")
+	if !found {
+		t.Fatal("services has no orders listener")
+	}
+	if got, err := apiAddress("orders", 0); err != nil || got != orders.API {
+		t.Errorf("orders at offset 0: %q, %v, want %q", got, err, orders.API)
+	}
+}
+
 func TestPairedMeasurementChecksIdentityAndAnswers(t *testing.T) {
 	// The handler runs on server goroutines; the lock orders its writes
 	// before the test's reads.

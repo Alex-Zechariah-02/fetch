@@ -128,9 +128,7 @@ func run(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	ordersBase, _ := services.ListenerOf("orders")
-	accountsBase, _ := services.ListenerOf("accounts")
-	orders, err := ports.Offset(ordersBase.API, offset)
+	orders, err := apiAddress("orders", offset)
 	if err != nil {
 		return err
 	}
@@ -152,7 +150,7 @@ func run(args []string, output io.Writer) error {
 	if *builtin >= 0 {
 		// The built-in stack is called directly, as its APIs are, with a
 		// token from its own Accounts: its keys differ from the gateway's.
-		accounts, err := ports.Offset(accountsBase.API, uint16(*builtin))
+		accounts, err := apiAddress("accounts", uint16(*builtin))
 		if err != nil {
 			return err
 		}
@@ -160,7 +158,7 @@ func run(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		builtinOrders, err := ports.Offset(ordersBase.API, uint16(*builtin))
+		builtinOrders, err := apiAddress("orders", uint16(*builtin))
 		if err != nil {
 			return err
 		}
@@ -172,6 +170,22 @@ func run(args []string, output io.Writer) error {
 		return err
 	}
 	return json.NewEncoder(output).Encode(result)
+}
+
+// An unknownService is a name that services.Listeners does not hold.
+type unknownService string
+
+func (name unknownService) Error() string {
+	return "Fetch has no service named " + string(name)
+}
+
+// apiAddress returns the API address of the named service at a port offset.
+func apiAddress(name string, offset uint16) (string, error) {
+	listener, found := services.ListenerOf(name)
+	if !found {
+		return "", unknownService(name)
+	}
+	return ports.Offset(listener.API, offset)
 }
 
 // login signs in at origin's Accounts and returns the token; credentials
