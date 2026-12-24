@@ -27,6 +27,12 @@ function exitOf(child: ChildProcessWithoutNullStreams, wait: number): Promise<bo
   })
 }
 
+// This process's environment without the settings of the fault builds, so a
+// program has only those that a test sets.
+function childEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GATEWAY|FIXTURE)_/i.test(name)))
+}
+
 // The first administrator of a deployment that setup creates (upAdmin in cmd/demo).
 export const administrator = 'root'
 
@@ -74,7 +80,7 @@ export class Demo {
 
   // No timeout: each demo tool command reads or writes local files and ends on its own.
   private tool(...args: string[]) {
-    return spawnSync(join(this.bin, 'demo' + exe), args, { encoding: 'utf8' })
+    return spawnSync(join(this.bin, 'demo' + exe), args, { encoding: 'utf8', env: childEnv() })
   }
 
   // setup creates the demonstration directory and returns the first
@@ -98,9 +104,7 @@ export class Demo {
   // of 60 s allows a slow runner.
   async start(options: { fault?: string; armed?: string; wait?: number } = {}): Promise<void> {
     const gateway = options.fault ? 'apiward-fault' : 'apiward'
-    const env = { ...process.env }
-    delete env.GATEWAY_FAULT
-    delete env.GATEWAY_FAULT_ARMED
+    const env = childEnv()
     if (options.fault) env.GATEWAY_FAULT = options.fault
     if (options.armed) env.GATEWAY_FAULT_ARMED = options.armed
     const child = spawn(

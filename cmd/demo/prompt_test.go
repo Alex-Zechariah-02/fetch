@@ -68,9 +68,9 @@ func promptedUp(t *testing.T, input io.Reader, run func(ctx context.Context) err
 		encodeAnswer(t, w, map[string]string{"state": "normal"})
 	}))
 	t.Cleanup(server.Close)
-	listen, lines := adminListen, stdinLines
-	t.Cleanup(func() { adminListen, stdinLines = listen, lines })
-	adminListen = strings.TrimPrefix(server.URL, "http://")
+	listen, lines := resolved.admin, stdinLines
+	t.Cleanup(func() { resolved.admin, stdinLines = listen, lines })
+	resolved.admin = strings.TrimPrefix(server.URL, "http://")
 	stdinLines = bufio.NewReader(input)
 	apiward := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(apiward, "cmd", "apiward"), 0o700); err != nil {
@@ -81,7 +81,7 @@ func promptedUp(t *testing.T, input io.Reader, run func(ctx context.Context) err
 		state: filepath.Join(t.TempDir(), "state"),
 		input: bufio.NewReader(strings.NewReader(password + password)),
 		build: func(sources) (builtPrograms, error) { return builtPrograms{}, nil },
-		create: func(_ builtPrograms, out io.Writer) error {
+		create: func(_ context.Context, _ builtPrograms, out io.Writer) error {
 			_, err := fmt.Fprintln(out, enrolmentLine+" valid: secret")
 			return err
 		},

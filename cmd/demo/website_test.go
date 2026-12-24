@@ -171,8 +171,8 @@ func TestBuildWebsiteKeepsTheDeployedBuildWhenCopyFails(t *testing.T) {
 	}
 }
 
-// An open file inside target stops os.RemoveAll on Windows: the build keeps
-// target whole, the old build when it fails and the new one when it succeeds.
+// An open file inside target stops its rename on Windows: the build then fails
+// and keeps the deployed one whole. Without a held file every build replaces it.
 func TestBuildWebsiteNeverLeavesAPartialBuild(t *testing.T) {
 	bin := t.TempDir()
 	name, script := "npm", "#!/bin/sh\nexit 0\n"
@@ -215,21 +215,26 @@ func TestBuildWebsiteNeverLeavesAPartialBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if err := file.Close(); err != nil {
-			t.Errorf("closing the held file: %v", err)
-		}
-	}()
 	err = buildWebsite(source, target)
+	closeErr := file.Close()
 	data, readErr := os.ReadFile(filepath.Join(target, "index.html"))
 	if readErr != nil {
 		t.Fatalf("a build left no readable index.html: %v", readErr)
 	}
-	want := "new"
-	if err != nil {
+	want, blocked := "new", runtime.GOOS == "windows"
+	if blocked {
 		want = "deployed"
 	}
-	if string(data) != want {
+	if (err != nil) != blocked || string(data) != want {
 		t.Fatalf("buildWebsite error %v left index.html %q, want %q", err, data, want)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err := buildWebsite(source, target); err != nil {
+		t.Fatalf("a build with no file held: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(target, "index.html")); err != nil || string(data) != "new" {
+		t.Fatalf("a build with no file held left index.html %q (%v), want %q", data, err, "new")
 	}
 }

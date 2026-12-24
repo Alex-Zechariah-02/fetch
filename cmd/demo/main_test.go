@@ -52,16 +52,16 @@ func decode(t *testing.T, policy map[string]any) decoded {
 // run command starts it on, and the website's upstream last.
 func TestBaselineMatchesCatalogue(t *testing.T) {
 	checkFetchBaseline(t)
-	p := decode(t, baselinePolicy())
-	if _, exists := baselinePolicy()["subjects"]; exists {
+	p := decode(t, baselinePolicy(resolved))
+	if _, exists := baselinePolicy(resolved)["subjects"]; exists {
 		t.Fatal("v4 contains policy membership")
 	}
-	for i, service := range fetchServices {
+	for i, service := range resolved.services {
 		if p.Upstreams[i].ID != service.name+"-svc" || p.Upstreams[i].Dial != service.listen {
 			t.Errorf("upstream %d does not match its service", i)
 		}
 	}
-	if site := p.Upstreams[len(p.Upstreams)-1]; len(p.Upstreams) != len(fetchServices)+1 || site.ID != "web-svc" || site.Dial != siteListen {
+	if site := p.Upstreams[len(p.Upstreams)-1]; len(p.Upstreams) != len(resolved.services)+1 || site.ID != "web-svc" || site.Dial != resolved.site {
 		t.Errorf("the website upstream: %+v", p.Upstreams)
 	}
 }
@@ -69,7 +69,7 @@ func TestBaselineMatchesCatalogue(t *testing.T) {
 // The first policy must deny everything: every operation denied, no permits
 // and no subjects, and otherwise the same operations as the baseline.
 func TestDenyAllDeniesEverything(t *testing.T) {
-	baseline := baselinePolicy()
+	baseline := baselinePolicy(resolved)
 	p := decode(t, denyAll(baseline))
 	if _, exists := denyAll(baseline)["subjects"]; exists || len(p.Permits) != 0 {
 		t.Errorf("deny-all grants or contains removed membership: %+v", p)

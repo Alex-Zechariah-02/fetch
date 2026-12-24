@@ -19,8 +19,12 @@ import (
 const runAsDemo = "FETCH_TEST_RUN_AS_DEMO"
 
 // TestMain runs demo in a child of TestUsageMatchesTheProgram, where main
-// exits, and the tests otherwise.
+// exits, the stand-in installer when a launcher runs the test binary as its
+// gateway, and the tests otherwise.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "install" {
+		standInstall()
+	}
 	if os.Getenv(runAsDemo) != "" {
 		main()
 	}

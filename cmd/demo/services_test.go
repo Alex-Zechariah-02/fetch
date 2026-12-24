@@ -42,8 +42,8 @@ func TestServicesStartWithTheirChecks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(addresses) != 2*len(fetchServices) || len(c.processes) != len(fetchServices) {
-				t.Fatalf("started %d services with %d addresses, want %d each", len(c.processes), len(addresses)/2, len(fetchServices))
+			if len(addresses) != 2*len(resolved.services) || len(c.processes) != len(resolved.services) {
+				t.Fatalf("started %d services with %d addresses, want %d each", len(c.processes), len(addresses)/2, len(resolved.services))
 			}
 			for i, process := range c.processes {
 				args := process.Args

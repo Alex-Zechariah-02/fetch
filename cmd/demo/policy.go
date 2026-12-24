@@ -39,15 +39,16 @@ func webOperation(id, target string, count int) guard.Operation {
 }
 
 // baselinePolicy is the confirmed policy the demonstration starts from: the
-// services' own operation table plus the website, all access allow.
-func baselinePolicy() map[string]any {
+// services' own operation table plus the website, all access allow. Its
+// upstreams are the services and the website of listeners.
+func baselinePolicy(listeners layout) map[string]any {
 	definitions := append(services.Operations(), websiteOperations()...)
 	upstreams, apis, operations, permits := []map[string]any{}, []map[string]any{}, []map[string]any{}, []map[string]any{}
-	for _, service := range fetchServices {
+	for _, service := range listeners.services {
 		upstreams = append(upstreams, map[string]any{"id": service.name + "-svc", "dial": service.listen})
 		apis = append(apis, map[string]any{"id": service.name, "upstream": service.name + "-svc"})
 	}
-	upstreams = append(upstreams, map[string]any{"id": "web-svc", "dial": siteListen})
+	upstreams = append(upstreams, map[string]any{"id": "web-svc", "dial": listeners.site})
 	apis = append(apis, map[string]any{"id": "web", "upstream": "web-svc"})
 	for _, definition := range definitions {
 		auth, key := "required", "subject"
@@ -90,9 +91,10 @@ func mapSlice(doc map[string]any, key string) []map[string]any {
 }
 
 // deployedBaseline is the baseline for a gateway host: every upstream is the
-// same port on the Fetch host at fetch, reached over TLS with fetchProfile.
-func deployedBaseline(fetch netip.Addr) map[string]any {
-	policy := baselinePolicy()
+// same port as in listeners on the Fetch host at fetch, reached over TLS with
+// fetchProfile.
+func deployedBaseline(listeners layout, fetch netip.Addr) map[string]any {
+	policy := baselinePolicy(listeners)
 	// The "url" and "tls" upstreams below need the latest version.
 	policy["schema_version"] = document.LatestSchemaVersion
 	for _, upstream := range mapSlice(policy, "upstreams") {

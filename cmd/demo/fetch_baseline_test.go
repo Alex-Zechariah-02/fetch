@@ -36,7 +36,7 @@ func checkFetchBaseline(t *testing.T) {
 		}
 		Permits []struct{ Role, Operation string }
 	}
-	if err := json.Unmarshal(indented(baselinePolicy()), &policy); err != nil {
+	if err := json.Unmarshal(indented(baselinePolicy(resolved)), &policy); err != nil {
 		t.Fatal(err)
 	}
 	wants := []string{
@@ -145,7 +145,7 @@ func checkFetchBaseline(t *testing.T) {
 
 func TestFetchStackLayout(t *testing.T) {
 	names := []string{}
-	for _, service := range fetchServices {
+	for _, service := range resolved.services {
 		names = append(names, service.name)
 	}
 	if !slices.Equal(names, []string{"inventory", "orders", "reports", "support", "accounts"}) {
@@ -159,8 +159,8 @@ func TestFetchStackLayout(t *testing.T) {
 	if !ok {
 		t.Fatal("gateway section missing")
 	}
-	if gateway["metrics_listen"] != metricsListen {
-		t.Errorf("metrics_listen=%v, want %s", gateway["metrics_listen"], metricsListen)
+	if gateway["metrics_listen"] != resolved.metrics {
+		t.Errorf("metrics_listen=%v, want %s", gateway["metrics_listen"], resolved.metrics)
 	}
 }
 

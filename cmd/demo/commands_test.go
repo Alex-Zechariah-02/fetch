@@ -42,12 +42,12 @@ func TestResetTriesEveryService(t *testing.T) {
 // is reset first and Inventory's reset then clears those calls.
 func TestResetRestoresCallersFirst(t *testing.T) {
 	t.Parallel()
-	order := resetOrder(fetchServices)
+	order := resetOrder(resolved.services)
 	position := map[string]int{}
 	for i, service := range order {
 		position[service.name] = i
 	}
-	if len(order) != len(fetchServices) || position["orders"] > position["inventory"] {
+	if len(order) != len(resolved.services) || position["orders"] > position["inventory"] {
 		t.Fatalf("reset order %v restores Inventory before Orders", order)
 	}
 }

@@ -1,6 +1,7 @@
 // Prompts for a secret: one line read from standard input without showing it.
 // A prompt ends with its answer, with its context or on an interrupt or
-// SIGTERM, and leaves the terminal in the mode it found.
+// SIGTERM, and leaves the terminal in the mode it found; a failure to do so is
+// its only error.
 
 package main
 
@@ -50,7 +51,12 @@ func readSecretFrom(ctx context.Context, prompt string, r *bufio.Reader) (line s
 		}
 		if show != nil {
 			terminal = true
-			defer func() { err = errors.Join(err, show()) }()
+			defer func() {
+				if failure := show(); failure != nil {
+					// Alone: joined to errStopped it would read as a stop and get lost.
+					line, err = "", fmt.Errorf("restoring the terminal: %w", failure)
+				}
+			}()
 		}
 	}
 	type answer struct {

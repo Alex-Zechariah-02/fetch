@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -86,11 +85,11 @@ func TestPutBlockedTriesEveryService(t *testing.T) {
 	if taken.Load() != 1 {
 		t.Fatalf("the API after a refusal got %d lists, want 1", taken.Load())
 	}
-	var names []string
-	for _, failure := range failures[blockedFailure](err) {
-		names = append(names, failure.service)
-	}
-	if want := []string{"first", "third"}; !slices.Equal(names, want) {
-		t.Errorf("error %q names %q, want %q", err, names, want)
+	var printed strings.Builder
+	exitCode(err, &printed)
+	for name, want := range map[string]bool{"first": true, "second": false, "third": true} {
+		if strings.Contains(printed.String(), name+": ") != want {
+			t.Errorf("the report %q names %s: %v, want %v", printed.String(), name, !want, want)
+		}
 	}
 }

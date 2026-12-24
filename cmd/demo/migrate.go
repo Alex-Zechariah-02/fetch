@@ -38,13 +38,13 @@ func migrate(args []string) (err error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	baseline, state := baselinePolicy(), "<home>/state"
+	baseline, state := baselinePolicy(resolved), "<home>/state"
 	if *fetchIP != "" {
 		fetch, err := netip.ParseAddr(*fetchIP)
 		if err != nil || fetch.IsUnspecified() {
 			return errors.New("-fetch must be the Fetch host's IP address")
 		}
-		baseline, state = deployedBaseline(fetch), "<home>/gateway"
+		baseline, state = deployedBaseline(resolved, fetch), "<home>/gateway"
 	}
 	source, err := findSources(*apiward)
 	if err != nil {
@@ -95,7 +95,7 @@ func importDescriptions(gateway, specs string, baseline map[string]any, work str
 	if err := os.WriteFile(current, indented(migrationBase(baseline)), 0o600); err != nil {
 		return "", err
 	}
-	for _, service := range fetchServices {
+	for _, service := range resolved.services {
 		next := filepath.Join(work, service.name+".json")
 		report := filepath.Join(work, service.name+"-report.json")
 		cmd := exec.Command(gateway, "policy", "import-openapi", "--spec", filepath.Join(specs, service.name+".openapi.yaml"),

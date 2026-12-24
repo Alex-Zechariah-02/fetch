@@ -6,12 +6,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 // Bounds of one read of gateway.log: 4 MiB of new output at most, and a line
@@ -92,6 +94,41 @@ func admission(events []logEvent) (string, []logEvent) {
 		}
 	}
 	return "", nil
+}
+
+// awaitAdmission waits until log holds the gateway's admission status and
+// returns it with the events after it. It fails when a child exits first or
+// the deadline passes; a cancelled ctx returns errCancelled. A gateway in
+// recovery runs on a restored database, so the marker that a launch left for
+// the earlier database is removed.
+func (c *children) awaitAdmission(ctx context.Context, log *gatewayLog, deadline time.Time) (string, []logEvent, error) {
+	for {
+		events, err := log.next()
+		if err != nil {
+			return "", nil, err
+		}
+		status, rest := admission(events)
+		if status == recoveryState {
+			return status, rest, unmarkConfirmed(c.dir)
+		}
+		if status != "" {
+			return status, rest, nil
+		}
+		select {
+		case result := <-c.exited:
+			if c.stopping(ctx, result) {
+				return "", nil, errCancelled
+			}
+			return "", nil, fmt.Errorf("%s exited before admission status (%w); see its log in %s", result.name, result.cause(), c.dir)
+		case <-ctx.Done():
+			return "", nil, errCancelled
+		// Reads the new part of the gateway's log every 50 ms, often enough to notice admission without spinning.
+		case <-time.After(50 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			return "", nil, fmt.Errorf("gateway did not report native admission status; see %s", log.path)
+		}
+	}
 }
 
 // admissionChanges are the lines that tell the operator protected admission

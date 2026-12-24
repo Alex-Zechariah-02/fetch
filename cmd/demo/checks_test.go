@@ -52,7 +52,7 @@ func TestHostFilesTrustTheSigningKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, service := range fetchServices {
+	for _, service := range resolved.services {
 		var keys []guard.Key
 		data := files[filepath.Join(service.name, guard.KeysFile)]
 		if err := json.Unmarshal(data, &keys); err != nil || len(keys) != 1 || keys[0].Kid != kid || keys[0].PublicKeyFile != filepath.Join(dir, publicKeyFile) {

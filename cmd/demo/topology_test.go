@@ -98,10 +98,10 @@ func TestTopologyMatchesTheDemo(t *testing.T) {
 		return address
 	}
 	for _, entry := range []struct{ name, base, got string }{
-		{"admin", table.Admin, adminListen},
-		{"data", table.Data, dataListen},
-		{"metrics", table.Metrics, metricsListen},
-		{"site", table.Site, siteListen},
+		{"admin", table.Admin, resolved.admin},
+		{"data", table.Data, resolved.data},
+		{"metrics", table.Metrics, resolved.metrics},
+		{"site", table.Site, resolved.site},
 	} {
 		if want := moved(entry.base); entry.got != want {
 			t.Errorf("%s: the copy's %s moves to %s, the demo listens on %s", entry.name, entry.base, want, entry.got)
@@ -116,10 +116,10 @@ func TestTopologyMatchesTheDemo(t *testing.T) {
 			t.Errorf("%s: the copy holds %q, the demo's is %q", entry.name, entry.got, entry.want)
 		}
 	}
-	if len(table.Services) != len(fetchServices) {
-		t.Fatalf("the copy lists %d services, the demo runs %d", len(table.Services), len(fetchServices))
+	if len(table.Services) != len(resolved.services) {
+		t.Fatalf("the copy lists %d services, the demo runs %d", len(table.Services), len(resolved.services))
 	}
-	for i, service := range fetchServices {
+	for i, service := range resolved.services {
 		copied := table.Services[i]
 		api := moved(copied.API)
 		control := moved(copied.Control)

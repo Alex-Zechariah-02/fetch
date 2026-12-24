@@ -38,7 +38,7 @@ func runStandalone(ctx context.Context, dir string, shop fs.FS, serviceBinary, a
 	if err := checkFree(localAddresses()); err != nil {
 		return err
 	}
-	listener, err := services.Listen(dataListen, services.Ingress{})
+	listener, err := services.Listen(resolved.data, services.Ingress{})
 	if err != nil {
 		return fmt.Errorf("the shop address: %w", err)
 	}
@@ -46,7 +46,7 @@ func runStandalone(ctx context.Context, dir string, shop fs.FS, serviceBinary, a
 	if err != nil {
 		return errors.Join(err, listener.Close())
 	}
-	banner := fmt.Sprintf("%s\n\nShop: http://%s/  (unprotected)\nPress Ctrl+C to stop.", standaloneWarning, dataListen)
+	banner := fmt.Sprintf("%s\n\nShop: http://%s/  (unprotected)\nPress Ctrl+C to stop.", standaloneWarning, resolved.data)
 	return serveFetch(ctx, dir, listener, apiRouter(site, copyIdentity), serviceBinary, accountsBinary, nil, apiAccess{checks: noChecks}, banner)
 }
 
@@ -82,6 +82,13 @@ func serveFetch(ctx context.Context, dir string, listener net.Listener, handler 
 	}
 	running.printProcesses()
 	fmt.Println(banner)
+	return running.attend(ctx, served)
+}
+
+// attend waits until ctx ends or the shop server stops (served), reporting
+// each service that stops. A child that exits once ctx has ended is part of
+// the requested stop.
+func (c *children) attend(ctx context.Context, served <-chan error) error {
 	for {
 		select {
 		case <-ctx.Done():
@@ -89,8 +96,12 @@ func serveFetch(ctx context.Context, dir string, listener net.Listener, handler 
 			return stopCause(ctx)
 		case err := <-served:
 			return fmt.Errorf("the shop server stopped (%w)", err)
-		case result := <-running.exited:
-			fmt.Printf("service %s stopped (%v); its requests now fail\n", result.name, result.err)
+		case result := <-c.exited:
+			if c.stopping(ctx, result) {
+				fmt.Println("stopping")
+				return stopCause(ctx)
+			}
+			fmt.Printf("service %s stopped (%v); its requests now fail\n", result.name, result.cause())
 		}
 	}
 }
@@ -115,7 +126,7 @@ func apiRouter(site http.Handler, rewrite func(*http.Request)) http.Handler {
 		IdleConnTimeout:     90 * time.Second,
 	}
 	proxies := map[string]http.Handler{}
-	for _, service := range fetchServices {
+	for _, service := range resolved.services {
 		target := &url.URL{Scheme: "http", Host: service.listen}
 		proxies[service.name] = &httputil.ReverseProxy{
 			Transport: transport,
@@ -147,7 +158,7 @@ func apiOf(path string) string {
 		return ""
 	}
 	name, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-	for _, service := range fetchServices {
+	for _, service := range resolved.services {
 		if service.name == name {
 			return name
 		}

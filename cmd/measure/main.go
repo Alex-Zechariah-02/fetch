@@ -26,10 +26,6 @@ import (
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
-// dataBase is the gateway's data address before EAT_PORT_OFFSET, as
-// cmd/demo/main.go lists it; TestDemoAddressesMatch fails when they part.
-const dataBase = "127.0.0.2:9480"
-
 // warmupRounds are measured but not kept, one per condition order.
 const (
 	warmupRounds  = 3
@@ -124,7 +120,7 @@ func run(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	data, err := ports.Offset(dataBase, offset)
+	data, err := ports.Offset(ports.Data, offset)
 	if err != nil {
 		return err
 	}

@@ -29,10 +29,10 @@ func TestMigrationMatchesBaseline(t *testing.T) {
 	}
 	// A gateway host's baseline reaches the same APIs on the Fetch host over
 	// TLS; the importer must accept it as it does the local one.
-	if _, err := importDescriptions(gateway, filepath.Join(source.fetch, "openapi"), deployedBaseline(netip.MustParseAddr("192.0.2.10")), t.TempDir()); err != nil {
+	if _, err := importDescriptions(gateway, filepath.Join(source.fetch, "openapi"), deployedBaseline(resolved, netip.MustParseAddr("192.0.2.10")), t.TempDir()); err != nil {
 		t.Fatalf("gateway host baseline: %v", err)
 	}
-	result, err := importDescriptions(gateway, filepath.Join(source.fetch, "openapi"), baselinePolicy(), work)
+	result, err := importDescriptions(gateway, filepath.Join(source.fetch, "openapi"), baselinePolicy(resolved), work)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestMigrationMatchesBaseline(t *testing.T) {
 	var baseline struct {
 		Operations []map[string]any `json:"operations"`
 	}
-	if err := json.Unmarshal(indented(baselinePolicy()), &baseline); err != nil {
+	if err := json.Unmarshal(indented(baselinePolicy(resolved)), &baseline); err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]map[string]any{}

@@ -11,6 +11,15 @@ import (
 	"testing"
 )
 
+// replaced sets the state in dir aside and deletes it, as -fresh does around a
+// new deployment that completes.
+func replaced(dir string) error {
+	if err := setAside(dir); err != nil {
+		return err
+	}
+	return removeEarlier(dir, printLine)
+}
+
 // digestOf is demoDigest for a fixture file the test just wrote.
 func digestOf(t *testing.T, path string) string {
 	t.Helper()
@@ -42,7 +51,7 @@ func TestFreshReplacesOnlyIdentifiedEarlierNativeState(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, identityFile), indented(identity), 0600); err != nil {
 			t.Fatal(err)
 		}
-		err := removeState(dir)
+		err := replaced(dir)
 		if valid && err != nil {
 			t.Errorf("fresh refused identified earlier native state: %v", err)
 		}
@@ -83,10 +92,10 @@ func TestFreshKeepsStateWhenAFileIsInUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = removeState(dir)
+	err = replaced(dir)
 	if err == nil {
 		if _, statErr := os.Stat(dir); !errors.Is(statErr, os.ErrNotExist) {
-			t.Errorf("the state folder exists after removeState: %v", statErr)
+			t.Errorf("the state folder exists after its replacement: %v", statErr)
 		}
 	} else if _, statErr := os.Stat(filepath.Join(dir, identityFile)); statErr != nil {
 		t.Errorf("the failed removal already deleted %s: %v", identityFile, statErr)
@@ -94,11 +103,11 @@ func TestFreshKeepsStateWhenAFileIsInUse(t *testing.T) {
 	if err := held.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeState(dir); err != nil {
-		t.Fatalf("removeState after the file was released: %v", err)
+	if err := replaced(dir); err != nil {
+		t.Fatalf("a replacement after the file was released: %v", err)
 	}
 	if _, statErr := os.Stat(dir); !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("the state folder exists after removeState: %v", statErr)
+		t.Errorf("the state folder exists after its replacement: %v", statErr)
 	}
 }
 

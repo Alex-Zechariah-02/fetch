@@ -127,3 +127,32 @@ func TestPromptRestoresTheTerminal(t *testing.T) {
 		})
 	}
 }
+
+func TestPromptReportsAnUnrestoredTerminal(t *testing.T) {
+	// Serial: openTerminal replaces standard input.
+	keyboard, _ := openTerminal(t)
+	// Reads never end, so only the stop ends the prompt.
+	input := newSilent(t)
+	stdinLines = bufio.NewReader(input)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := readSecretLine(ctx, "")
+		result <- err
+	}()
+	select {
+	case <-input.asked:
+	case <-time.After(promptBound):
+		t.Fatal("the prompt never read its input")
+	}
+	// A terminal whose other side is gone refuses every mode.
+	if err := keyboard.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	err := ended(t, result)
+	if !errors.Is(err, unix.EIO) || errors.Is(err, context.Canceled) {
+		t.Fatalf("the prompt returned %v, want only %v", err, unix.EIO)
+	}
+}

@@ -135,7 +135,11 @@ func (f signFailure) Error() string { return fmt.Sprintf("%s: %v", f.id, f.err) 
 
 func (f signFailure) Unwrap() error { return f.err }
 
-// signAll signs every account in with eight sign-ins at a time, the n-th
+// signLimit is how many sign-ins run at a time: Accounts hashes each password
+// with Argon2id, so more only queue there.
+const signLimit = 8
+
+// signAll signs every account in with signLimit sign-ins at a time, the n-th
 // named as visitor 198.18.0.0 + n (the benchmarking range of RFC 2544), and
 // returns the earliest expiry. A refused sign-in fails the whole file and
 // stops the sign-ins not yet sent.
@@ -151,8 +155,7 @@ func signAll(client *http.Client, origin string, everyone []*signer) (time.Time,
 		visitor netip.Addr
 	}
 	work := make(chan job)
-	// Eight at a time: Accounts hashes each password with Argon2id, so more only queue there.
-	for range 8 {
+	for range signLimit {
 		group.Go(func() {
 			for next := range work {
 				mutex.Lock()
@@ -204,7 +207,7 @@ func tokenClient(folder, name string) (*http.Client, error) {
 	config := &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: name}
 	// From the demo proxy's address, the only peer whose visitor address built-in protection trusts.
 	dialer := &net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(localProxyAddress)}, Timeout: 5 * time.Second}
-	transport := &http.Transport{Proxy: nil, DialContext: dialer.DialContext, TLSClientConfig: config, MaxIdleConnsPerHost: 8}
-	// Thirty seconds a sign-in: Argon2id under eight parallel sign-ins can take seconds on a small host.
+	transport := &http.Transport{Proxy: nil, DialContext: dialer.DialContext, TLSClientConfig: config, MaxIdleConnsPerHost: signLimit}
+	// Thirty seconds a sign-in: Argon2id under signLimit parallel sign-ins can take seconds on a small host.
 	return &http.Client{Timeout: 30 * time.Second, Transport: transport, CheckRedirect: refuseRedirect}, nil
 }

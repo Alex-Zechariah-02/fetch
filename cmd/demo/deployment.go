@@ -139,7 +139,7 @@ func checkFiles(dir string) error {
 	}
 	// These files belong to the demonstration directory; a link or directory may not stand in for one.
 	names := append([]string{identityFile, lockFile, configFile, privateKeyFile, publicKeyFile, assertionKeyFile, assertionSetFile, signingFile, secretFile, databaseFile, confirmedFile, pendingFile, logFile(gatewayChild)}, keyFiles()...)
-	for _, service := range fetchServices {
+	for _, service := range resolved.services {
 		names = append(names, logFile(service.name))
 	}
 	for _, name := range names {

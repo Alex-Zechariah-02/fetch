@@ -21,10 +21,14 @@ func TestPrepareResumesWithExistingAdministrator(t *testing.T) {
 	}
 }
 
-func resumedPrepare(t *testing.T, mode string) {
+// setupCalls counts what a setup asked the stand-in Admin API to change.
+type setupCalls struct{ enrolled, genesis, confirmed atomic.Int32 }
+
+// setupAdmin serves, at the process-wide Admin API address, a gateway in mode
+// that answers an enrolment with status and takes the baseline.
+func setupAdmin(t *testing.T, mode string, status int) *setupCalls {
 	t.Helper()
-	state := baselineState(t)
-	var enrolled, genesis, confirmed atomic.Int32
+	calls := &setupCalls{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /admin/health":
@@ -36,16 +40,16 @@ func resumedPrepare(t *testing.T, mode string) {
 		case "DELETE /admin/session":
 			w.WriteHeader(http.StatusNoContent)
 		case "POST /admin/enrol":
-			enrolled.Add(1)
-			w.WriteHeader(http.StatusConflict)
+			calls.enrolled.Add(1)
+			w.WriteHeader(status)
 		case "POST /admin/genesis":
-			genesis.Add(1)
+			calls.genesis.Add(1)
 			writeAnswer(t, w, `{"revision":1}`)
 		case "GET /admin/status":
 			writeAnswer(t, w, `{"confirmed":1}`)
 		case "GET /admin/policy":
 			w.Header().Set("ETag", `"r1"`)
-			encodeAnswer(t, w, map[string]any{"id": 1, "origin": "genesis", "document": denyAll(baselinePolicy())})
+			encodeAnswer(t, w, map[string]any{"id": 1, "origin": "genesis", "document": denyAll(baselinePolicy(resolved))})
 		case "POST /admin/candidates":
 			w.WriteHeader(http.StatusCreated)
 			writeAnswer(t, w, `{"candidate":{"id":7,"checksum":"c"}}`)
@@ -53,7 +57,7 @@ func resumedPrepare(t *testing.T, mode string) {
 			w.Header().Set("ETag", `"r1"`)
 			writeAnswer(t, w, `{"provisional":2}`)
 		case "POST /admin/provisional/confirm":
-			confirmed.Add(1)
+			calls.confirmed.Add(1)
 			writeAnswer(t, w, `{"revision":2,"disposition":"confirmed"}`)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -61,9 +65,18 @@ func resumedPrepare(t *testing.T, mode string) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	listen, input := adminListen, stdinLines
-	t.Cleanup(func() { adminListen, stdinLines = listen, input })
-	adminListen = strings.TrimPrefix(server.URL, "http://")
+	listen := resolved.admin
+	t.Cleanup(func() { resolved.admin = listen })
+	resolved.admin = strings.TrimPrefix(server.URL, "http://")
+	return calls
+}
+
+func resumedPrepare(t *testing.T, mode string) {
+	t.Helper()
+	state := baselineState(t)
+	calls := setupAdmin(t, mode, http.StatusConflict)
+	input := stdinLines
+	t.Cleanup(func() { stdinLines = input })
 	inputText := "existing admin password\n"
 	var wantGenesis int32
 	if mode == "bootstrap_locked" {
@@ -74,8 +87,8 @@ func resumedPrepare(t *testing.T, mode string) {
 	if err := prepare([]string{"-certs", state}); err != nil {
 		t.Fatalf("prepare refused to resume with an existing administrator: %v", err)
 	}
-	if enrolled.Load() != 0 || genesis.Load() != wantGenesis || confirmed.Load() != 1 {
-		t.Fatalf("prepare sent %d enrolments, %d genesis requests and %d confirmations", enrolled.Load(), genesis.Load(), confirmed.Load())
+	if calls.enrolled.Load() != 0 || calls.genesis.Load() != wantGenesis || calls.confirmed.Load() != 1 {
+		t.Fatalf("prepare sent %d enrolments, %d genesis requests and %d confirmations", calls.enrolled.Load(), calls.genesis.Load(), calls.confirmed.Load())
 	}
 }
 
@@ -93,9 +106,9 @@ func TestPrepareNamesRecoveryForHalfMadeState(t *testing.T) {
 		writeAnswer(t, w, `{"state":"unavailable"}`)
 	}))
 	t.Cleanup(server.Close)
-	listen := adminListen
-	t.Cleanup(func() { adminListen = listen })
-	adminListen = strings.TrimPrefix(server.URL, "http://")
+	listen := resolved.admin
+	t.Cleanup(func() { resolved.admin = listen })
+	resolved.admin = strings.TrimPrefix(server.URL, "http://")
 	err := prepare([]string{"-certs", state})
 	if err == nil || !errors.Is(err, errUnavailable) {
 		t.Fatalf("prepare on a half-made gateway state: %v", err)

@@ -93,7 +93,7 @@ func TestCheckOffsetRefusesAnotherOffset(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(adminListen)
+	write(resolved.admin)
 	if err := checkOffset(dir); err != nil {
 		t.Fatalf("same offset: %v", err)
 	}

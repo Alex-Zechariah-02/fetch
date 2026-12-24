@@ -59,7 +59,7 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 	if checks.requiresAssertion() {
 		access.keySet = filepath.Join(folder, assertionSetFile)
 	}
-	site := deployedAddress(siteListen, bind)
+	site := deployedAddress(resolved.site, bind)
 	inventory, err := serviceListen("inventory")
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func upFetch(home, bindIP, certs, programs string, checks hostChecks, measure, s
 	}
 	// The Inventory and Orders loopback addresses carry the internal calls.
 	addresses := []string{site, inventory, orders}
-	for _, service := range fetchServices {
+	for _, service := range resolved.services {
 		addresses = append(addresses, deployedAddress(service.listen, bind), service.control)
 	}
 	if err := checkFree(addresses); err != nil {
@@ -166,7 +166,7 @@ func gatewayRole(home, fetchIP, certs, tlsCert, tlsKey string) (gatewayHost, err
 		input:     stdinLines,
 		shopURL:   shopURL,
 		reused:    "Reusing the gateway host set up earlier in " + state + ".",
-		baseline:  deployedBaseline(fetch),
+		baseline:  deployedBaseline(resolved, fetch),
 		ca:        filepath.Join(folder, caFile),
 		build: func(source sources) (builtPrograms, error) {
 			gateway, err := buildProgram("apiward", source.apiward, filepath.Join(home, "bin"))
@@ -175,8 +175,8 @@ func gatewayRole(home, fetchIP, certs, tlsCert, tlsKey string) (gatewayHost, err
 			}
 			return builtPrograms{gateway: gateway}, buildWebsite(filepath.Join(source.apiward, "dashboard"), filepath.Join(web, adminFolder))
 		},
-		create: func(programs builtPrograms, out io.Writer) error {
-			return createGatewayState(state, web, programs.gateway, fetch, folder, tlsCert, tlsKey, out)
+		create: func(ctx context.Context, programs builtPrograms, out io.Writer) error {
+			return createGatewayState(ctx, state, web, programs.gateway, fetch, folder, tlsCert, tlsKey, out)
 		},
 		run: func(ctx context.Context, programs builtPrograms, ready func()) error {
 			return runGatewayHost(ctx, state, programs.gateway, shopURL, ready)
@@ -189,7 +189,7 @@ func gatewayRole(home, fetchIP, certs, tlsCert, tlsKey string) (gatewayHost, err
 // with the folder's CA and client certificate and serve the data listener
 // over TLS on every interface; its baseline sends every API and the shop to
 // the Fetch host.
-func createGatewayState(dir, web, gateway string, fetch netip.Addr, folder, tlsCert, tlsKey string, out io.Writer) error {
+func createGatewayState(ctx context.Context, dir, web, gateway string, fetch netip.Addr, folder, tlsCert, tlsKey string, out io.Writer) error {
 	if _, err := os.Stat(filepath.Join(web, adminFolder, "index.html")); err != nil {
 		return fmt.Errorf("%s has no %s/index.html: build the Dashboard first", web, adminFolder)
 	}
@@ -199,7 +199,7 @@ func createGatewayState(dir, web, gateway string, fetch netip.Addr, folder, tlsC
 	}
 	in := func(name string) string { return filepath.Join(folder, name) }
 	settings := hostSettings(stateFiles(dir, web), kid, in, tlsCert, tlsKey)
-	return createState(dir, map[string][]byte{configFile: indented(settings)}, deployedBaseline(fetch), gateway, out)
+	return createState(ctx, dir, map[string][]byte{configFile: indented(settings)}, deployedBaseline(resolved, fetch), gateway, out)
 }
 
 // hostSettings are the settings of a two-host setup's gateway: in names a

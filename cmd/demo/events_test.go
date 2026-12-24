@@ -4,7 +4,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -112,9 +111,10 @@ bad complete record
 	if _, _, err := readEvents(t, "-dir", dir, "-last", "0"); err == nil {
 		t.Fatal("invalid event limit was accepted")
 	}
-	var limit *lastError
-	if _, _, err := readEvents(t, "-dir", dir, "-last", "10001"); err == nil || !errors.As(err, &limit) || limit.min != 1 || limit.max != maxLast {
-		t.Fatalf("event limit above the maximum: %v", err)
+	_, _, err := readEvents(t, "-dir", dir, "-last", strconv.Itoa(maxLast+1))
+	var printed strings.Builder
+	if code := exitCode(err, &printed); code != 1 || !strings.Contains(printed.String(), fmt.Sprintf("1 to %d", maxLast)) {
+		t.Fatalf("event limit above the maximum: exit %d, %q", code, printed.String())
 	}
 }
 

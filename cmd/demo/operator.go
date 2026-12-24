@@ -39,7 +39,7 @@ var errPolicyFile = errors.New("an output or input file is required")
 // another loopback source address, or with -target to a gateway on another
 // host from this machine's own address, and prints the answers by status.
 func attack(args []string) error {
-	return runAttack(args, "http://"+dataListen)
+	return runAttack(args, "http://"+resolved.data)
 }
 
 func runAttack(args []string, defaultOrigin string) error {

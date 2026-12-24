@@ -265,7 +265,7 @@ func demoInstall(t *testing.T, gateway string) (state, install string) {
 	}
 	state = filepath.Join(parent, "state")
 	var out bytes.Buffer
-	if err := createDemo(state, web, gateway, &out); err != nil {
+	if err := createDemo(t.Context(), state, web, gateway, &out); err != nil {
 		t.Fatalf("creating the demonstration: %v", err)
 	}
 	return state, out.String()

@@ -143,13 +143,16 @@ func replaceFolder(target string, fill func(staged string) error) (err error) {
 	return nil
 }
 
+// deletedFolder is the sibling name under which removeFolder deletes target.
+func deletedFolder(target string) string {
+	return filepath.Join(filepath.Dir(target), "."+filepath.Base(target)+".deleted")
+}
+
 // removeFolder deletes target by renaming it to a sibling name, syncing the
 // parent folder, then removing the sibling: a stopped run leaves target
 // whole or gone, never part deleted.
 func removeFolder(target string) error {
-	parent := filepath.Dir(target)
-	base := filepath.Base(target)
-	sibling := filepath.Join(parent, "."+base+".deleted")
+	sibling := deletedFolder(target)
 
 	// Clear a sibling an earlier stopped run left there.
 	if err := os.RemoveAll(sibling); err != nil {
@@ -158,7 +161,7 @@ func removeFolder(target string) error {
 	if err := os.Rename(target, sibling); err != nil {
 		return err
 	}
-	if err := syncFolder(parent); err != nil {
+	if err := syncFolder(filepath.Dir(target)); err != nil {
 		return err
 	}
 	return os.RemoveAll(sibling)

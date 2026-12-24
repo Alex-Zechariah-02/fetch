@@ -22,11 +22,11 @@ func TestBaselineRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	gateway := buildGateway(t)
 	base := filepath.Join(dir, "baseline.json")
-	if err := os.WriteFile(base, indented(baselinePolicy()), 0600); err != nil {
+	if err := os.WriteFile(base, indented(baselinePolicy(resolved)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	want := canonical(t, base)
-	baseline, err := policydoc.Decode(indented(baselinePolicy()))
+	baseline, err := policydoc.Decode(indented(baselinePolicy(resolved)))
 	if err != nil {
 		t.Fatal(err)
 	}

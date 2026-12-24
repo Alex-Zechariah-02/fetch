@@ -19,11 +19,6 @@ import (
 	document "github.com/Alex-Zechariah-02/apiward/policy"
 )
 
-// confirmedFile marks a deployment whose baseline the launcher confirmed, so
-// later launches need no sign-in; without it a launch reads the gateway's
-// status to learn what is left.
-const confirmedFile = "baseline.confirmed"
-
 // The origins the gateway's policy answer reports for a deny-all confirmed
 // revision, the genesis or the recovery base; every other named origin is an
 // administrator's publication.
@@ -50,7 +45,7 @@ func prepareGateway(ctx context.Context, state, gateway, secret, password string
 	switch mode {
 	case "normal":
 		return resumeGateway(admin, state, func() (string, error) { return readSecretLine(ctx, passwordPrompt) })
-	case "recovery_required":
+	case recoveryState:
 		fmt.Println("The gateway needs recovery: sign in to the Dashboard and establish a recovery base on the Changes page.")
 		return nil
 	case "bootstrap_locked":
@@ -64,43 +59,10 @@ func prepareGateway(ctx context.Context, state, gateway, secret, password string
 			return err
 		}
 	}
-	if err := bootstrapGateway(admin, state, secret, password); err != nil {
+	if err := bootstrapGateway(admin, state, secret, password, func() (string, error) { return choosePassword(ctx) }); err != nil {
 		return err
 	}
 	return markConfirmed(state)
-}
-
-func showEnrolment(state, gateway string) {
-	fmt.Printf("If the administrator has not enrolled and the secret is lost, stop the gateway and run:\n  %q enrol --config %q --admin %s --permissions read,read_history,manage_subjects,manage_policy\nThen start the demonstration again and enter the new secret.\n", gateway, filepath.Join(state, configFile), upAdmin)
-}
-
-// bootstrapGateway enrolls the first administrator if needed and establishes genesis.
-func bootstrapGateway(admin *adminClient, state, secret, password string) error {
-	if secret != "" {
-		if err := admin.enrol(secret, password); err != nil {
-			return err
-		}
-	}
-	if err := admin.signIn(password); err != nil {
-		return err
-	}
-	defer admin.signOut(os.Stderr)
-	fmt.Println("Establishing the baseline policy...")
-	return admin.establishBaseline(state)
-}
-
-func bootstrapInput(ctx context.Context) (secret, password string, err error) {
-	secret, err = readSecretLine(ctx, "Enrolment secret (not shown, press Enter if already enrolled): ")
-	if err != nil {
-		return "", "", err
-	}
-	if secret == "" {
-		password, err = readSecretLine(ctx, passwordPrompt)
-	} else {
-		fmt.Println("Choose the password for the Dashboard administrator", upAdmin+".")
-		password, err = choosePassword(ctx)
-	}
-	return secret, password, err
 }
 
 // resumeGateway finishes the baseline of a gateway that already has a policy
@@ -146,16 +108,12 @@ func (a *adminClient) finishBaseline(state string) error {
 	if err != nil {
 		return err
 	}
-	var answer struct {
-		ID       int64           `json:"id"`
-		Origin   string          `json:"origin"`
-		Document json.RawMessage `json:"document"`
-	}
+	var answer revision
 	if err := json.Unmarshal(reply, &answer); err != nil {
 		return err
 	}
-	revision := header.Get("ETag")
-	if answer.ID != current.Confirmed || revision != fmt.Sprintf(`"r%d"`, current.Confirmed) {
+	tag := header.Get("ETag")
+	if answer.ID != current.Confirmed || tag != fmt.Sprintf(`"r%d"`, current.Confirmed) {
 		return errors.New("the confirmed revision changed while reading it; retry setup")
 	}
 	name := baselineFile
@@ -163,13 +121,21 @@ func (a *adminClient) finishBaseline(state string) error {
 		name = denyAllFile
 	}
 	if err := checkPolicy(filepath.Join(state, name), current.Confirmed, answer.Document); err != nil {
-		return err
+		if !errors.Is(err, errPolicyMismatch) {
+			return err
+		}
+		chosen, readErr := a.chosen(answer)
+		if readErr != nil || !chosen {
+			return errors.Join(err, readErr)
+		}
+		fmt.Println("The policy an administrator put in force after the recovery stays as it is.")
+		return nil
 	}
 	if name == baselineFile {
 		return nil
 	}
 	fmt.Println("Establishing the baseline policy...")
-	return a.activateBaseline(state, revision, current.Confirmed)
+	return a.activateBaseline(state, tag, current.Confirmed)
 }
 
 // checkPolicy verifies the confirmed revision's stored document equals file,
@@ -217,20 +183,6 @@ func (a *adminClient) authority() (authority, error) {
 	return current, nil
 }
 
-// baselineConfirmed reports whether a launch confirmed state's baseline.
-func baselineConfirmed(state string) (bool, error) {
-	_, err := os.Lstat(filepath.Join(state, confirmedFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-func markConfirmed(state string) error {
-	// 0600: only the running user's later launches read it.
-	return os.WriteFile(filepath.Join(state, confirmedFile), []byte("baseline policy confirmed by demo up\n"), 0o600)
-}
-
 // establishBaseline makes the demonstration's deny-all document the first
 // policy, then activates the baseline, as the Dashboard's Changes page would.
 func (a *adminClient) establishBaseline(state string) error {
@@ -251,18 +203,18 @@ func (a *adminClient) establishBaseline(state string) error {
 
 // activateBaseline activates the baseline document setup wrote into state
 // against the confirmed revision and confirms it.
-func (a *adminClient) activateBaseline(state, revision string, confirmed int64) error {
+func (a *adminClient) activateBaseline(state, tag string, confirmed int64) error {
 	baselineDocument, err := compactFile(filepath.Join(state, baselineFile))
 	if err != nil {
 		return err
 	}
-	baseline, err := a.stage(baselineDocument, revision)
+	baseline, err := a.stage(baselineDocument, tag)
 	if err != nil {
 		return err
 	}
 	// 300 s is generous: the confirm follows within two calls, each capped at 30 s.
 	activation := map[string]any{"candidate": baseline.ID, "checksum": baseline.Checksum, "confirm_within_seconds": 300}
-	header, reply, err := a.send(http.MethodPost, "/admin/provisional", marshal(activation), mutationHeaders(revision), http.StatusOK)
+	header, reply, err := a.send(http.MethodPost, "/admin/provisional", marshal(activation), mutationHeaders(tag), http.StatusOK)
 	if err != nil {
 		return err
 	}
@@ -272,11 +224,11 @@ func (a *adminClient) activateBaseline(state, revision string, confirmed int64) 
 	if err := json.Unmarshal(reply, &waiting); err != nil {
 		return err
 	}
-	if waiting.Revision <= confirmed || header.Get("ETag") != revision {
+	if waiting.Revision <= confirmed || header.Get("ETag") != tag {
 		return errors.New("the gateway did not identify the baseline activation")
 	}
 	confirm := marshal(map[string]int64{"revision": waiting.Revision})
-	_, reply, err = a.send(http.MethodPost, "/admin/provisional/confirm", confirm, mutationHeaders(revision), http.StatusOK)
+	_, reply, err = a.send(http.MethodPost, "/admin/provisional/confirm", confirm, mutationHeaders(tag), http.StatusOK)
 	if err != nil {
 		return err
 	}

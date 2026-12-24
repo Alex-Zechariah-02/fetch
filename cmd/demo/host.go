@@ -31,7 +31,7 @@ type gatewayHost struct {
 	ca        string         // the CA file its settings must name; "" on one machine
 	input     *bufio.Reader  // password and stop input
 	build     func(source sources) (builtPrograms, error)
-	create    func(programs builtPrograms, out io.Writer) error
+	create    func(ctx context.Context, programs builtPrograms, out io.Writer) error
 	run       func(ctx context.Context, programs builtPrograms, ready func()) error
 }
 
@@ -44,8 +44,8 @@ func localHost(home string, direct bool, addresses []string, input *bufio.Reader
 		state:     state,
 		addresses: addresses,
 		input:     input,
-		shopURL:   "http://" + dataListen + "/",
-		baseline:  baselinePolicy(),
+		shopURL:   "http://" + resolved.data + "/",
+		baseline:  baselinePolicy(resolved),
 		build: func(source sources) (builtPrograms, error) {
 			var programs builtPrograms
 			var programsErr, websitesErr error
@@ -59,8 +59,8 @@ func localHost(home string, direct bool, addresses []string, input *bufio.Reader
 			wait.Wait()
 			return programs, errors.Join(programsErr, websitesErr)
 		},
-		create: func(programs builtPrograms, out io.Writer) error {
-			return createDemo(state, web, programs.gateway, out)
+		create: func(ctx context.Context, programs builtPrograms, out io.Writer) error {
+			return createDemo(ctx, state, web, programs.gateway, out)
 		},
 		run: func(ctx context.Context, programs builtPrograms, ready func()) error {
 			return runDemo(ctx, state, web, programs.gateway, programs.services, programs.accounts, direct, ready)
@@ -80,7 +80,7 @@ func (h gatewayHost) inspect() (firstRun bool, err error) {
 		return false, err
 	}
 	if err := checkDemo(h.state); err != nil {
-		return false, fmt.Errorf("%s %w and is left unchanged; demo up -fresh replaces an identified earlier setup: %w", h.state, errForeignState, err)
+		return false, fmt.Errorf("%s %w and is left unchanged; demo up -fresh replaces an identified earlier setup; %w: %w", h.state, errForeignState, errHalfMade, err)
 	}
 	if err := checkReused(h.state, h.baseline, h.ca); err != nil {
 		return false, err
@@ -92,9 +92,9 @@ func (h gatewayHost) inspect() (firstRun bool, err error) {
 }
 
 // choose asks for the new administrator's password; nothing is created yet.
-func (h gatewayHost) choose() (string, error) {
+func (h gatewayHost) choose(ctx context.Context) (string, error) {
 	fmt.Println("First run: choose the password for the Dashboard administrator", upAdmin+".")
-	return choosePasswordFrom(context.Background(), h.input)
+	return choosePasswordFrom(ctx, h.input)
 }
 
 // enrolmentLine starts the line of apiward install's output that holds the
@@ -121,9 +121,12 @@ func enrolmentSecret(install string) (string, error) {
 // policy through the Admin API, prints the public demo accounts and runs
 // everything until interrupted. Later runs reuse the administrator and
 // policy; services restart from seed.
-func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
+func (h gatewayHost) up(apiward string, fresh, stdin bool) (err error) {
 	// A running demonstration holds the ports and its program files.
 	if err := checkFree(h.addresses); err != nil {
+		return err
+	}
+	if err := settle(h.state, printLine); err != nil {
 		return err
 	}
 	source, err := findSources(apiward)
@@ -141,31 +144,36 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 	}
 	password := ""
 	if firstRun && !fresh {
-		if password, err = h.choose(); err != nil {
+		if password, err = h.choose(context.Background()); err != nil {
 			return err
 		}
 	}
-	// Built before -fresh removes anything, so a failed build leaves the
+	// Built before -fresh moves anything, so a failed build leaves the
 	// previous deployment's database and security log in place.
 	programs, err := h.build(source)
 	if err != nil {
 		return err
 	}
+	// From here a signal ends each step in order, so a stop removes a deployment that is not complete.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	if fresh {
-		// The password is chosen before the earlier state goes, so stopping here deletes nothing.
-		if password, err = h.choose(); err != nil {
+		// The password is chosen before the earlier state moves, so stopping here changes nothing.
+		if password, err = h.choose(ctx); err != nil {
 			return err
 		}
-		if err := removeState(h.state); err != nil {
+		if err := setAside(h.state); err != nil {
 			return err
 		}
+		// Every return below comes after the run has ended, so the folders can move.
+		defer func() { err = errors.Join(err, settle(h.state, printLine)) }()
 	}
 
 	secret := ""
 	if firstRun {
 		// The install's standard output is kept whole, because the enrolment secret is searched for in it.
 		var install bytes.Buffer
-		if err := h.create(programs, &install); err != nil {
+		if err := h.create(ctx, programs, &install); err != nil {
 			return err
 		}
 		if secret, err = enrolmentSecret(install.String()); err != nil {
@@ -174,8 +182,6 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 		}
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	running, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	ready := make(chan struct{})
@@ -197,7 +203,11 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 		return err
 	}
 
-	if err := prepareGateway(running, h.state, programs.gateway, secret, password); err != nil {
+	err = prepareGateway(running, h.state, programs.gateway, secret, password)
+	if err == nil {
+		err = removeEarlier(h.state, printLine)
+	}
+	if err != nil {
 		cancel(nil)
 		failure := <-finished
 		if errors.Is(err, context.Canceled) {
@@ -207,7 +217,7 @@ func (h gatewayHost) up(apiward string, fresh, stdin bool) error {
 		return errors.Join(err, failure)
 	}
 	printSignIns()
-	fmt.Printf("\nDashboard: http://%s/  (sign in as %s)\nShop:      %s\nPress Ctrl+C to stop.\n", adminListen, upAdmin, h.shopURL)
+	fmt.Printf("\nDashboard: http://%s/  (sign in as %s)\nShop:      %s\nPress Ctrl+C to stop.\n", resolved.admin, upAdmin, h.shopURL)
 	if stdin {
 		// Every password prompt is answered; the rest of the input only
 		// signals the stop.

@@ -53,13 +53,13 @@ func upLocal(home string, stdin bool) (err error) {
 	if err != nil {
 		return err
 	}
-	listener, err := services.Listen(dataListen, services.Ingress{})
+	listener, err := services.Listen(resolved.data, services.Ingress{})
 	if err != nil {
 		return fmt.Errorf("the shop address: %w", err)
 	}
 	ctx, stop := stopContext(watchInput(stdin))
 	defer stop()
-	banner := fmt.Sprintf("BUILT-IN PROTECTION: no gateway; each API checks every request itself.\nSecurity logs: %s\n\nShop: http://%s/\nPress Ctrl+C to stop.", dir, dataListen)
+	banner := fmt.Sprintf("BUILT-IN PROTECTION: no gateway; each API checks every request itself.\nSecurity logs: %s\n\nShop: http://%s/\nPress Ctrl+C to stop.", dir, resolved.data)
 	return serveFetch(ctx, dir, listener, apiRouter(site, nil), serviceBinary, accountsBinary, nil, apiAccess{checks: builtinChecks}, banner)
 }
 
@@ -79,7 +79,7 @@ func localSettings(files map[string][]byte, dir, kid string) {
 	empty := indented([]string{})
 	files[guard.BlockedFile] = empty
 	// The command owns the desired list at the root. Each service owns its durable copy.
-	for _, service := range fetchServices {
+	for _, service := range resolved.services {
 		files[filepath.Join(service.name, guard.KeysFile)] = keys
 		files[filepath.Join(service.name, guard.BlockedFile)] = empty
 	}
@@ -137,7 +137,7 @@ func block(args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	return putBlocked(fetchServices, content, strings.TrimSpace(string(secret)))
+	return putBlocked(resolved.services, content, strings.TrimSpace(string(secret)))
 }
 
 // blockedFailure is one API that did not take the blocked list.

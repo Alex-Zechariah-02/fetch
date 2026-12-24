@@ -78,7 +78,7 @@ func TestReusedDeploymentMatchesThisRun(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
 	fetch := netip.MustParseAddr("192.0.2.10")
-	if err := os.WriteFile(filepath.Join(state, baselineFile), indented(deployedBaseline(fetch)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(state, baselineFile), indented(deployedBaseline(resolved, fetch)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ca := filepath.Join(t.TempDir(), caFile)
@@ -86,14 +86,14 @@ func TestReusedDeploymentMatchesThisRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(state, configFile), indented(settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkReused(state, deployedBaseline(fetch), ca); err != nil {
+	if err := checkReused(state, deployedBaseline(resolved, fetch), ca); err != nil {
 		t.Fatalf("same run: %v", err)
 	}
 	var mismatch *upstreamMismatch
-	if err := checkReused(state, deployedBaseline(netip.MustParseAddr("192.0.2.11")), ca); err == nil || !errors.As(err, &mismatch) || !slices.Contains(mismatch.now, deployedAddress(fetchServices[0].listen, netip.MustParseAddr("192.0.2.11"))) {
+	if err := checkReused(state, deployedBaseline(resolved, netip.MustParseAddr("192.0.2.11")), ca); err == nil || !errors.As(err, &mismatch) || !slices.Contains(mismatch.now, deployedAddress(resolved.services[0].listen, netip.MustParseAddr("192.0.2.11"))) {
 		t.Fatalf("another -fetch: %v", err)
 	}
-	if err := checkReused(state, deployedBaseline(fetch), filepath.Join(t.TempDir(), caFile)); err == nil || !errors.Is(err, errCertMismatch) {
+	if err := checkReused(state, deployedBaseline(resolved, fetch), filepath.Join(t.TempDir(), caFile)); err == nil || !errors.Is(err, errCertMismatch) {
 		t.Fatalf("another certs folder: %v", err)
 	}
 }
@@ -172,16 +172,16 @@ func TestReusedDeploymentChecksEveryUpstream(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(state, configFile), indented(settings), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return checkReused(state, deployedBaseline(fetch), ca)
+		return checkReused(state, deployedBaseline(resolved, fetch), ca)
 	}
 	var mismatch *upstreamMismatch
-	moved := deployedBaseline(fetch)
+	moved := deployedBaseline(resolved, fetch)
 	upstreams := mapSlice(moved, "upstreams")
 	upstreams[len(upstreams)-1]["url"] = "https://192.0.2.99:9504"
 	if err := reuse(indented(moved)); err == nil || !errors.As(err, &mismatch) || !slices.Contains(mismatch.before, "192.0.2.99:9504") {
 		t.Fatalf("a later upstream on another host: %v", err)
 	}
-	ported := deployedBaseline(fetch)
+	ported := deployedBaseline(resolved, fetch)
 	mapSlice(ported, "upstreams")[0]["url"] = "https://192.0.2.10:9599"
 	if err := reuse(indented(ported)); err == nil || !errors.As(err, &mismatch) || !slices.Contains(mismatch.before, "192.0.2.10:9599") {
 		t.Fatalf("an upstream moved to another port alone: %v", err)

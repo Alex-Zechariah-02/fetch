@@ -1,4 +1,4 @@
-// Measurement tests: argument refusals, the demo's addresses, rotating
+// Measurement tests: argument refusals, the services' addresses, rotating
 // conditions with each one's identity, refused answers and the latency summary.
 
 package main
@@ -7,12 +7,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,35 +42,6 @@ func TestBuiltinOffsetMustDiffer(t *testing.T) {
 	var output bytes.Buffer
 	if err := run([]string{"-builtin-offset", "7"}, &output); !errors.Is(err, errSameOffset) {
 		t.Fatalf("same offset: %v", err)
-	}
-}
-
-// The gateway data address measure reaches is the demo's, as cmd/demo/main.go
-// lists it; both take the services' addresses from services.Listeners.
-func TestDemoAddressesMatch(t *testing.T) {
-	parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "demo", "main.go"), nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addresses := map[string]string{}
-	ast.Inspect(parsed, func(node ast.Node) bool {
-		spec, ok := node.(*ast.ValueSpec)
-		if !ok || len(spec.Names) != len(spec.Values) {
-			return true
-		}
-		for i, name := range spec.Names {
-			if name.Name == "dataListen" {
-				addresses[name.Name] = literal(spec.Values[i])
-			}
-		}
-		return true
-	})
-	for _, check := range []struct{ name, value string }{
-		{"dataListen", dataBase},
-	} {
-		if addresses[check.name] != check.value {
-			t.Errorf("cmd/demo/main.go %s is %q, want %q", check.name, addresses[check.name], check.value)
-		}
 	}
 }
 
@@ -203,18 +170,6 @@ func TestNearestRankLatencySummary(t *testing.T) {
 
 func pair(origin string) []condition {
 	return []condition{{"direct", origin + "/direct", ""}, {"gateway", origin + "/gateway", "synthetic-test-token"}}
-}
-
-func literal(expr ast.Expr) string {
-	basic, ok := expr.(*ast.BasicLit)
-	if !ok {
-		return ""
-	}
-	text, err := strconv.Unquote(basic.Value)
-	if err != nil {
-		return ""
-	}
-	return text
 }
 
 // A sign-in answered with another account's profile fails, so one

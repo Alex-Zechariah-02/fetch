@@ -26,7 +26,7 @@ func TestSignAllSendsNoSignInAfterARefusal(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var everyone []*signer
-		for n := range 9 {
+		for n := range signLimit + 1 {
 			everyone = append(everyone, &signer{ID: fmt.Sprintf("s%d", n), email: fmt.Sprintf("s%d@fetch.test", n)})
 		}
 		var sent atomic.Int32
@@ -53,22 +53,22 @@ func TestSignAllSendsNoSignInAfterARefusal(t *testing.T) {
 			result <- err
 		}()
 		synctest.Wait()
-		if got := sent.Load(); got != 8 {
-			t.Errorf("%d sign-ins in flight, want 8", got)
+		if got := sent.Load(); got != signLimit {
+			t.Errorf("%d sign-ins in flight, want %d", got, signLimit)
 		}
-		// The refused worker is the only free one: it takes sign-in nine and must skip it.
+		// The refused worker is the only free one: it takes the last sign-in and must skip it.
 		close(refuse)
 		synctest.Wait()
-		if got := sent.Load(); got != 8 {
-			t.Errorf("%d sign-ins sent after a refusal, want 8", got)
+		if got := sent.Load(); got != signLimit {
+			t.Errorf("%d sign-ins sent after a refusal, want %d", got, signLimit)
 		}
 		close(release)
 		var failure signFailure
 		if err := <-result; !errors.As(err, &failure) || failure.id != "s0" {
 			t.Errorf("a refused sign-in did not fail the file: %v", err)
 		}
-		if got := sent.Load(); got != 8 {
-			t.Errorf("%d sign-ins sent once the others ended, want 8", got)
+		if got := sent.Load(); got != signLimit {
+			t.Errorf("%d sign-ins sent once the others ended, want %d", got, signLimit)
 		}
 	})
 }

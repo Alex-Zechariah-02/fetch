@@ -70,7 +70,7 @@ func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBina
 	if err != nil {
 		return err
 	}
-	siteListener, err := services.Listen(siteListen, services.Ingress{})
+	siteListener, err := services.Listen(resolved.site, services.Ingress{})
 	if err != nil {
 		return fmt.Errorf("the website address: %w", err)
 	}
@@ -100,7 +100,7 @@ func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBina
 	if err != nil {
 		return err
 	}
-	shopURL := fmt.Sprintf("http://%s/ (served from %s through the gateway)", dataListen, siteListen)
+	shopURL := fmt.Sprintf("http://%s/ (served from %s through the gateway)", resolved.data, resolved.site)
 	return running.runGateway(ctx, gateway, addresses, served, shopURL, ready)
 }
 
@@ -157,37 +157,18 @@ func (c *children) runGateway(ctx context.Context, gateway string, addresses []s
 		return err
 	}
 	log := &gatewayLog{path: filepath.Join(c.dir, logFile(gatewayChild)), offset: logStart}
-	status := ""
-	var rest []logEvent
-	for status == "" {
-		events, err := log.next()
-		if err != nil {
-			return err
-		}
-		status, rest = admission(events)
-		if status != "" {
-			break
-		}
-		select {
-		case result := <-c.exited:
-			if result.err != nil {
-				return fmt.Errorf("%s exited before admission status (%w); see its log in %s", result.name, result.err, c.dir)
-			}
-			return fmt.Errorf("%s exited before admission status; see its log in %s", result.name, c.dir)
-		case <-ctx.Done():
+	status, rest, err := c.awaitAdmission(ctx, log, deadline)
+	if err != nil {
+		if errors.Is(err, errCancelled) {
 			return nil
-		// Reads the new part of the gateway's log every 50 ms, often enough to notice admission without spinning.
-		case <-time.After(50 * time.Millisecond):
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("gateway did not report native admission status; see %s", log.path)
-		}
+		return err
 	}
 	for _, line := range admissionChanges(rest) {
 		fmt.Println(line)
 	}
 	fmt.Printf("listening; protected admission: %s\n", status)
-	fmt.Printf("  dashboard: http://%s/\n  website:   %s\n", adminListen, shopURL)
+	fmt.Printf("  dashboard: http://%s/\n  website:   %s\n", resolved.admin, shopURL)
 	c.printProcesses()
 	if ready != nil {
 		ready()
@@ -211,16 +192,14 @@ func (c *children) supervise(ctx context.Context, log *gatewayLog, site *stopped
 		case <-site.wait():
 			return errors.New("the website stopped; stopping the demonstration")
 		case result := <-c.exited:
-			if ctx.Err() != nil {
-				// Back in its slot, the exit reaches stop's report with the rest of the stop.
-				c.exited <- result
+			if c.stopping(ctx, result) {
 				fmt.Println("stopping")
 				return nil
 			}
 			if result.name == gatewayChild {
-				return fmt.Errorf("the gateway exited (%w); see %s", result.err, log.path)
+				return fmt.Errorf("the gateway exited (%w); see %s", result.cause(), log.path)
 			}
-			fmt.Printf("service %s stopped (%v); its gateway requests can now fail\n", result.name, result.err)
+			fmt.Printf("service %s stopped (%v); its gateway requests can now fail\n", result.name, result.cause())
 		case <-ticker.C:
 			events, err := log.next()
 			if err != nil {
@@ -252,8 +231,8 @@ func checkOffset(dir string) error {
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return fmt.Errorf("%s: %w", configFile, err)
 	}
-	if settings.Gateway.Admin != adminListen {
-		return fmt.Errorf("this deployment's gateway listens on %s, this run on %s: it was made with %w; set that offset again, or start over with -fresh", settings.Gateway.Admin, adminListen, errPortOffset)
+	if settings.Gateway.Admin != resolved.admin {
+		return fmt.Errorf("this deployment's gateway listens on %s, this run on %s: it was made with %w; set that offset again, or start over with -fresh", settings.Gateway.Admin, resolved.admin, errPortOffset)
 	}
 	return nil
 }
@@ -261,8 +240,8 @@ func checkOffset(dir string) error {
 const gatewayChild = "gateway"
 
 func localAddresses() []string {
-	addresses := append(gatewayAddresses(), siteListen)
-	for _, service := range fetchServices {
+	addresses := append(gatewayAddresses(), resolved.site)
+	for _, service := range resolved.services {
 		addresses = append(addresses, service.listen, service.control)
 	}
 	return addresses

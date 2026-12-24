@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -48,7 +49,9 @@ func setup(args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := createDemo(dir, webDir, *gateway, os.Stdout); err != nil {
+	ctx, stop := stopContext(nil)
+	defer stop()
+	if err := createDemo(ctx, dir, webDir, *gateway, os.Stdout); err != nil {
 		return err
 	}
 	fmt.Printf("demonstration directory %s is ready; start it with: demo run -dir %s -web %s -gateway %s -services <services binary> -accounts <accounts binary>\n", dir, dir, webDir, *gateway)
@@ -57,7 +60,7 @@ func setup(args []string) (err error) {
 
 // createDemo does setup's work for one machine. The gateway's install output,
 // which holds the enrolment secret, goes to out.
-func createDemo(dir, webDir, gateway string, out io.Writer) error {
+func createDemo(ctx context.Context, dir, webDir, gateway string, out io.Writer) error {
 	for _, page := range []string{adminFolder, "demo"} {
 		if _, err := os.Stat(filepath.Join(webDir, page, "index.html")); err != nil {
 			return fmt.Errorf("-web %s has no %s/index.html: build the frontend first", webDir, page)
@@ -71,7 +74,7 @@ func createDemo(dir, webDir, gateway string, out io.Writer) error {
 		return err
 	}
 	files[configFile] = indented(gatewayConfig(dir, webDir))
-	return createState(dir, files, baselinePolicy(), gateway, out)
+	return createState(ctx, dir, files, baselinePolicy(resolved), gateway, out)
 }
 
 // assertionKeys makes the key the gateway signs its identity assertion with
@@ -97,6 +100,13 @@ func assertionKeys() (private, set []byte, err error) {
 	return pemBlock("PRIVATE KEY", der), set, err
 }
 
+// errCreateStopped reports a stop before the new deployment was complete; no part of it is left.
+var errCreateStopped = classify(context.Canceled, errors.New("stopped while creating the deployment"))
+
+// errHalfMade is the way on from a folder that a crash left half made: its
+// owner decides, because an unidentified folder may hold anything.
+var errHalfMade = errors.New("if an interrupted run left this folder half made, delete it and start again")
+
 var errCleanup = errors.New("private directory cleanup failed")
 
 // removeFailed removes a half-written private directory; a failure names the
@@ -109,11 +119,15 @@ func removeFailed(dir string) error {
 }
 
 // createState makes the new private directory dir holding files, the
-// baseline and deny-all documents and the identity, then runs the gateway's
-// install. An existing directory is never reused, and a failure removes the
+// baseline and deny-all documents, runs the gateway's install, which ends with
+// ctx, and writes the identity last: only a complete directory is identified.
+// An existing directory is never reused, and a failure or a stop removes the
 // directory, private keys included, so setup can simply run again.
-func createState(dir string, files map[string][]byte, baseline map[string]any, gateway string, out io.Writer) (err error) {
+func createState(ctx context.Context, dir string, files map[string][]byte, baseline map[string]any, gateway string, out io.Writer) (err error) {
 	if err := privateDirectory(dir); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			err = fmt.Errorf("%w; %w", err, errHalfMade)
+		}
 		return fmt.Errorf("creating a new demonstration directory: %w", err)
 	}
 	defer func() {
@@ -129,15 +143,22 @@ func createState(dir string, files map[string][]byte, baseline map[string]any, g
 			return err
 		}
 	}
-	if err := identifyDemo(dir); err != nil {
+	install := exec.CommandContext(ctx, gateway, "install", "--config", filepath.Join(dir, configFile), "--admin", upAdmin)
+	install.Stdout, install.Stderr = out, os.Stderr
+	newProcessGroup(install)
+	install.Cancel = func() error { return interruptProcess(install) }
+	install.WaitDelay = shutdownWait
+	if err = install.Run(); err != nil {
+		err = fmt.Errorf("apiward install: %w", err)
+	}
+	if ctx.Err() != nil {
+		// An install that finished just before the stop goes too: nobody would see its enrolment secret.
+		return errors.Join(errCreateStopped, err)
+	}
+	if err != nil {
 		return err
 	}
-	install := exec.Command(gateway, "install", "--config", filepath.Join(dir, configFile), "--admin", upAdmin)
-	install.Stdout, install.Stderr = out, os.Stderr
-	if err := install.Run(); err != nil {
-		return fmt.Errorf("apiward install: %w", err)
-	}
-	return nil
+	return identifyDemo(dir)
 }
 
 // localKid names the signing key of a one-machine demonstration.
@@ -207,7 +228,7 @@ type trustedKey struct {
 // address, this directory's signing key and its assertion key.
 func gatewayConfig(dir, web string) map[string]any {
 	keys := gatewayKeys{trustedKey{localKid, filepath.Join(dir, publicKeyFile)}, filepath.Join(dir, assertionKeyFile)}
-	return gatewaySettings(stateFiles(dir, web), keys, map[string]any{"listen": dataListen}, nil)
+	return gatewaySettings(stateFiles(dir, web), keys, map[string]any{"listen": resolved.data}, nil)
 }
 
 // gatewayKeys are the key files a gateway's settings name: the public key it
@@ -244,8 +265,8 @@ func gatewaySettings(files gatewayFiles, keys gatewayKeys, data map[string]any, 
 	controller := map[string]any{
 		"database":       files.database,
 		"audit_log":      files.audit,
-		"admin_listen":   adminListen,
-		"metrics_listen": metricsListen,
+		"admin_listen":   resolved.admin,
+		"metrics_listen": resolved.metrics,
 		"jwt":            map[string]any{"issuer": guard.Issuer, "audience": guard.Audience, "keys": []trustedKey{keys.accounts}},
 	}
 	if files.dashboard != "" {

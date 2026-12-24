@@ -43,7 +43,7 @@ func addImageFiles(gateway map[string][]byte, fetch netip.Addr) error {
 	in := func(name string) string { return path.Join(imageConfig, name) }
 	files := gatewayFiles{database: path.Join(imageState, databaseFile), audit: path.Join(imageState, auditFile)}
 	gateway[imageSettings] = indented(hostSettings(files, kid, in, in(dataCertFile), in(dataKeyFile)))
-	baseline := deployedBaseline(fetch)
+	baseline := deployedBaseline(resolved, fetch)
 	gateway[baselineFile] = indented(baseline)
 	gateway[denyAllFile] = indented(denyAll(baseline))
 	return nil
@@ -77,7 +77,7 @@ func prepare(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := bootstrapGateway(admin, folder, secret, password); err != nil {
+		if err := bootstrapGateway(admin, folder, secret, password, func() (string, error) { return choosePassword(context.Background()) }); err != nil {
 			return err
 		}
 	case "normal":
@@ -90,7 +90,7 @@ func prepare(args []string) error {
 		return fmt.Errorf("the gateway reports state %q: prepare requires bootstrap or normal mode", mode)
 	}
 	printSignIns()
-	fmt.Printf("\nDashboard: http://%s/  (sign in as %s)\n", adminListen, upAdmin)
+	fmt.Printf("\nDashboard: http://%s/  (sign in as %s)\n", resolved.admin, upAdmin)
 	return nil
 }
 
@@ -131,14 +131,14 @@ func health(args []string) error {
 	if len(args) != 0 {
 		return errors.New("health takes no arguments\n" + usage)
 	}
-	return probe(fetchServices)
-}
-
-// probe asks every service in list at once and joins the failures.
-func probe(list []demoService) error {
 	// Two seconds an answer, all services at once: the image's probe allows five
 	// for the whole check, which five answers in turn could exceed.
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: refuseRedirect}
+	return probe(client, resolved.services)
+}
+
+// probe asks every service in list at once and joins the failures.
+func probe(client *http.Client, list []demoService) error {
 	failures := make([]error, len(list))
 	var wait sync.WaitGroup
 	for i, service := range list {

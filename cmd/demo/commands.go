@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	document "github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
 
@@ -40,8 +39,8 @@ func token(args []string) error {
 	if err = checkDemo(dir); err != nil {
 		return err
 	}
-	if !document.IsSubjectID(*subject) || *ttl != maxTokenTTL {
-		return fmt.Errorf("use a seeded subject and the fixed %v lifetime", maxTokenTTL)
+	if *ttl != maxTokenTTL {
+		return fmt.Errorf("use the fixed %v lifetime", maxTokenTTL)
 	}
 	compact, expires, err := accountToken(*subject)
 	if err != nil {
@@ -81,7 +80,7 @@ func reset(args []string) error {
 	// A wedged control listener must not hang the reset: 10s ends the request, its outcome unknown.
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: refuseRedirect}
 	defer client.CloseIdleConnections()
-	return resetAll(client, resetOrder(fetchServices), strings.TrimSpace(string(secret)))
+	return resetAll(client, resetOrder(resolved.services), strings.TrimSpace(string(secret)))
 }
 
 // resetOrder lists the services that call another first, then the rest, each

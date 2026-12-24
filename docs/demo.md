@@ -13,6 +13,13 @@ go run ./cmd/demo up
 - Each run builds the gateway, services, Accounts and both websites from the current sources.
 - It prints all fourteen fictional demo accounts; their shared public password is `FetchDemo2026!`.
 - The first run asks you to choose a separate password for the Dashboard administrator `root`, then establishes deny-all genesis and confirms the Fetch baseline through the Admin API.
+- When the gateway refuses the chosen password (for example a common one), `up` prints the gateway's reason and asks for another password.
+- `up -fresh` keeps the earlier deployment aside in `.state.earlier` until the new one has its administrator and policy, then deletes it; when the start ends before that, for example with Ctrl+C at a password prompt, the earlier deployment comes back.
+- The folder `.state.failed` keeps the files and logs of a new deployment that `up -fresh` could not complete, until the next such one replaces it (on a gateway host the names are `.gateway.earlier` and `.gateway.failed`). It can hold private keys: every start with a gateway names the folder; delete it when you no longer need the logs.
+- Ctrl+C or SIGTERM while `up` or `setup` creates the deployment stops the gateway's install and removes the unfinished folder.
+- After a crash during the creation, the next start names the unfinished folder: delete it and start again. After a crash of `up -fresh`, the next `up` brings the earlier deployment back by itself, or finishes the deletion of the earlier one when the new one was complete.
+- When only the launcher was killed, the programs that it started keep running: stop them first, because `up` refuses to start while they hold its ports.
+- When a folder with the rest of an earlier deployment cannot be deleted, `up` names it with the reason and goes on. The folder can hold private keys; the next start tries again.
 - Later runs keep the administrator and policy; service business data starts from its deterministic seed on restart.
 - Programs, builds and state are kept in `EAT40005-demo` in the user's data folder: `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` elsewhere; `-home <dir>` chooses another folder.
 - Without a home folder `up` refuses to start; a demonstration in the earlier default (the user cache folder) is named at start, to use with `-home`.

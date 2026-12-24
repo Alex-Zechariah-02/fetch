@@ -16,12 +16,19 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
+
+func TestProcessLineKeepsItsWording(t *testing.T) {
+	t.Parallel()
+	if got, want := processLine("gateway", 12), "  gateway   process 12"; got != want {
+		t.Errorf("processLine printed %q, want %q", got, want)
+	}
+}
 
 func TestNewKeysServeEachService(t *testing.T) {
 	t.Parallel()
@@ -70,28 +77,11 @@ func TestStopReportsOnlyUnreceivedExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = c.stop()
-	var names []string
-	for _, failure := range failures[stopError](err) {
-		names = append(names, failure.name)
+	var printed strings.Builder
+	exitCode(err, &printed)
+	if text := printed.String(); !strings.Contains(text, "second stopped") || strings.Contains(text, "first") || errors.Is(err, errShutdown) {
+		t.Fatalf("stop after %s was reported printed %q", reported.name, text)
 	}
-	if !slices.Equal(names, []string{"second"}) || errors.Is(err, errShutdown) {
-		t.Fatalf("stop after %s was reported: %v", reported.name, err)
-	}
-}
-
-// failures are the errors of type T among the errors joined in err.
-func failures[T error](err error) []T {
-	switch e := any(err).(type) {
-	case T:
-		return []T{e}
-	case interface{ Unwrap() []error }:
-		var found []T
-		for _, joined := range e.Unwrap() {
-			found = append(found, failures[T](joined)...)
-		}
-		return found
-	}
-	return nil
 }
 
 // The built services and accounts programs stop cleanly on demo run's

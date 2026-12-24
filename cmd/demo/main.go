@@ -11,73 +11,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
-	"github.com/Alex-Zechariah-02/fetch/internal/ports"
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
-)
-
-// The demonstration addresses. The administrator dashboard and the data plane
-// are on different loopback hosts because browsers scope cookies by host, not
-// port: the administrator's session cookie must never accompany a data-plane
-// request forwarded to a business service.
-var (
-	adminListen   = "127.0.0.1:9440"
-	dataListen    = "127.0.0.2:9480"
-	metricsListen = "127.0.0.1:9450"
-	// siteListen is the shop's own upstream, reached only through the
-	// gateway's public website operations.
-	siteListen = "127.0.0.1:9506"
 )
 
 // maxTokenTTL is the only token lifetime demo token accepts: Accounts' own.
 const maxTokenTTL = services.TokenLifetime
-
-type demoService struct {
-	name, listen, control string
-}
-
-func dataPort() string {
-	return strconv.Itoa(int(netip.MustParseAddrPort(dataListen).Port()))
-}
-
-// gatewayAddresses are the gateway's three listeners, in a new slice each call.
-func gatewayAddresses() []string {
-	return []string{adminListen, dataListen, metricsListen}
-}
-
-// fetchServices are the services' addresses, after EAT_PORT_OFFSET.
-var fetchServices []demoService
-
-// Resolve the process's environment once. Invalid offsets stop the command
-// before it opens deployment state or starts any process.
-var portSetupError = applyPortOffset()
-
-func applyPortOffset() error {
-	offset, err := ports.Read()
-	if err != nil {
-		return err
-	}
-	for _, listener := range services.Listeners() {
-		fetchServices = append(fetchServices, demoService{listener.Name, listener.API, listener.Control})
-	}
-	addresses := []*string{&adminListen, &dataListen, &metricsListen, &siteListen}
-	for i := range fetchServices {
-		addresses = append(addresses, &fetchServices[i].listen, &fetchServices[i].control)
-	}
-	for _, address := range addresses {
-		value, err := ports.Offset(*address, offset)
-		if err != nil {
-			return err
-		}
-		*address = value
-	}
-	return nil
-}
 
 // Files inside the demonstration directory.
 const (

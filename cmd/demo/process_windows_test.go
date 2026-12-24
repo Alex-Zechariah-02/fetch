@@ -1,29 +1,52 @@
+// The private demonstration directory on Windows: its access list is its own,
+// and neither the directory nor a file in it opens to a broad group.
+
 package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
+	"regexp"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
+// broadAccess matches an access entry for authenticated users, users or everyone.
+var broadAccess = regexp.MustCompile(`;;;(AU|BU|WD)\)`)
+
 func TestPrivateDirectoryDACL(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "private")
 	if err := privateDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
+	paths := []string{dir}
 	for _, name := range []string{privateKeyFile, configFile, "state.db-wal", "state.db-shm", "backup.db", "backup.db.manifest.json", "audit.log.1"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("test-owned access probe"), 0o600); err != nil {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("test-owned access probe"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		paths = append(paths, path)
 	}
-	cmd := exec.Command("pwsh.exe", "-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'; $parent = Get-Acl -LiteralPath $env:DEMO_ACL_DIR; if (!$parent.AreAccessRulesProtected) { throw 'directory inherits its parent DACL' }; @(Get-Item -LiteralPath $env:DEMO_ACL_DIR) + @(Get-ChildItem -LiteralPath $env:DEMO_ACL_DIR) | ForEach-Object { $acl = Get-Acl -LiteralPath $_.FullName; if ($acl.Sddl -match ';;;(AU|BU|WD)\)') { throw 'broad access inherited' }; [pscustomobject]@{Name = $_.Name; Sddl = $acl.Sddl} | ConvertTo-Json -Compress }`)
-	cmd.Env = append(os.Environ(), "DEMO_ACL_DIR="+dir)
-	output, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(output), privateKeyFile) {
-		t.Fatalf("DACL inspection: %v: %s", err, output)
+	for _, path := range paths {
+		descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		control, _, err := descriptor.Control()
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if path == dir && control&windows.SE_DACL_PROTECTED == 0 {
+			t.Error("the directory inherits its parent's access list")
+		}
+		// An absent list gives everyone full access.
+		if list, _, err := descriptor.DACL(); err != nil || list == nil {
+			t.Errorf("%s has no access list: %v", path, err)
+		}
+		if text := descriptor.String(); broadAccess.MatchString(text) {
+			t.Errorf("%s opens to a broad group: %s", path, text)
+		}
 	}
-	t.Logf("protected directory and inherited file DACLs:\n%s", output)
-	t.Log("current-user creation/access verified; other-account execution unavailable; SYSTEM and administrator access deliberately retained")
 }

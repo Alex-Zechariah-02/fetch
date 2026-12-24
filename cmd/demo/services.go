@@ -24,7 +24,7 @@ type fetchHost struct {
 }
 
 func serviceListen(name string) (string, error) {
-	for _, service := range fetchServices {
+	for _, service := range resolved.services {
 		if service.name == name {
 			return service.listen, nil
 		}
@@ -49,7 +49,7 @@ func (c *children) startServices(dir, serviceBinary, accountsBinary string, host
 		return nil, fmt.Errorf("writing the internal call keys: %w", err)
 	}
 	var addresses []string
-	for _, f := range fetchServices {
+	for _, f := range resolved.services {
 		binary := serviceBinary
 		listen := f.listen
 		args := []string{"-control", f.control, "-control-secret", secret}

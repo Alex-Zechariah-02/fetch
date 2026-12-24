@@ -32,6 +32,16 @@ type processExit struct {
 	err  error
 }
 
+var errEnded = errors.New("exit status 0")
+
+// cause is why the child is gone, for a report of an exit nobody asked for.
+func (e processExit) cause() error {
+	if e.err == nil {
+		return errEnded
+	}
+	return e.err
+}
+
 // children are the processes started for one demonstration. A watcher may
 // receive from exited to report a child's exit as it happens; stop waits
 // for every reaper and reports the exits nobody received.
@@ -159,7 +169,10 @@ func (c *children) awaitListening(ctx context.Context, addresses []string, deadl
 		for !dialable(address) {
 			select {
 			case result := <-c.exited:
-				return fmt.Errorf("%s exited during startup (%w); see %s", result.name, result.err, filepath.Join(c.dir, logFile(result.name)))
+				if c.stopping(ctx, result) {
+					return errCancelled
+				}
+				return fmt.Errorf("%s exited during startup (%w); see %s", result.name, result.cause(), filepath.Join(c.dir, logFile(result.name)))
 			case <-ctx.Done():
 				return errCancelled
 			// 50 ms between dials: a starting child is noticed quickly without busy-looping.
@@ -173,10 +186,26 @@ func (c *children) awaitListening(ctx context.Context, addresses []string, deadl
 	return nil
 }
 
+// stopping reports whether ctx has ended. The exit result, which the caller
+// received, then goes back into its slot, so stop reports it with the rest.
+func (c *children) stopping(ctx context.Context, result processExit) bool {
+	if ctx.Err() == nil {
+		return false
+	}
+	c.exited <- result
+	return true
+}
+
+// processLine is the line on one child; the browser suites and the gateway's
+// tests read the process IDs from it.
+func processLine(name string, pid int) string {
+	return fmt.Sprintf("  %-9s process %d", name, pid)
+}
+
 // printProcesses lists every child with its process ID.
 func (c *children) printProcesses() {
 	for i, p := range c.processes {
-		fmt.Printf("  %-9s process %d\n", c.names[i], p.Process.Pid)
+		fmt.Println(processLine(c.names[i], p.Process.Pid))
 	}
 }
 

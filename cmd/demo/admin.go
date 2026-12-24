@@ -46,12 +46,23 @@ const (
 )
 
 func newAdminClient() *adminClient {
-	return adminAt(adminListen)
+	return adminAt(resolved.admin)
 }
 
 func adminAt(address string) *adminClient {
 	// 30 s: an Admin API call that never answers fails instead of blocking setup forever.
 	return &adminClient{origin: "http://" + address, client: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: refuseRedirect}}
+}
+
+// statusError is an Admin API answer with another status than the wanted one.
+type statusError struct {
+	request string
+	status  int
+	body    []byte
+}
+
+func (r *statusError) Error() string {
+	return fmt.Sprintf("%s: %d %s", r.request, r.status, strings.TrimSpace(string(r.body)))
 }
 
 // send makes one request and requires the wanted status. It never resends: a
@@ -87,7 +98,7 @@ func (a *adminClient) send(method, path string, body []byte, headers map[string]
 		return nil, nil, err
 	}
 	if response.StatusCode != wanted {
-		return nil, nil, fmt.Errorf("%s %s: %d %s", method, path, response.StatusCode, strings.TrimSpace(string(reply)))
+		return nil, nil, &statusError{request: method + " " + path, status: response.StatusCode, body: reply}
 	}
 	return response.Header, reply, nil
 }
@@ -160,11 +171,6 @@ func (a *adminClient) health(ctx context.Context) (state string, err error) {
 		return "", errors.New("GET /admin/health: the answer holds no state")
 	}
 	return health.State, nil
-}
-
-func (a *adminClient) enrol(secret, password string) error {
-	_, _, err := a.send(http.MethodPost, "/admin/enrol", marshal(map[string]string{"name": upAdmin, "secret": secret, "password": password}), nil, http.StatusCreated)
-	return err
 }
 
 func (a *adminClient) signIn(password string) error {

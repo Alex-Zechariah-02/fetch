@@ -37,24 +37,27 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 		case "GET /admin/policy":
 			if strings.Contains(status, `"confirmed":3`) {
 				w.Header().Set("ETag", `"r3"`)
-				doc := denyAll(baselinePolicy())
+				doc := denyAll(baselinePolicy(resolved))
 				if strings.Contains(status, `"foreign":true`) {
-					doc = baselinePolicy()
+					doc = baselinePolicy(resolved)
 				}
 				encodeAnswer(t, w, map[string]any{"id": 3, "origin": "recovery_base", "document": doc})
 				return
 			}
 			if strings.Contains(status, `"confirmed":2`) {
 				w.Header().Set("ETag", `"r2"`)
-				doc := baselinePolicy()
+				doc := baselinePolicy(resolved)
 				if strings.Contains(status, `"foreign":true`) {
 					doc = denyAll(doc)
 				}
-				encodeAnswer(t, w, map[string]any{"id": 2, "origin": "publish", "document": doc})
+				encodeAnswer(t, w, map[string]any{"id": 2, "origin": "publish", "parent": 1, "document": doc})
 				return
 			}
 			w.Header().Set("ETag", `"r1"`)
-			encodeAnswer(t, w, map[string]any{"id": 1, "origin": "genesis", "document": denyAll(baselinePolicy())})
+			encodeAnswer(t, w, map[string]any{"id": 1, "origin": "genesis", "document": denyAll(baselinePolicy(resolved))})
+			return
+		case "GET /admin/revisions/1":
+			encodeAnswer(t, w, map[string]any{"id": 1, "origin": "genesis"})
 			return
 		case "GET /admin/provisional":
 			w.Header().Set("ETag", `"p2"`)
@@ -93,10 +96,10 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 func baselineState(t *testing.T) string {
 	t.Helper()
 	state := t.TempDir()
-	if err := os.WriteFile(filepath.Join(state, baselineFile), indented(baselinePolicy()), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(state, baselineFile), indented(baselinePolicy(resolved)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(state, denyAllFile), indented(denyAll(baselinePolicy())), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(state, denyAllFile), indented(denyAll(baselinePolicy(resolved))), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return state

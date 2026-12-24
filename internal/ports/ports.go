@@ -9,6 +9,10 @@ import (
 	"strconv"
 )
 
+// Data is the gateway's data address before EAT_PORT_OFFSET, where the demo
+// listens and the measurement sends its requests.
+const Data = "127.0.0.2:9480"
+
 const maxPort = 65535
 
 // Read parses the process's EAT_PORT_OFFSET, once per command. Empty means

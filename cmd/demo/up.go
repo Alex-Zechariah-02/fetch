@@ -32,7 +32,7 @@ type sources struct{ apiward, fetch string }
 func up(args []string) (err error) {
 	set := flag.NewFlagSet("up", flag.ContinueOnError)
 	home := set.String("home", "", "folder for the built programs, websites and demonstration state (default: EAT40005-demo in the user's data folder)")
-	fresh := set.Bool("fresh", false, "delete the earlier demonstration state, including its administrator and policy, and start over")
+	fresh := set.Bool("fresh", false, "start over: replace the earlier demonstration state, including its administrator and policy, once the new one is complete")
 	stdin := set.Bool("stdin", false, "also stop when standard input closes")
 	apiward := set.String("apiward", "", "APIWard checkout that builds the gateway and the Dashboard (default: ../apiward beside this repository)")
 	standalone := set.Bool("standalone", false, "run the shop and services with no gateway: nothing is checked (unprotected); with -role fetch, the APIs believe the identity headers (for measurement)")
@@ -156,49 +156,6 @@ func fetchRepository() (string, error) {
 		return "", fmt.Errorf("%s is not the Fetch repository", fetch)
 	}
 	return fetch, nil
-}
-
-// removeState deletes an earlier demonstration directory, after checking it
-// is one.
-func removeState(state string) (err error) {
-	info, statErr := os.Lstat(state)
-	if errors.Is(statErr, os.ErrNotExist) {
-		return nil
-	}
-	if statErr != nil {
-		return statErr
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("not deleting %s: it is not a folder", state)
-	}
-	lock, err := lockDemo(state)
-	if err != nil {
-		return err
-	}
-	locked := true
-	defer func() {
-		if locked {
-			err = errors.Join(err, lock.Close())
-		}
-	}()
-	if err := checkDemo(state); err != nil {
-		// Earlier native state is never run or migrated. An explicit -fresh
-		// may replace it only when its original directory/file binding holds.
-		if oldErr := checkEarlierDemo(state); oldErr != nil {
-			return fmt.Errorf("not deleting %s: %w", state, errors.Join(err, oldErr))
-		}
-	}
-	// Windows cannot rename a folder while a file in it is open.
-	closeErr := lock.Close()
-	locked = false
-	if closeErr != nil {
-		return closeErr
-	}
-	if err := removeFolder(state); err != nil {
-		return err
-	}
-	fmt.Println("Deleted the earlier demonstration state.")
-	return nil
 }
 
 var stdinLines = bufio.NewReader(os.Stdin)
