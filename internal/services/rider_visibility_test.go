@@ -11,11 +11,9 @@ import (
 
 func TestRiderOrderDetailVisibility(t *testing.T) {
 	t.Parallel()
-	s, d := riderOrders(t, 1)
-	id := ""
-	d.locked(func() {
-		id = d.list[len(d.list)-1].ID
-	})
+	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+	// The seed's one ready order without a rider.
+	const id = "ORD-1004"
 
 	w := serviceRequest(s, fixture{method: "GET", path: "/orders/jobs", subject: "rider-01", roles: "RIDER"})
 	var board struct {

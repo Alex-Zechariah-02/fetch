@@ -47,7 +47,7 @@ type accounts struct {
 	log           *slog.Logger
 	// outside runs password hashing and token signing without the service
 	// lock; hashing holds one slot per derivation running.
-	outside func(context.Context, func())
+	outside func(context.Context, func(context.Context))
 	hashing chan struct{}
 	signer  signerCache
 }
@@ -56,7 +56,7 @@ type accounts struct {
 // is refused 503 with Retry-After rather than queued without end.
 const hashWait = 2 * time.Second
 
-func newAccounts(file string, measure bool, log *slog.Logger, outside func(context.Context, func())) (*accounts, error) {
+func newAccounts(file string, measure bool, log *slog.Logger, outside func(context.Context, func(context.Context))) (*accounts, error) {
 	d := &accounts{signingFile: file, measure: measure, log: log, outside: outside}
 	if _, err := d.signer.current(file); err != nil {
 		return nil, err
@@ -164,15 +164,10 @@ func (d *accounts) handle(r *http.Request, body []byte) result {
 			return result{status: http.StatusOK, body: map[string]any{"user": user}}
 		}
 		var res result
-		d.outside(r.Context(), func() { res = d.issue(user) })
+		d.outside(r.Context(), func(context.Context) { res = d.issue(user) })
 		return res
 	}
 	return notFound()
-}
-
-// outsideCtx is outside for a call that takes the caller's context.
-func (d *accounts) outsideCtx(ctx context.Context, call func(context.Context)) {
-	d.outside(ctx, func() { call(ctx) })
 }
 
 // login checks the password outside the service lock, in a bounded number
@@ -198,7 +193,7 @@ func (d *accounts) login(r *http.Request, body []byte) result {
 	// Every credential attempt performs the identical password operation,
 	// whether or not the email names any account.
 	var res result
-	d.outsideCtx(r.Context(), func(ctx context.Context) {
+	d.outside(r.Context(), func(ctx context.Context) {
 		valid, err := d.checkPassword(ctx, request.Password)
 		switch {
 		case errors.Is(err, errBusy):

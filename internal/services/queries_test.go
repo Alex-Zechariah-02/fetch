@@ -1,5 +1,5 @@
 // The query parameters each OpenAPI contract declares are the ones its
-// service accepts: the contract text is read per path and every declared
+// service accepts: the contract is read per path and every declared
 // parameter is sent to the real handler, which must answer it, refuse an
 // undeclared one and refuse a request without a required one.
 
@@ -10,9 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -98,16 +95,11 @@ func TestContractsDeclareQueries(t *testing.T) {
 // so the contract's delta description states the refusal the service makes.
 func TestStockContractDeclaresZero(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", "openapi", "inventory.openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, delta, _ := strings.Cut(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n                delta:\n")
-	line, _, _ := strings.Cut(delta, "\n")
-	if !strings.HasPrefix(line, "                  description: The stock change; zero is refused (422 invalid_change)") {
+	delta := readBody(t, "inventory", "patch", "/inventory/stock/{rest}").Properties["delta"].Description
+	if !strings.HasPrefix(delta, "The stock change; zero is refused (422 invalid_change)") {
 		t.Error("the stock.adjust contract does not say that a zero delta is refused")
 	}
-	if !strings.Contains(line, "below the units reserved for orders (409 insufficient_stock)") {
+	if !strings.Contains(delta, "below the units reserved for orders (409 insufficient_stock)") {
 		t.Error("the stock.adjust contract does not say that a decrease below the reserved units is refused")
 	}
 	inventory, err := New(t.Context(), Config{Name: "inventory", Keys: testKeys("inventory")})
@@ -121,56 +113,18 @@ func TestStockContractDeclaresZero(t *testing.T) {
 	}
 }
 
-var (
-	parameterItem = regexp.MustCompile(`(?m)^        - `)
-	parameterName = regexp.MustCompile(`(?m)^ {10}name: (\S+)$`)
-)
-
 // contractQueries returns the sorted names of the query parameters declared
 // on GET path in service's contract, and the sorted names of the required ones.
 func contractQueries(t *testing.T, service, path string) (declared, required []string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "openapi", service+".openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, block, found := strings.Cut(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n  "+path+":\n    get:\n")
-	if !found {
-		t.Fatalf("%s: no GET in the %s contract", path, service)
-	}
-	block = block[:sectionEnd(block, 4)]
-	_, block, found = strings.Cut(block, "      parameters:\n")
-	if !found {
-		return nil, nil
-	}
-	block = block[:sectionEnd(block, 6)]
-	for _, item := range parameterItem.Split(block, -1)[1:] {
-		name := parameterName.FindStringSubmatch(item)
-		if !strings.Contains(item, "in: query\n") || name == nil {
-			continue
-		}
-		declared = append(declared, name[1])
-		if strings.Contains(item, "\n          required: true\n") {
-			required = append(required, name[1])
+	queries := readOperation(t, service, "get", path).queries()
+	for _, name := range slices.Sorted(maps.Keys(queries)) {
+		declared = append(declared, name)
+		if queries[name].Required {
+			required = append(required, name)
 		}
 	}
-	slices.Sort(declared)
-	slices.Sort(required)
 	return declared, required
-}
-
-// sectionEnd returns where text stops being nested deeper than indent
-// spaces: the first line indented by indent or less, or the end of text.
-func sectionEnd(text string, indent int) int {
-	end := 0
-	for line := range strings.SplitAfterSeq(text, "\n") {
-		trimmed := strings.TrimLeft(line, " ")
-		if strings.TrimSpace(trimmed) != "" && len(line)-len(trimmed) <= indent {
-			return end
-		}
-		end += len(line)
-	}
-	return end
 }
 
 func sortedKeys(values url.Values) []string {

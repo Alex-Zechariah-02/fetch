@@ -75,7 +75,7 @@ type orders struct {
 	queue tries
 	// outside runs a call to Inventory without the service lock; locked runs
 	// the compensation worker's turns under it.
-	outside func(context.Context, func())
+	outside func(context.Context, func(context.Context))
 	locked  func(func())
 	// retrying is set while the compensation worker runs; stop ends it, and
 	// workers owns it so close waits for its end.
@@ -119,8 +119,8 @@ func states() [16]string {
 	return [16]string{"Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perak", "Perlis", "Pulau Pinang", "Sabah", "Sarawak", "Selangor", "Terengganu", "Wilayah Persekutuan Kuala Lumpur", "Wilayah Persekutuan Labuan", "Wilayah Persekutuan Putrajaya"}
 }
 
-// reset restores the seed. The control listener settles the old reservations
-// after the seed and the receipt counters have changed under the same lock.
+// reset restores the seed. A reset of the running service goes through
+// restart, which also settles the old reservations.
 func (d *orders) reset() {
 	d.list = seedOrders()
 	d.seeded = len(d.list)

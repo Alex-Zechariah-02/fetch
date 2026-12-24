@@ -135,6 +135,10 @@ func (d *orders) attempt(key string, epoch int) {
 	if d.stopped() || d.epoch != epoch || d.releasing[key] {
 		return
 	}
+	// A request can release the key after take and before this turn of the lock.
+	if _, pending := d.pendingRelease[key]; !pending {
+		return
+	}
 	if d.drop(context.Background(), key, time.Now().Add(cleanupTimeout)) != unconfirmed || d.epoch != epoch {
 		return
 	}

@@ -5,7 +5,6 @@ package services
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -24,11 +23,10 @@ func riderOrders(t *testing.T, count int) (*Service, *orders) {
 	}
 	d.locked(func() {
 		for range count {
-			id := fmt.Sprintf("ORD-%04d", d.next)
-			d.list = append(d.list, Order{ID: id, Status: "ready", Merchant: "MER-001", Customer: "cust-001"})
-			d.index[id] = len(d.list) - 1
+			d.list = append(d.list, Order{ID: orderID(d.next), Status: "ready", Merchant: "MER-001", Customer: "cust-001"})
 			d.next++
 		}
+		d.reindex()
 	})
 	return s, d
 }

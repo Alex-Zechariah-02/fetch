@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
@@ -85,6 +86,14 @@ type resource interface {
 	handle(*http.Request, []byte) result
 	reset()
 	snapshot() any
+}
+
+// restarter is a resource that owns work at another service: a reset ends that
+// work too. retire comes before the service lock and restart, which seeds the
+// data and ends what retire began, runs under it.
+type restarter interface {
+	retire()
+	restart(ctx context.Context, deadline time.Time)
 }
 
 // counts replace the receipt list in measurement mode: answers per status.
@@ -238,12 +247,7 @@ type sharedLock struct{}
 // the network, and a password hash on the CPU; under the lock that wait would
 // hold up every other request to this service. What the caller read before
 // may have changed when outside returns: it checks again.
-func (s *Service) outside(ctx context.Context, call func()) {
-	s.outsideCtx(ctx, func(context.Context) { call() })
-}
-
-// outsideCtx is outside for a call that takes the caller's context.
-func (s *Service) outsideCtx(ctx context.Context, call func(context.Context)) {
+func (s *Service) outside(ctx context.Context, call func(context.Context)) {
 	defer s.unlock(ctx)()
 	call(ctx)
 }

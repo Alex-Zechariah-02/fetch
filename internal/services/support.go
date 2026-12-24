@@ -75,7 +75,7 @@ type support struct {
 	next    int
 	orders  *serviceClient
 	// outside runs the call to Orders without the service lock.
-	outside func(context.Context, func())
+	outside func(context.Context, func(context.Context))
 	// epoch counts resets: a request that waited outside the lock while the
 	// data was replaced must not write its result into the new data.
 	epoch int

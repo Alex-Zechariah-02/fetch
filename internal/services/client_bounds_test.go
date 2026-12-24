@@ -44,7 +44,7 @@ func clientNumber(t *testing.T, path, pattern string) int {
 
 // field matches one member of an object literal such as { line1: 100 }.
 func field(name string) string {
-	return `[{,]\s*` + name + `: ([0-9_]+)\b`
+	return `[{,]\s*` + name + `:\s*([0-9_]+)\b`
 }
 
 func TestClientBoundsMatchTheServices(t *testing.T) {
@@ -68,11 +68,36 @@ func TestClientBoundsMatchTheServices(t *testing.T) {
 		{"lib/endpoints.ts", field("maxPriceSen"), maxPrice},
 		{"lib/endpoints.ts", field("maxStockDelta"), maxDelta},
 		{"lib/messages.ts", `delivery_limit: '[^']*carrying ([0-9]+) deliveries`, maxCarried},
-		{"account/signin.tsx", `label="Email"[^\n]*maxLength=\{([0-9]+)\}`, maxEmail},
-		{"account/signin.tsx", `label="Password"[^\n]*maxLength=\{([0-9]+)\}`, maxPassword},
+		{"lib/endpoints.ts", field("emailMax"), maxEmail},
+		{"lib/endpoints.ts", field("passwordMax"), maxPassword},
 	} {
 		if got := clientNumber(t, c.path, c.pattern); got != c.want {
 			t.Errorf("%s %s = %d, the service's limit is %d", c.path, c.pattern, got, c.want)
+		}
+	}
+}
+
+// Each input stops at its limit: the element that opens with mark carries the
+// limit as its maxLength.
+func TestClientInputsCarryTheirBounds(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ path, mark, limit string }{
+		{"account/signin.tsx", `label="Email"`, "signinLimits.emailMax"},
+		{"account/signin.tsx", `label="Password"`, "signinLimits.passwordMax"},
+		{"help/help.tsx", `label="What is it about?"`, "supportLimits.subjectMax"},
+		{"help/help.tsx", "value={ref}", "supportLimits.refMax"},
+		{"orders/checkout.tsx", `label="Street address"`, "addressLimits.line1"},
+		{"orders/checkout.tsx", `label="Unit, floor or building"`, "addressLimits.line2"},
+		{"orders/checkout.tsx", `label="Town or city"`, "addressLimits.city"},
+		{"app/shell.tsx", `label="Street address"`, "addressLimits.line1"},
+		{"app/shell.tsx", `label="Unit, floor or building"`, "addressLimits.line2"},
+		{"app/shell.tsx", `label="Town or city"`, "addressLimits.city"},
+		{"app/shell.tsx", `type="search"`, "searchLimits.searchMax"},
+	} {
+		_, element, found := strings.Cut(clientSource(t, c.path), c.mark)
+		element, _, _ = strings.Cut(element, "<")
+		if !found || !strings.Contains(element, "maxLength={"+c.limit+"}") {
+			t.Errorf("%s: the input with %s has no maxLength of %s", c.path, c.mark, c.limit)
 		}
 	}
 }

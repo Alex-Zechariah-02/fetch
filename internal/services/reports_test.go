@@ -9,10 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -146,22 +143,8 @@ func TestPlatformReportsHonorGatewayPermission(t *testing.T) {
 // the service uses must be the default the contract publishes.
 func TestTopItemsDefaultIsPublished(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", "openapi", "reports.openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, block, found := strings.Cut(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n  /reports/top-items:\n    get:\n")
-	if !found {
-		t.Fatal("the reports contract names no GET /reports/top-items")
-	}
-	published := ""
-	for _, item := range parameterItem.Split(block[:sectionEnd(block, 4)], -1)[1:] {
-		if name := parameterName.FindStringSubmatch(item); name != nil && name[1] == "limit" {
-			_, after, _ := strings.Cut(item, "\n            default: ")
-			published, _, _ = strings.Cut(after, "\n")
-		}
-	}
-	if published != strconv.Itoa(topItems) {
-		t.Fatalf("the contract publishes a default limit of %q; the service's is %d", published, topItems)
+	limit := readOperation(t, "reports", "get", "/reports/top-items").queries()["limit"]
+	if limit.Schema.Default != topItems {
+		t.Fatalf("the contract publishes a default limit of %v; the service's is %d", limit.Schema.Default, topItems)
 	}
 }

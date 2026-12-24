@@ -162,6 +162,19 @@ func releaseAnswer(data []byte) (refund, readable bool) {
 	return *answer.Held || !*answer.Known, true
 }
 
+// retire waits for the deliveries being recorded and holds off new ones until
+// restart has replaced the orders.
+func (d *orders) retire() { d.retirement.Lock() }
+
+// restart restores the seed and settles the reservations of the old orders.
+// The settling waits on Inventory, so the retirement lock is free before it.
+func (d *orders) restart(ctx context.Context, deadline time.Time) {
+	owned := d.owned()
+	d.reset()
+	d.retirement.Unlock()
+	d.settle(ctx, owned, deadline)
+}
+
 // settle shares one deadline across the releases so a reset can answer when
 // Inventory is down, leaving unconfirmed keys for the compensation worker.
 func (d *orders) settle(ctx context.Context, keys []string, deadline time.Time) {

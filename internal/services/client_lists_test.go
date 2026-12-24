@@ -11,12 +11,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // clientList reads the quoted values of the export const named name in
@@ -252,21 +252,15 @@ func TestClientFindsTheRefusedLine(t *testing.T) {
 
 func TestSectionsMatchTheContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", "openapi", "inventory.openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	yaml := strings.ReplaceAll(string(data), "\r\n", "\n")
-	enums := regexp.MustCompile(`enum:\n((?: +- \S+\n)+)`).FindAllStringSubmatch(yaml, -1)
+	var document yaml.Node
+	loadContract(t, "inventory", &document)
+	enums := enumLists(&document)
 	if len(enums) == 0 {
-		t.Fatal("inventory.openapi.yaml: no enum lists")
+		t.Fatal("the inventory contract declares no enum list")
 	}
-	for _, enum := range enums {
-		var values []string
-		for _, item := range regexp.MustCompile(`(?m)- (\S+)`).FindAllStringSubmatch(enum[1], -1) {
-			values = append(values, item[1])
-		}
-		if want := sections(); !sameSet(values, want[:]) {
+	want := sections()
+	for _, values := range enums {
+		if !sameSet(values, want[:]) {
 			t.Errorf("contract enum %q, the service's sections are %q", values, want)
 		}
 	}

@@ -128,8 +128,22 @@ func controlReceipts(t *testing.T, s *Service) ([]Receipt, int) {
 // forgets the oldest identities; outside measurement mode nothing is dropped.
 func TestMeasureBoundsData(t *testing.T) {
 	s := newSecrets()
-	server := httptest.NewServer(newService(t, Config{Name: "inventory", Keys: s.keys("inventory")}))
-	t.Cleanup(server.Close)
+	// beside gives Orders its Inventory in process: these checkouts must not
+	// fail when the busy host is slower than a call's timeout.
+	beside := func(measure bool) *Service {
+		inventory := newService(t, Config{Name: "inventory", Keys: s.keys("inventory")})
+		run := newService(t, Config{Name: "orders", Keys: s.keys("orders"), InventoryURL: unusedOrders, Measure: measure})
+		data, ok := run.data.(*orders)
+		if !ok {
+			t.Fatalf("orders data is %T", run.data)
+		}
+		data.inventory.http.Transport = atOnce(func(r *http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			inventory.ServeHTTP(w, r)
+			return w.Result(), nil
+		})
+		return run
+	}
 	checkout := `{"merchant":"MER-001","items":[{"item":"ITM-001","quantity":1}],"address":{"line1":"12 Jalan Telawi 3","postcode":"59100","city":"Kuala Lumpur","state":"Wilayah Persekutuan Kuala Lumpur"},"payment":"cash"}`
 	place := func(s *Service, n int) {
 		for range n {
@@ -160,7 +174,7 @@ func TestMeasureBoundsData(t *testing.T) {
 			after = page.Next
 		}
 	}
-	run := newService(t, Config{Name: "orders", Keys: s.keys("orders"), InventoryURL: server.URL, Measure: true})
+	run := beside(true)
 	seed := len(seedOrders())
 	next := nextNumber(seedOrders())
 	place(run, 2*measureOrders)
@@ -179,9 +193,7 @@ func TestMeasureBoundsData(t *testing.T) {
 	// reports' bound.
 	// Inventory serves one Orders owner at a time, so this run has its own.
 	s = newSecrets()
-	own := httptest.NewServer(newService(t, Config{Name: "inventory", Keys: s.keys("inventory")}))
-	t.Cleanup(own.Close)
-	plain := newService(t, Config{Name: "orders", Keys: s.keys("orders"), InventoryURL: own.URL})
+	plain := beside(false)
 	place(plain, 2*measureOrders)
 	ids = listed(plain)
 	if len(ids) != seed+2*measureOrders {

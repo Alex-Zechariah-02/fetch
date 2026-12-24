@@ -223,7 +223,9 @@ func TestReadStampedPairsBytesWithTheirFile(t *testing.T) {
 			t.Fatalf("installing the replacement: %v", replaced)
 		}
 		t.Logf("replacement refused while the file was open: %v", replaced)
-		return
+		if err := install(private, blobs[1]); err != nil {
+			t.Fatalf("installing the replacement after the read: %v", err)
+		}
 	}
 	after, err := os.Stat(private)
 	if err != nil {

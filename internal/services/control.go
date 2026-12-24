@@ -106,22 +106,18 @@ func (s *Service) Control(secret []byte) http.Handler {
 }
 
 func (s *Service) reset(ctx context.Context) int {
-	d, owner := s.data.(*orders)
+	owner, owns := s.data.(restarter)
 	deadline := time.Now().Add(cleanupTimeout)
-	if owner {
-		d.retirement.Lock()
+	if owns {
+		owner.retire()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var owned []string
-	if owner {
-		owned = d.owned()
-	}
 	answers := s.clear()
-	s.data.reset()
-	if owner {
-		d.retirement.Unlock()
-		d.settle(ctx, owned, deadline)
+	if owns {
+		owner.restart(ctx, deadline)
+	} else {
+		s.data.reset()
 	}
 	return answers
 }

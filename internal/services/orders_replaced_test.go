@@ -38,9 +38,9 @@ func TestOrdersResetDuringOutsideCall(t *testing.T) {
 			var reset *httptest.ResponseRecorder
 			var once sync.Once
 			outside := d.outside
-			d.outside = func(ctx context.Context, call func()) {
-				outside(ctx, func() {
-					call()
+			d.outside = func(ctx context.Context, call func(context.Context)) {
+				outside(ctx, func(ctx context.Context) {
+					call(ctx)
 					once.Do(func() { reset = controlAnswer(service, http.MethodPost, "/reset") })
 				})
 			}
@@ -83,10 +83,10 @@ func TestWaitingCheckoutStopsAtReset(t *testing.T) {
 	waiting := make(chan struct{})
 	var once sync.Once
 	outside := d.outside
-	d.outside = func(ctx context.Context, call func()) {
-		outside(ctx, func() {
+	d.outside = func(ctx context.Context, call func(context.Context)) {
+		outside(ctx, func(ctx context.Context) {
 			once.Do(func() { close(waiting) })
-			call()
+			call(ctx)
 		})
 	}
 	answered := make(chan *httptest.ResponseRecorder, 1)

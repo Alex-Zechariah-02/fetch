@@ -1,5 +1,6 @@
 // Orders' bound on releases in flight, counted at its client. A burst keeps
-// at most releaseWorkers calls while Inventory overstays or loses an answer.
+// at most releaseWorkers calls while Inventory overstays or loses an answer,
+// and reaches that many when Inventory answers.
 
 package services
 
@@ -10,10 +11,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
-// flight counts the calls Orders holds in flight, not the stand-in's handlers.
+// flight counts calls in flight: at Orders' client as its transport, or in the
+// stand-in's handler through enter and leave.
 type flight struct {
 	next   http.RoundTripper
 	mu     sync.Mutex
@@ -21,16 +24,30 @@ type flight struct {
 	peak   int
 }
 
-func (f *flight) RoundTrip(r *http.Request) (*http.Response, error) {
+func (f *flight) enter() {
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.active++
 	f.peak = max(f.peak, f.active)
-	f.mu.Unlock()
-	response, err := f.next.RoundTrip(r)
+}
+
+func (f *flight) leave() {
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.active--
-	f.mu.Unlock()
-	return response, err
+}
+
+// most returns the most calls that were in flight at once.
+func (f *flight) most() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.peak
+}
+
+func (f *flight) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.enter()
+	defer f.leave()
+	return f.next.RoundTrip(r)
 }
 
 // watch wraps the Inventory client's transport: no call runs before a test's first pend.
@@ -41,87 +58,87 @@ func watch(d *orders) *flight {
 }
 
 func TestCompensationBoundsReleasesInFlight(t *testing.T) {
-	// Serial: a burst of releaseWorkers new connections can fill Windows'
-	// listen backlog, and beside other tests the retried connects pass the
-	// client's timeout.
-	d, released := releaseServer(t, func(_ http.ResponseWriter, r *http.Request, _ string) bool {
-		// Held long enough for the queued releases to pile up, well inside the client's timeout.
-		select {
-		case <-time.After(internalTimeout / 4):
-		case <-r.Context().Done():
-			// Orders gave up on this call and tries the key again: it saw no release.
-			return false
-		}
-		return true
-	})
-	f := watch(d)
-	started := time.Now()
-	d.locked(func() {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// A call that waits for a connection counts at the client but never reaches the handler.
+		var served flight
+		d, released := releasePiped(t, func(_ http.ResponseWriter, r *http.Request, _ string) bool {
+			served.enter()
+			defer served.leave()
+			// Held long enough for the queued releases to pile up, well inside the client's timeout.
+			select {
+			case <-time.After(internalTimeout / 4):
+			case <-r.Context().Done():
+				// Orders gave up on this call and tries the key again: it saw no release.
+				return false
+			}
+			return true
+		})
+		f := watch(d)
+		started := time.Now()
+		d.locked(func() {
+			for i := range 3 * releaseWorkers {
+				d.pend(fmt.Sprintf("key-%02d", i))
+			}
+		})
 		for i := range 3 * releaseWorkers {
-			d.pend(fmt.Sprintf("key-%02d", i))
+			awaitRelease(t, released, fmt.Sprintf("key-%02d", i), 30*time.Second-time.Since(started))
 		}
-	})
-	for i := range 3 * releaseWorkers {
-		awaitRelease(t, released, fmt.Sprintf("key-%02d", i), 30*time.Second-time.Since(started))
-	}
-	awaitIdle(t, d)
-	f.mu.Lock()
-	if f.peak > releaseWorkers {
-		t.Errorf("%d releases were in flight at once, want at most %d", f.peak, releaseWorkers)
-	}
-	f.mu.Unlock()
-	d.locked(func() {
-		if len(d.pendingRelease) != 0 {
-			t.Errorf("%d releases still pend, want none", len(d.pendingRelease))
+		awaitIdle(t, d)
+		if sent, handled := f.most(), served.most(); sent != releaseWorkers || handled != releaseWorkers {
+			t.Errorf("at most %d releases were in flight at once and %d reached Inventory at once, want %d for both", sent, handled, releaseWorkers)
 		}
-		if len(d.releasing) != 0 {
-			t.Errorf("%d releases still run, want none", len(d.releasing))
-		}
+		d.locked(func() {
+			if len(d.pendingRelease) != 0 {
+				t.Errorf("%d releases still pend, want none", len(d.pendingRelease))
+			}
+			if len(d.releasing) != 0 {
+				t.Errorf("%d releases still run, want none", len(d.releasing))
+			}
+		})
 	})
 }
 
 func TestCompensationBoundsCallsWhenInventoryOverstays(t *testing.T) {
-	// Serial: a burst of releaseWorkers new connections can fill Windows'
-	// listen backlog, and beside other tests the retried connects pass the
-	// client's timeout.
-	gate := make(chan struct{})
-	var once sync.Once
-	var mu sync.Mutex
-	tried := map[string]bool{}
-	d, released := releaseServer(t, func(w http.ResponseWriter, _ *http.Request, key string) bool {
-		mu.Lock()
-		second := tried[key]
-		tried[key] = true
-		mu.Unlock()
-		if second {
-			once.Do(func() { close(gate) })
-			return true
-		}
-		// A first try is held past its caller's timeout. A 503, not an empty
-		// 200, answers a caller that still waits, so Orders tries again.
-		<-gate
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return false
-	})
-	// A failed test may see no second try: held first tries must still end.
-	t.Cleanup(func() { once.Do(func() { close(gate) }) })
-	f := watch(d)
-	started := time.Now()
-	// Twice the bound: the surplus waits while every first try overstays.
-	d.locked(func() {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		var once sync.Once
+		var mu sync.Mutex
+		tried := map[string]bool{}
+		d, released := releasePiped(t, func(w http.ResponseWriter, _ *http.Request, key string) bool {
+			mu.Lock()
+			second := tried[key]
+			tried[key] = true
+			mu.Unlock()
+			if second {
+				once.Do(func() { close(gate) })
+				return true
+			}
+			// A first try is held past its caller's timeout. A 503, not an empty
+			// 200, answers a caller that still waits, so Orders tries again.
+			<-gate
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return false
+		})
+		// A failed test may see no second try: held first tries must still end.
+		t.Cleanup(func() { once.Do(func() { close(gate) }) })
+		f := watch(d)
+		started := time.Now()
+		// Twice the bound: the surplus waits while every first try overstays.
+		d.locked(func() {
+			for i := range 2 * releaseWorkers {
+				d.pend(fmt.Sprintf("key-%02d", i))
+			}
+		})
 		for i := range 2 * releaseWorkers {
-			d.pend(fmt.Sprintf("key-%02d", i))
+			awaitRelease(t, released, fmt.Sprintf("key-%02d", i), 30*time.Second-time.Since(started))
+		}
+		awaitIdle(t, d)
+		if peak := f.most(); peak > releaseWorkers {
+			t.Errorf("%d releases were in flight at once, want at most %d", peak, releaseWorkers)
 		}
 	})
-	for i := range 2 * releaseWorkers {
-		awaitRelease(t, released, fmt.Sprintf("key-%02d", i), 30*time.Second-time.Since(started))
-	}
-	awaitIdle(t, d)
-	f.mu.Lock()
-	if f.peak > releaseWorkers {
-		t.Errorf("%d releases were in flight at once, want at most %d", f.peak, releaseWorkers)
-	}
-	f.mu.Unlock()
 }
 
 func TestLostReleaseAnswerSettlesOnce(t *testing.T) {
@@ -175,7 +192,6 @@ type holding struct {
 	mu      sync.Mutex
 	active  int
 	started map[string]bool
-	begun   chan struct{}
 	free    chan struct{}
 }
 
@@ -189,15 +205,18 @@ func (h *holding) RoundTrip(r *http.Request) (*http.Response, error) {
 	h.started[key] = true
 	h.active++
 	h.mu.Unlock()
-	select {
-	case h.begun <- struct{}{}:
-	default:
-	}
 	<-h.free
 	h.mu.Lock()
 	h.active--
 	h.mu.Unlock()
 	return held(r), nil
+}
+
+// counts returns the keys whose first release started and the releases still held.
+func (h *holding) counts() (started, active int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.started), h.active
 }
 
 // held is the answer to a release that holding lets go.
@@ -211,84 +230,25 @@ func held(r *http.Request) *http.Response {
 }
 
 func TestCompensationFillsEveryReleaseSlot(t *testing.T) {
-	// Serial: a burst of releaseWorkers new connections can fill Windows'
-	// listen backlog, and beside other tests the retried connects pass the
-	// client's timeout.
-	h := &holding{started: map[string]bool{}, begun: make(chan struct{}, 1), free: make(chan struct{})}
-	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
-	d, ok := s.data.(*orders)
-	if !ok {
-		t.Fatalf("orders data is %T", s.data)
-	}
-	d.inventory.http.Transport = h
-	t.Cleanup(func() { close(h.free) })
-	d.locked(func() {
-		for i := range 300 {
-			d.pend(fmt.Sprintf("key-%03d", i))
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := &holding{started: map[string]bool{}, free: make(chan struct{})}
+		d := releaseOrders(t, unusedOrders)
+		d.inventory.http.Transport = h
+		t.Cleanup(func() { close(h.free) })
+		d.locked(func() {
+			for i := range 300 {
+				d.pend(fmt.Sprintf("key-%03d", i))
+			}
+		})
+		synctest.Sleep(2 * releaseTick)
+		if started, active := h.counts(); started != 256 || active != 256 {
+			t.Fatalf("%d releases started and %d in flight, want 256: the 257th release must wait for a free slot", started, active)
+		}
+		h.free <- struct{}{}
+		synctest.Wait()
+		if started, active := h.counts(); started != 257 || active != 256 {
+			t.Fatalf("%d releases started and %d in flight after one ended, want 257 and 256", started, active)
 		}
 	})
-	deadline := time.After(5 * time.Second)
-filling:
-	for {
-		h.mu.Lock()
-		count := len(h.started)
-		h.mu.Unlock()
-		if count > 256 {
-			t.Fatalf("%d releases started, want 256", count)
-		}
-		if count == 256 {
-			break
-		}
-		select {
-		case <-h.begun:
-		case <-deadline:
-			// begun and the deadline can both be ready: the count is read again before failing.
-			h.mu.Lock()
-			late := len(h.started)
-			h.mu.Unlock()
-			if late != 256 {
-				t.Fatalf("%d releases started, want 256", late)
-			}
-			break filling
-		}
-	}
-	<-time.After(2 * releaseTick)
-	h.mu.Lock()
-	count := len(h.started)
-	active := h.active
-	h.mu.Unlock()
-	if count != 256 || active != 256 {
-		t.Fatalf("%d releases started and %d in flight, want 256: the 257th release must wait for a free slot", count, active)
-	}
-	h.free <- struct{}{}
-	deadline = time.After(5 * time.Second)
-refilling:
-	for {
-		h.mu.Lock()
-		count := len(h.started)
-		h.mu.Unlock()
-		if count > 257 {
-			t.Fatalf("%d releases started, want 257", count)
-		}
-		if count == 257 {
-			break
-		}
-		select {
-		case <-h.begun:
-		case <-deadline:
-			h.mu.Lock()
-			late := len(h.started)
-			h.mu.Unlock()
-			if late != 257 {
-				t.Fatalf("%d releases started, want 257", late)
-			}
-			break refilling
-		}
-	}
-	h.mu.Lock()
-	active = h.active
-	h.mu.Unlock()
-	if active > 256 {
-		t.Errorf("%d releases in flight, want at most 256", active)
-	}
 }

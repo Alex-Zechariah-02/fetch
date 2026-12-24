@@ -8,6 +8,8 @@ import type { List, Order, Ticket, TicketStatus, TicketSummary, User } from './t
 export const orderPollMs = 5_000
 export const supportPollMs = { list: 20_000, queue: 10_000, ticket: 10_000 } as const
 
+// signinLimits are the longest email address and password that Fetch Accounts accepts.
+export const signinLimits = { emailMax: 254, passwordMax: 256 } as const
 export const supportLimits = { subjectMin: 5, subjectMax: 120, messageMax: 2000, refMin: 16, refMax: 64 } as const
 // searchLimits bound a search in characters, counted as Unicode code points.
 export const searchLimits = { searchMin: 2, searchMax: 40 } as const

@@ -1,9 +1,11 @@
 // The service lock is not held while another service is called: one test
-// keeps Inventory waiting and checks what Orders still does meanwhile.
+// keeps Inventory waiting and checks what Orders still does meanwhile, and one
+// checks that the work outside the lock obeys the context it is given.
 
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -108,5 +110,64 @@ func TestServiceCallsReleaseLock(t *testing.T) {
 	}
 	if count != seeded+1 {
 		t.Fatalf("%d orders of cust-003, want one more than the seed", count)
+	}
+}
+
+// The work that a service does outside its lock runs under the context that
+// outside hands over: when that one has ended, the request is refused and no
+// other service is called.
+func TestOutsideContextReachesTheCall(t *testing.T) {
+	t.Parallel()
+	ended := func(outside func(context.Context, func(context.Context))) func(context.Context, func(context.Context)) {
+		return func(ctx context.Context, call func(context.Context)) {
+			done, cancel := context.WithCancel(ctx)
+			cancel()
+			outside(done, call)
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		request fixture
+		status  int
+	}{
+		{"orders", fixture{method: "GET", path: "/orders/quote?merchant=MER-001", subject: "cust-003", roles: "CUSTOMER"}, http.StatusServiceUnavailable},
+		{"support", fixture{method: "POST", path: "/support/tickets", body: `{"subject":"Delivery question","message":"Where is it?","order":"ORD-1001"}`, subject: "cust-001", roles: "CUSTOMER"}, http.StatusServiceUnavailable},
+		{"reports", fixture{method: "GET", path: "/reports/summary", subject: "admin-01", roles: "OPERATIONS"}, http.StatusServiceUnavailable},
+		{"accounts", fixture{method: "POST", path: "/accounts/login", body: `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`}, 499},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls.Add(1) }))
+			t.Cleanup(server.Close)
+			cfg := Config{Name: c.name, Keys: testKeys(c.name)}
+			switch callee, _ := Callee(c.name); callee {
+			case "inventory":
+				cfg.InventoryURL = server.URL
+			case "orders":
+				cfg.OrdersURL = server.URL
+			}
+			var s *Service
+			if c.name == "accounts" {
+				s, _, _ = accountService(t)
+			} else {
+				s = newService(t, cfg)
+			}
+			switch d := s.data.(type) {
+			case *orders:
+				d.outside = ended(d.outside)
+			case *support:
+				d.outside = ended(d.outside)
+			case *reports:
+				d.outside = ended(d.outside)
+			case *accounts:
+				d.outside = ended(d.outside)
+			default:
+				t.Fatalf("%s data is %T", c.name, s.data)
+			}
+			if w := serviceRequest(s, c.request); w.Code != c.status || calls.Load() != 0 {
+				t.Fatalf("%d %s after %d calls, want %d and no call", w.Code, w.Body, calls.Load(), c.status)
+			}
+		})
 	}
 }

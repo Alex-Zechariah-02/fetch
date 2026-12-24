@@ -130,7 +130,7 @@ var errReplaced = errors.New("a reset replaced the data")
 // replaced the data while the call ran.
 func (d *orders) outsideCtx(ctx context.Context, call func(context.Context)) error {
 	epoch := d.epoch
-	d.outside(ctx, func() { call(ctx) })
+	d.outside(ctx, call)
 	if d.epoch != epoch {
 		return errReplaced
 	}

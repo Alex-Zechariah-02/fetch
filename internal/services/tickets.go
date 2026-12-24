@@ -98,7 +98,7 @@ func (d *support) list(r *http.Request, subject string) result {
 
 func (d *support) outsideCtx(ctx context.Context, call func(context.Context)) error {
 	epoch := d.epoch
-	d.outside(ctx, func() { call(ctx) })
+	d.outside(ctx, call)
 	if d.epoch != epoch {
 		return errReplaced
 	}

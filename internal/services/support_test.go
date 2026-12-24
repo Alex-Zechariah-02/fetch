@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -162,16 +160,9 @@ func TestSupportBounds(t *testing.T) {
 // handler accepts.
 func TestSupportContractDeclaresStatus(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", "openapi", "support.openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, queue, found := strings.Cut(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n  /support/queue:\n")
-	queue, _, _ = strings.Cut(queue, "\n  /")
-	for _, want := range []string{" in: query\n          name: status\n", "- open\n", "- answered\n", "- resolved\n"} {
-		if !found || !strings.Contains(queue, want) {
-			t.Errorf("the /support/queue contract lacks %q", want)
-		}
+	status, found := readOperation(t, "support", "get", "/support/queue").queries()["status"]
+	if want := []string{ticketOpen, ticketAnswered, ticketResolved}; !found || !sameSet(status.Schema.Enum, want) {
+		t.Errorf("the /support/queue contract declares the statuses %q, want %q", status.Schema.Enum, want)
 	}
 }
 
@@ -212,9 +203,9 @@ func TestSupportTicketResetDuringOrderCheck(t *testing.T) {
 	release, unblock := context.WithCancel(context.Background())
 	defer unblock()
 	outside := d.outside
-	d.outside = func(ctx context.Context, call func()) {
-		outside(ctx, func() {
-			call()
+	d.outside = func(ctx context.Context, call func(context.Context)) {
+		outside(ctx, func(ctx context.Context) {
+			call(ctx)
 			close(started)
 			<-release.Done()
 		})

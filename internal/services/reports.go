@@ -24,7 +24,7 @@ import (
 type reports struct {
 	orders *serviceClient
 	// outside runs the reads from Orders without the service lock.
-	outside func(context.Context, func())
+	outside func(context.Context, func(context.Context))
 	log     *slog.Logger
 }
 
@@ -103,10 +103,6 @@ type reportCount struct {
 	Revenue int64 `json:"revenue_sen"`
 }
 
-func (d *reports) outsideCtx(ctx context.Context, call func(context.Context)) {
-	d.outside(ctx, func() { call(ctx) })
-}
-
 func (d *reports) handle(r *http.Request, body []byte) result {
 	if r.Method != http.MethodGet {
 		return notFound()
@@ -153,7 +149,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 		return order.Status != orderCancelled && !order.CreatedAt.Before(from) && order.CreatedAt.Before(to.AddDate(0, 0, 1)) && (merchantID == "" || order.Merchant == merchantID)
 	}
 	var selected []Order
-	d.outsideCtx(r.Context(), func(ctx context.Context) { selected, err = d.load(ctx, keep) })
+	d.outside(r.Context(), func(ctx context.Context) { selected, err = d.load(ctx, keep) })
 	if err != nil {
 		// A caller that went away is not an Orders outage; the receipt says which.
 		if r.Context().Err() != nil {
