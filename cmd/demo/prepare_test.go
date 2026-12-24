@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,6 +52,7 @@ func setupAdmin(t *testing.T, mode string, status int) *setupCalls {
 			w.Header().Set("ETag", `"r1"`)
 			encodeAnswer(t, w, map[string]any{"id": 1, "origin": "genesis", "document": denyAll(baselinePolicy(resolved))})
 		case "POST /admin/candidates":
+			readBody(t, r)
 			w.WriteHeader(http.StatusCreated)
 			writeAnswer(t, w, `{"candidate":{"id":7,"checksum":"c"}}`)
 		case "POST /admin/provisional":
@@ -112,6 +114,15 @@ func TestPrepareNamesRecoveryForHalfMadeState(t *testing.T) {
 	err := prepare([]string{"-certs", state})
 	if err == nil || !errors.Is(err, errUnavailable) {
 		t.Fatalf("prepare on a half-made gateway state: %v", err)
+	}
+}
+
+// readBody takes a policy before the answer: Windows can reset a connection
+// that the server closes while part of the request is still unread.
+func readBody(t *testing.T, r *http.Request) {
+	t.Helper()
+	if _, err := io.Copy(io.Discard, r.Body); err != nil {
+		t.Errorf("read the test request: %v", err)
 	}
 }
 

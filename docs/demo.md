@@ -35,6 +35,8 @@ go run ./cmd/demo up
 ### An earlier setup
 
 - `up` refuses a `state/` folder that is not this demonstration's state, such as one left by an earlier setup, before building, and moves or deletes nothing in it.
+- An interrupted `up -fresh` can leave `.state.earlier`, `.state.failed` or a `.deleted` folder beside `state/`. The next `up` settles them only when `state/` and each folder it would move or delete is this launcher's: its `demo.json` names this `state/`, or, without a `demo.json`, it holds only files that the launcher and its programs write. Otherwise `up` names the folder, refuses to start and changes nothing.
+- A run without a gateway, or with `-role fetch`, refuses in the same way when its run folder, or the `.old` or `.new` folder beside it, is not one a run made.
 - `up -fresh` replaces an identified earlier setup after asking for the new password.
 
 ### Addresses

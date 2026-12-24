@@ -67,6 +67,7 @@ func fakeAdmin(t *testing.T, status string) (*adminClient, *[]string) {
 		changes = append(changes, route)
 		switch route {
 		case "POST /admin/candidates":
+			readBody(t, r)
 			w.WriteHeader(http.StatusCreated)
 			writeAnswer(t, w, `{"candidate":{"id":7,"checksum":"c"}}`)
 		case "POST /admin/provisional":

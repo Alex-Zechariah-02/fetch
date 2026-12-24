@@ -227,15 +227,7 @@ func prepareFolder(dir string, files map[string][]byte) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("another run is using %s: %w", dir, err)
 	}
-	// Only a folder such a run made, which holds its secret and signing
-	// settings, is replaced; anything else in its place is left alone.
-	if _, err := os.Stat(dir); err == nil {
-		for _, name := range []string{secretFile, signingFile} {
-			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-				return nil, errors.Join(fmt.Errorf("not replacing %s: it is not a folder this command made", dir), lock.Close())
-			}
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := checkRun(dir); err != nil {
 		return nil, errors.Join(err, lock.Close())
 	}
 	if err := replaceFolder(dir, func(staged string) error {

@@ -91,6 +91,12 @@ func (e *rebindable) Unwrap() error { return e.cause }
 // checkDemo refuses dir unless it is the identified demonstration directory
 // setup made, with the settings and service secret it last bound.
 func checkDemo(dir string) error {
+	return checkMade(dir, dir)
+}
+
+// checkMade refuses dir unless setup made it at state, where it may no longer
+// be, with the settings and service secret it last bound.
+func checkMade(dir, state string) error {
 	if err := checkFiles(dir); err != nil {
 		return err
 	}
@@ -106,15 +112,20 @@ func checkDemo(dir string) error {
 	if err != nil {
 		return err
 	}
+	var changed error
 	switch {
-	case identity.Format != identityFormat || identity.Directory != dir:
+	case identity.Format != identityFormat || identity.Directory != state:
 		return fmt.Errorf("%s was made for %s, not this directory; refusing the operation", identityFile, identity.Directory)
 	case identity.Config != config:
-		return &rebindable{cause: classify(errConfigChanged, fmt.Errorf("%s changed since setup or the last demo key change", configFile)), dir: dir}
+		changed = classify(errConfigChanged, fmt.Errorf("%s changed since setup or the last demo key change", configFile))
 	case identity.SecretDigest != secret:
-		return &rebindable{cause: errSecretChanged, dir: dir}
+		changed = errSecretChanged
 	}
-	return nil
+	if changed != nil && dir == state {
+		// demo rebind takes a deployment only where it was made.
+		return &rebindable{cause: changed, dir: dir}
+	}
+	return changed
 }
 
 // linkedEntry refuses a demonstration directory entry that is a link.
@@ -251,50 +262,4 @@ func lockDemo(dir string) (*os.File, error) {
 		return nil, fmt.Errorf("%w is changing %s: %w", errDemoLock, dir, err)
 	}
 	return lock, nil
-}
-
-func checkEarlierDemo(dir string) error {
-	for _, name := range []string{identityFile, configFile, legacySecret} {
-		info, err := os.Lstat(filepath.Join(dir, name))
-		if err != nil || !info.Mode().IsRegular() {
-			return errors.New("earlier demo identity requires regular owned files")
-		}
-	}
-	if _, err := os.Lstat(filepath.Join(dir, legacyConfig)); err == nil {
-		return errors.New("earlier Caddy state is not an identified native demo")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("checking for earlier Caddy state: %w", err)
-	}
-	var identity struct {
-		Format    string `json:"format"`
-		Directory string `json:"directory"`
-		Config    string `json:"config_sha256"`
-		Secret    string `json:"fixture_secret_sha256"`
-	}
-	if err := decodeRecord(filepath.Join(dir, identityFile), &identity); err != nil {
-		return fmt.Errorf("invalid earlier demo identity: %w", err)
-	}
-	config, err := demoDigest(filepath.Join(dir, configFile))
-	if err != nil {
-		return err
-	}
-	secret, err := demoDigest(filepath.Join(dir, legacySecret))
-	if err != nil {
-		return err
-	}
-	if identity.Format != "gateway-demo-1" || identity.Directory != dir || identity.Config != config || identity.Secret != secret {
-		return errors.New("earlier demo binding does not match")
-	}
-	data, err := os.ReadFile(filepath.Join(dir, configFile))
-	if err != nil {
-		return err
-	}
-	var native struct {
-		Version int `json:"version"`
-	}
-	// Only the native configuration format version 1 is read here; another version is refused.
-	if json.Unmarshal(data, &native) != nil || native.Version != 1 {
-		return errors.New("earlier configuration is not native version 1")
-	}
-	return nil
 }

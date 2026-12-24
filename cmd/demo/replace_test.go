@@ -38,6 +38,15 @@ func deployed(t *testing.T, state, text string) {
 	}
 }
 
+// moved makes a deployment at state and moves it to dir, as the launcher does.
+func moved(t *testing.T, state, dir, text string) {
+	t.Helper()
+	deployed(t, state, text)
+	if err := os.Rename(state, dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // holds fails unless dir's audit log is text; an empty text means no folder.
 func holds(t *testing.T, dir, text string) {
 	t.Helper()
@@ -96,11 +105,11 @@ func TestFreshGivesTheEarlierStateBack(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			state := filepath.Join(t.TempDir(), "state")
-			deployed(t, state, "earlier")
 			if test.failed != "" {
 				// An earlier start that failed too must not keep this one from going back.
-				deployed(t, failedState(state), "older")
+				moved(t, state, failedState(state), "older")
 			}
+			deployed(t, state, "earlier")
 			host := freshHost(t, state, func(context.Context, builtPrograms, func()) error { return failure })
 			if test.created != nil {
 				host.create = func(context.Context, builtPrograms, io.Writer) error { return test.created }
@@ -199,7 +208,7 @@ func TestSettleFinishesAnInterruptedDeletion(t *testing.T) {
 			state := filepath.Join(home, "state")
 			deployed(t, state, "new")
 			left := filepath.Join(home, "."+base+".deleted")
-			inner := filepath.Join(left, "logs")
+			inner := filepath.Join(left, "archive")
 			key := filepath.Join(inner, assertionKeyFile)
 			if err := errors.Join(os.MkdirAll(inner, 0o700), os.WriteFile(key, []byte("key"), 0o600)); err != nil {
 				t.Fatal(err)
@@ -250,7 +259,7 @@ func TestEveryStartNamesAFailedDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A crash between the two renames of the settling leaves these two folders.
-	deployed(t, failedState(state), "new")
+	moved(t, state, failedState(state), "new")
 	for _, start := range []string{"the first start", "the second start"} {
 		var out strings.Builder
 		if err := settle(state, func(line string) { out.WriteString(line) }); err != nil {

@@ -69,15 +69,25 @@ func replaceFile(path string, data []byte) (err error) {
 	return nil
 }
 
+// stagedFolder is the sibling name under which replaceFolder fills the new target.
+func stagedFolder(target string) string {
+	return filepath.Join(filepath.Dir(target), "."+filepath.Base(target)+".new")
+}
+
+// asideFolder is the sibling name under which replaceFolder keeps the old
+// target until the new one is in place.
+func asideFolder(target string) string {
+	return filepath.Join(filepath.Dir(target), "."+filepath.Base(target)+".old")
+}
+
 // replaceFolder fills a staging folder beside target and swaps it into
 // place. The old target stays until the swap succeeds; a run stopped between
 // the two renames leaves the folder aside for the next run to restore. Two
 // callers on one target at the same time are not safe.
 func replaceFolder(target string, fill func(staged string) error) (err error) {
 	parent := filepath.Dir(target)
-	base := filepath.Base(target)
-	staging := filepath.Join(parent, "."+base+".new")
-	aside := filepath.Join(parent, "."+base+".old")
+	staging := stagedFolder(target)
+	aside := asideFolder(target)
 
 	if _, err := os.Lstat(aside); err == nil {
 		if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {

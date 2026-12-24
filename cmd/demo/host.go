@@ -68,8 +68,6 @@ func localHost(home string, direct bool, addresses []string, input *bufio.Reader
 	}
 }
 
-var errForeignState = errors.New("is not this demonstration's state")
-
 // inspect reports whether the next start creates the deployment; a reused
 // deployment must match this run. A folder that is not this demonstration's
 // state, such as an earlier setup's, is refused and left as it is.
