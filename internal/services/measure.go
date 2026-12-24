@@ -38,16 +38,16 @@ const (
 const keyLife = 24 * time.Hour
 
 // arrivals remembers keys in the order they came, so that the oldest can be
-// forgotten once older than life. A limit of zero remembers nothing. The
-// oldest held key is keys[head]; the slice is compacted once half of it is
-// forgotten, so forgetting costs no shift and the memory shrinks with it.
+// forgotten once older than life. The oldest held key is keys[head]; the
+// slice is compacted once half of it is forgotten, so forgetting costs no
+// shift and the memory shrinks with it.
 type arrivals struct {
 	keys     []arrival
 	head     int
 	limit    int
 	life     time.Duration
 	bytes    int // the sizes of the held keys' answers
-	maxBytes int // zero sets no bound on bytes
+	maxBytes int
 }
 
 type arrival struct {
@@ -72,9 +72,6 @@ func (w *arrivals) held() int { return len(w.keys) - w.head }
 // add notes key, whose answer takes size bytes, arrived at now, and returns
 // the keys now to be forgotten.
 func (w *arrivals) add(key string, size int, now time.Time) []string {
-	if w.limit == 0 {
-		return nil
-	}
 	w.keys = append(w.keys, arrival{key, now, size})
 	w.bytes += size
 	return w.expire(now, 0)
@@ -84,16 +81,13 @@ func (w *arrivals) add(key string, size int, now time.Time) []string {
 // the limit are held, and then the oldest while admitting size bytes would
 // exceed maxBytes, each only when older than life.
 func (w *arrivals) expire(now time.Time, size int) []string {
-	if w.limit == 0 {
-		return nil
-	}
 	var oldest []string
 	if w.held() >= 2*w.limit && now.Sub(w.keys[w.head+w.limit-1].at) >= w.life {
 		for range w.limit {
 			oldest = append(oldest, w.forget())
 		}
 	}
-	for w.maxBytes > 0 && w.held() > 0 && w.bytes+size > w.maxBytes && now.Sub(w.keys[w.head].at) >= w.life {
+	for w.held() > 0 && w.bytes+size > w.maxBytes && now.Sub(w.keys[w.head].at) >= w.life {
 		oldest = append(oldest, w.forget())
 	}
 	if w.head > 0 && w.head >= len(w.keys)/2 {
@@ -115,7 +109,7 @@ func (w *arrivals) forget() string {
 // none old enough to forget: a new key is refused rather than an unexpired
 // one forgotten.
 func (w *arrivals) full() bool {
-	return w.limit > 0 && (w.held() >= 4*w.limit || w.maxBytes > 0 && w.bytes >= w.maxBytes)
+	return w.held() >= 4*w.limit || w.bytes >= w.maxBytes
 }
 
 func (d *orders) retention() int {

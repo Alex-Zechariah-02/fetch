@@ -5,47 +5,41 @@
 package services
 
 import (
-	"log/slog"
+	"errors"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-	"time"
+	"testing/synctest"
 )
 
 func TestFailedBindStartsNoReconcile(t *testing.T) {
 	t.Parallel()
-	var calls atomic.Int32
-	called := make(chan struct{}, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/internal/reservations/reconcile" {
-			calls.Add(1)
-			select {
-			case called <- struct{}{}:
-			default:
-			}
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(server.Close)
-	service, err := New(t.Context(), Config{Name: "orders", Keys: newSecrets().keys("orders"), InventoryURL: server.URL, Log: slog.New(slog.DiscardHandler)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(service.close)
+	// The occupied listener opens outside the bubble: it holds a real
+	// address that the in-bubble Bind must fail to take.
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer taken.Close()
-	if _, err := Bind(service, taken.Addr().String(), "127.0.0.1:0", Ingress{}); err == nil {
-		t.Fatal("Bind on an address another listener holds succeeded")
-	}
-	service.close()
-	select {
-	case <-called:
-		t.Fatalf("a service that never served asked Inventory to reconcile %d times", calls.Load())
-	case <-time.After(time.Second):
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		service := newService(t, Config{Name: "orders", Keys: newSecrets().keys("orders"), InventoryURL: unusedOrders})
+		d, ok := service.data.(*orders)
+		if !ok {
+			t.Fatalf("orders data is %T", service.data)
+		}
+		d.inventory.http.Transport = atOnce(func(*http.Request) (*http.Response, error) {
+			calls.Add(1)
+			return nil, errors.New("no Inventory in this test")
+		})
+		if _, err := Bind(service, taken.Addr().String(), "127.0.0.1:0", Ingress{}); err == nil {
+			t.Fatal("Bind on an address another listener holds succeeded")
+		}
+		synctest.Wait()
+		service.close()
+		if n := calls.Load(); n != 0 {
+			t.Fatalf("a service that never served asked Inventory to reconcile %d times", n)
+		}
+	})
 }

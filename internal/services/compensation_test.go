@@ -12,8 +12,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+// atOnce is an Inventory transport that answers every call at once, so a
+// synctest bubble's clock never waits on a real connection.
+type atOnce func(*http.Request) (*http.Response, error)
+
+func (f atOnce) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestCompensationReachesEveryPendingRelease(t *testing.T) {
 	t.Parallel()
@@ -73,36 +80,38 @@ func TestCompensationTurnWithNothingPending(t *testing.T) {
 
 func TestCompensationDrainsMultipleBatchesWithoutBackoff(t *testing.T) {
 	t.Parallel()
-	total := int64(69)
-	done := make(chan struct{})
-	var count atomic.Int64
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
+	synctest.Test(t, func(t *testing.T) {
+		// releaseWorkers + 5 keys force a second wave, which only a freed
+		// slot's signal may start: the idle tick would be a fake-time wait.
+		total := int64(releaseWorkers + 5)
+		done := make(chan struct{})
+		var count atomic.Int64
+		s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+		d, ok := s.data.(*orders)
+		if !ok {
+			t.Fatalf("orders data is %T", s.data)
 		}
-		if count.Add(1) == total {
-			close(done)
+		d.inventory.http.Transport = atOnce(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodDelete && count.Add(1) == total {
+				close(done)
+			}
+			return held(r), nil
+		})
+		started := time.Now()
+		d.locked(func() {
+			for i := range int(total) {
+				d.pend(fmt.Sprintf("key-%03d", i))
+			}
+		})
+		select {
+		case <-done:
+		case <-time.After(1500 * time.Millisecond):
+			t.Fatalf("drained only %d of %d successful releases; successful batches must not wait", count.Load(), total)
 		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(server.Close)
-	s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: server.URL})
-	d, ok := s.data.(*orders)
-	if !ok {
-		t.Fatalf("orders data is %T", s.data)
-	}
-	started := time.Now()
-	d.locked(func() {
-		for i := range int(total) {
-			d.pend(fmt.Sprintf("key-%03d", i))
+		if elapsed := time.Since(started); elapsed >= releaseTick {
+			t.Fatalf("%d releases took %v: the second wave waited on the idle tick", total, elapsed)
 		}
 	})
-	select {
-	case <-done:
-	case <-time.After(1500 * time.Millisecond):
-		t.Fatalf("drained only %d of %d successful releases in %v; successful batches must not wait", count.Load(), total, time.Since(started))
-	}
 }
 
 // Pending releases overlap: a worker that ran them one after another could
@@ -169,7 +178,7 @@ func TestFailedKeyRejoinsSnapshot(t *testing.T) {
 	var refused atomic.Int64
 	d, released := releaseServer(t, func(w http.ResponseWriter, _ *http.Request, key string) bool {
 		// Both calls of the first try are refused, so only a second try releases it.
-		if key == "flaky" && refused.Add(1) <= 2 {
+		if key == "flaky" && refused.Add(1) <= releaseCalls {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return false
 		}

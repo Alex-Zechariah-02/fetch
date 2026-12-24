@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +62,15 @@ func TestReportsContractAndLiveOrders(t *testing.T) {
 		return result.Orders, result.Revenue
 	}
 	before, revenue := read()
+	// Without dates the window is the 90 days ending today; it must hold
+	// every seed order, so the seed can never outgrow it silently.
+	w = serviceRequest(reportService, fixture{method: "GET", path: "/reports/summary", subject: "ops-01", roles: "OPERATIONS"})
+	var quarter struct {
+		Orders int `json:"orders"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &quarter) != nil || quarter.Orders != before {
+		t.Fatalf("default window holds %d orders, the seed window %d", quarter.Orders, before)
+	}
 	w = serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: "reports-live-checkout"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("live order: %d %s", w.Code, w.Body)
@@ -90,8 +102,9 @@ func TestReportsRecordCallerCancellation(t *testing.T) {
 	if outage.Code != http.StatusServiceUnavailable || !strings.Contains(outage.Body.String(), "orders_unavailable") {
 		t.Fatalf("Orders outage: %d %s", outage.Code, outage.Body)
 	}
+	list, _ := controlReceipts(t, reportService)
 	statuses := []int{}
-	for _, receipt := range reportService.recent.receipts {
+	for _, receipt := range list {
 		statuses = append(statuses, receipt.Status)
 	}
 	if !slices.Equal(statuses, []int{499, http.StatusServiceUnavailable}) {
@@ -126,5 +139,29 @@ func TestPlatformReportsHonorGatewayPermission(t *testing.T) {
 		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.Merchant != owner.merchant {
 			t.Fatal("merchant report did not retain store ownership")
 		}
+	}
+}
+
+// The top-items report's default page is the contract's own fact: the value
+// the service uses must be the default the contract publishes.
+func TestTopItemsDefaultIsPublished(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("..", "..", "openapi", "reports.openapi.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, block, found := strings.Cut(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n  /reports/top-items:\n    get:\n")
+	if !found {
+		t.Fatal("the reports contract names no GET /reports/top-items")
+	}
+	published := ""
+	for _, item := range parameterItem.Split(block[:sectionEnd(block, 4)], -1)[1:] {
+		if name := parameterName.FindStringSubmatch(item); name != nil && name[1] == "limit" {
+			_, after, _ := strings.Cut(item, "\n            default: ")
+			published, _, _ = strings.Cut(after, "\n")
+		}
+	}
+	if published != strconv.Itoa(topItems) {
+		t.Fatalf("the contract publishes a default limit of %q; the service's is %d", published, topItems)
 	}
 }

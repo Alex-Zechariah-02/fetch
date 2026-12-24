@@ -9,8 +9,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -144,41 +146,35 @@ func TestOrdersReconcilesInventoryAtStart(t *testing.T) {
 
 func TestOrdersReconcileRetriesUntilOK(t *testing.T) {
 	t.Parallel()
-	secrets := newSecrets()
-	var calls atomic.Int32
-	called := make(chan struct{}, 8)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/internal/reservations/reconcile" {
-			w.WriteHeader(http.StatusNotFound)
-			return
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		service := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+		d, ok := service.data.(*orders)
+		if !ok {
+			t.Fatalf("orders data is %T", service.data)
 		}
-		count := calls.Add(1)
-		select {
-		case called <- struct{}{}:
-		default:
+		d.inventory.http.Transport = atOnce(func(r *http.Request) (*http.Response, error) {
+			status := http.StatusNotFound
+			if r.Method == http.MethodPost && r.URL.Path == reconcilePath {
+				if calls.Add(1) < 3 {
+					status = http.StatusServiceUnavailable
+				} else {
+					status = http.StatusOK
+				}
+			}
+			return &http.Response{
+				StatusCode: status,
+				Header:     http.Header{},
+				Request:    r,
+				Body:       io.NopCloser(strings.NewReader("{}")),
+			}, nil
+		})
+		service.start()
+		synctest.Sleep(10 * maxReleaseDelay)
+		if got := calls.Load(); got != 3 {
+			t.Fatalf("reconcile calls: got %d, want 3", got)
 		}
-		if count < 3 {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(server.Close)
-	service := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
-	service.start()
-	timeout := time.After(10 * time.Second)
-	for range 3 {
-		select {
-		case <-called:
-		case <-timeout:
-			t.Fatalf("reconcile calls: got %d, want 3", calls.Load())
-		}
-	}
-	select {
-	case <-called:
-		t.Fatal("reconciliation continued after its 200 answer")
-	case <-time.After(2 * time.Second):
-	}
+	})
 }
 
 func TestOrdersCloseStopsReconciliation(t *testing.T) {
@@ -218,5 +214,18 @@ func TestOrdersCloseStopsReconciliation(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("close did not return within 2 s")
+	}
+}
+
+func TestOwnerFormat(t *testing.T) {
+	t.Parallel()
+	if !validOwner(randomID()) {
+		t.Fatal("randomID does not make a valid owner")
+	}
+	if validOwner(strings.Repeat("a", 33)) {
+		t.Fatal("a longer owner is valid")
+	}
+	if validOwner(strings.Repeat("A", 32)) {
+		t.Fatal("an owner in capitals is valid")
 	}
 }

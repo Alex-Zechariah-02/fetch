@@ -100,18 +100,20 @@ func permitted(caller, method, path string) bool {
 // where a "*" stands for one ID.
 type grant struct {
 	caller, method, path string
+	// maxBytes is the largest body the call decodes.
+	maxBytes int
 }
 
 // grants is the one table of internal calls each caller may make.
 func grants() []grant {
 	return []grant{
-		{"orders", http.MethodPost, reservationsPath},
-		{"orders", http.MethodDelete, reservationPrefix + "*"},
-		{"orders", http.MethodPost, reservationPrefix + "*" + commitSuffix},
-		{"orders", http.MethodPost, reconcilePath},
-		{"orders", http.MethodGet, merchantPrefix + "*"},
-		{"reports", http.MethodGet, internalOrders},
-		{"support", http.MethodGet, orderPath + "*"},
+		{"orders", http.MethodPost, reservationsPath, reservationBody},
+		{"orders", http.MethodDelete, reservationPrefix + "*", 0},
+		{"orders", http.MethodPost, reservationPrefix + "*" + commitSuffix, 0},
+		{"orders", http.MethodPost, reconcilePath, orderBody},
+		{"orders", http.MethodGet, merchantPrefix + "*", 0},
+		{"reports", http.MethodGet, internalOrders, 0},
+		{"support", http.MethodGet, orderPath + "*", 0},
 	}
 }
 

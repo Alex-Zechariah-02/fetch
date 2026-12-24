@@ -41,6 +41,8 @@ var errOrdersFailed = errors.New("orders answered without a valid page")
 const (
 	maxReportOrders = 20000
 	ordersTimeout   = 4 * time.Second
+	// topItems is the published default page of the top-items report.
+	topItems = 20
 )
 
 // load reads every order from Orders and keeps those keep accepts.
@@ -135,7 +137,7 @@ func (d *reports) handle(r *http.Request, body []byte) result {
 	if from.After(to) {
 		return invalidQuery()
 	}
-	limit, _, ok := pagination(q, defaultPage)
+	limit, _, ok := pagination(q, topItems)
 	if !ok {
 		return invalidQuery()
 	}

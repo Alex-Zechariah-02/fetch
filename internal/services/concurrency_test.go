@@ -5,6 +5,7 @@
 package services
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -162,32 +163,84 @@ func TestConcurrentWalletAndRiderClaims(t *testing.T) {
 }
 
 func TestCancelAcceptRace(t *testing.T) {
-	for range 15 {
-		_, orderService := newCommerce(t)
+	for i := range 15 {
+		secrets := newSecrets()
+		inventory := newService(t, Config{Name: "inventory", Keys: secrets.keys("inventory")})
+		// The stand-in Inventory holds each release until answer closes.
+		calls := make(chan string, 4)
+		answer := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			key, found := strings.CutPrefix(r.URL.Path, reservationPrefix)
+			if r.Method == http.MethodDelete && found {
+				calls <- key
+				select {
+				case <-answer:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			inventory.ServeHTTP(w, r)
+		}))
+		t.Cleanup(server.Close)
+		orderService := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
 		w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER"})
 		if w.Code != http.StatusCreated {
 			t.Fatalf("race order checkout: %d %s", w.Code, w.Body)
 		}
-		statuses := make([]int, 2)
-		together(func() {
-			statuses[0] = serviceRequest(orderService, fixture{method: "POST", path: "/orders/cancel/ORD-1005", subject: "cust-003", roles: "CUSTOMER"}).Code
-		}, func() {
-			statuses[1] = serviceRequest(orderService, fixture{method: "POST", path: "/orders/accept/ORD-1005", subject: "merchant-005", roles: "MERCHANT"}).Code
-		})
-		if !(statuses[0] == http.StatusOK && statuses[1] == http.StatusConflict || statuses[0] == http.StatusConflict && statuses[1] == http.StatusOK) {
-			t.Fatalf("cancel/accept race: %v", statuses)
-		}
-		data, ok := orderService.data.(*orders)
-		if !ok {
-			t.Fatalf("orders data is %T", orderService.data)
-		}
-		order := data.find("ORD-1005")
-		if statuses[0] == http.StatusOK {
-			if order.Status != "cancelled" || data.wallets["cust-003"] != walletSeed {
-				t.Fatalf("cancel won: status %q, wallet %d", order.Status, data.wallets["cust-003"])
+		want := orderCancelled
+		if i%2 == 0 {
+			// The cancel commits while the stand-in holds its release, so the
+			// accept lands in the gap and must meet the cancelled order.
+			answered := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				answered <- serviceRequest(orderService, fixture{method: "POST", path: "/orders/cancel/ORD-1005", subject: "cust-003", roles: "CUSTOMER"})
+			}()
+			select {
+			case <-calls:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the cancellation never called Inventory")
 			}
-		} else if order.Status != "accepted" || data.wallets["cust-003"] != walletSeed-order.Total {
-			t.Fatalf("accept won: status %q, wallet %d", order.Status, data.wallets["cust-003"])
+			if w := serviceRequest(orderService, fixture{method: "POST", path: "/orders/accept/ORD-1005", subject: "merchant-005", roles: "MERCHANT"}); w.Code != http.StatusConflict {
+				t.Fatalf("accept in the cancellation's gap: %d %s", w.Code, w.Body)
+			}
+			close(answer)
+			select {
+			case w = <-answered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the cancellation never answered")
+			}
+			if w.Code != http.StatusOK {
+				t.Fatalf("released cancellation: %d %s", w.Code, w.Body)
+			}
+		} else {
+			if w := serviceRequest(orderService, fixture{method: "POST", path: "/orders/accept/ORD-1005", subject: "merchant-005", roles: "MERCHANT"}); w.Code != http.StatusOK {
+				t.Fatalf("accept first: %d %s", w.Code, w.Body)
+			}
+			if w := serviceRequest(orderService, fixture{method: "POST", path: "/orders/cancel/ORD-1005", subject: "cust-003", roles: "CUSTOMER"}); w.Code != http.StatusConflict {
+				t.Fatalf("cancel after the accept: %d %s", w.Code, w.Body)
+			}
+			want = orderAccepted
+		}
+		w = serviceRequest(orderService, fixture{method: "GET", path: "/orders/detail/ORD-1005", subject: "cust-003", roles: "CUSTOMER"})
+		var detail struct {
+			Order Order `json:"order"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &detail) != nil {
+			t.Fatalf("race order detail: %d %s", w.Code, w.Body)
+		}
+		w = serviceRequest(orderService, fixture{method: "GET", path: "/orders/wallet", subject: "cust-003", roles: "CUSTOMER"})
+		var wallet struct {
+			Balance int64 `json:"balance_sen"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &wallet) != nil {
+			t.Fatalf("race wallet: %d %s", w.Code, w.Body)
+		}
+		balance := int64(walletSeed)
+		if want == orderAccepted {
+			balance -= detail.Order.Total
+		}
+		if detail.Order.Status != want || wallet.Balance != balance {
+			t.Fatalf("cancel/accept race: status %q want %q, balance %d want %d", detail.Order.Status, want, wallet.Balance, balance)
 		}
 	}
 }

@@ -69,9 +69,7 @@ func (s *Service) classify(r *http.Request) classification {
 	caller, known := s.caller(r)
 	// Calls between services carry the caller's key, not an assertion. The
 	// signature is checked before the service lock is taken.
-	// Signing in needs no assertion: the demo commands sign in at Accounts
-	// directly, and the account comes from the password, not the gateway.
-	login := s.name == "accounts" && r.URL.Path == "/accounts/login"
+	login := s.name == "accounts" && r.URL.Path == loginPath
 	verdict := refusalNone
 	switch {
 	case internal && !known:

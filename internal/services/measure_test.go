@@ -79,8 +79,13 @@ func TestReceiptsKeepNewest(t *testing.T) {
 		t.Fatalf("reset: %d %s", reset.Code, reset.Body)
 	}
 	serviceRequest(support, fixture{method: "GET", path: "/nowhere"})
-	if len(support.recent.receipts) != 1 || support.recent.receipts[0].Seq != 1 || support.recent.dropped != 0 {
-		t.Fatalf("after reset: %d receipts, first seq %d, dropped %d", len(support.recent.receipts), support.recent.receipts[0].Seq, support.recent.dropped)
+	list, dropped := controlReceipts(t, support)
+	if len(list) != 1 || list[0].Seq != 1 || dropped != 0 {
+		seq := -1
+		if len(list) != 0 {
+			seq = list[0].Seq
+		}
+		t.Fatalf("after reset: %d receipts, first seq %d, dropped %d", len(list), seq, dropped)
 	}
 }
 
@@ -103,6 +108,20 @@ func controlRequestWith(secret []byte, method, path string) *http.Request {
 	r := httptest.NewRequest(method, path, nil)
 	r.Header.Set("Authorization", "Bearer "+string(secret))
 	return r
+}
+
+// controlReceipts is the service's GET /receipts answer, decoded.
+func controlReceipts(t *testing.T, s *Service) ([]Receipt, int) {
+	t.Helper()
+	w := controlAnswer(s, http.MethodGet, "/receipts")
+	var got struct {
+		Receipts []Receipt `json:"receipts"`
+		Dropped  int       `json:"dropped"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("receipts: %d %s", w.Code, w.Body)
+	}
+	return got.Receipts, got.Dropped
 }
 
 // A measurement run keeps the seed orders and the newest placed ones and

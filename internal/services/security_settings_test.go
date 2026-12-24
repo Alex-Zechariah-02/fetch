@@ -142,6 +142,25 @@ func TestServiceSecuritySettings(t *testing.T) {
 	})
 }
 
+func TestUnusedSettingsAreRefused(t *testing.T) {
+	t.Parallel()
+	secrets := newSecrets()
+	for _, tc := range []struct {
+		name    string
+		cfg     Config
+		setting string
+	}{
+		{"inventory with InventoryURL", Config{Name: "inventory", Keys: secrets.keys("inventory"), InventoryURL: unusedOrders}, "InventoryURL"},
+		{"orders with OrdersURL", Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: unusedOrders, OrdersURL: unusedOrders}, "OrdersURL"},
+		{"support with SigningSettingsFile", Config{Name: "support", Keys: secrets.keys("support"), OrdersURL: unusedOrders, SigningSettingsFile: "signing.json"}, "SigningSettingsFile"},
+		{"reports with TrustedProxy and no protection", Config{Name: "reports", Keys: secrets.keys("reports"), OrdersURL: unusedOrders, TrustedProxy: "127.0.0.2"}, "TrustedProxy"},
+	} {
+		if _, err := New(t.Context(), tc.cfg); err == nil {
+			t.Errorf("%s: New accepted %s", tc.name, tc.setting)
+		}
+	}
+}
+
 func TestIngressSingleFileReloads(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()

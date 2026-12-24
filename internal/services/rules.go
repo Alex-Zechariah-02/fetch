@@ -20,6 +20,11 @@ func Roles() []string { return []string{"CUSTOMER", "MERCHANT", "RIDER", "SUPPOR
 // window is every operation's rate window.
 const window = 60 * time.Second
 
+// loginPath is the one path that needs no assertion, on Accounts only: the
+// demo commands sign in there directly, and the account comes from the
+// password, not the gateway.
+const loginPath = "/accounts/login"
+
 // Request body caps, shared by each handler and the operation table (so the
 // policy and the service agree): each fits its schema's fields at their
 // maxima in UTF-8, up to four bytes per code point.
@@ -97,20 +102,10 @@ func Operations() []guard.Operation {
 		op("support.ticket", "support", "GET", "/support/ticket/*", []string{"CUSTOMER", "SUPPORT"}, 60, 0, nil),
 		op("support.reply", "support", "POST", "/support/reply/*", []string{"CUSTOMER", "SUPPORT"}, 20, ticketBody, reply),
 		op("support.resolve", "support", "POST", "/support/resolve/*", support, 20, 0, nil),
-		op("accounts.login", "accounts", "POST", "/accounts/login", public, 10, loginBody, login),
+		op("accounts.login", "accounts", "POST", loginPath, public, 10, loginBody, login),
 		op("accounts.refresh", "accounts", "POST", "/accounts/refresh", all, 30, 0, nil),
 		op("accounts.me", "accounts", "GET", "/accounts/me", all, 60, 0, nil),
 	}
-}
-
-func operationsOf(api string) []guard.Operation {
-	var table []guard.Operation
-	for _, op := range Operations() {
-		if op.API == api {
-			table = append(table, op)
-		}
-	}
-	return table
 }
 
 // routes is every API's operation table, by API, read once. A service
@@ -142,15 +137,17 @@ func routed(api, method, path string) bool {
 	return false
 }
 
-// bodyLimit is the largest body any operation of api takes, and Inventory's
-// internal reservation (a checkout's lines); no read goes past it.
+// bodyLimit is the largest body any operation of api or any internal call
+// granted on it takes; no read goes past it.
 func bodyLimit(api string) int64 {
 	largest := 0
-	if api == "inventory" {
-		largest = orderBody
-	}
 	for _, op := range routes[api] {
 		largest = max(largest, op.MaxBytes)
+	}
+	for _, g := range grants() {
+		if callees()[g.caller] == api {
+			largest = max(largest, g.maxBytes)
+		}
 	}
 	return int64(largest)
 }

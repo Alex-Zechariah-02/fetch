@@ -93,13 +93,13 @@ func checkoutBusy() result {
 }
 
 func (d *orders) room(size int, now time.Time) bool {
-	if d.recent.maxBytes > 0 && size > d.recent.maxBytes {
+	if size > d.recent.maxBytes {
 		return false
 	}
 	for _, old := range d.recent.expire(now, size) {
 		delete(d.idempotency, old)
 	}
-	return !d.recent.full() && (d.recent.maxBytes == 0 || d.recent.bytes+size <= d.recent.maxBytes)
+	return !d.recent.full() && d.recent.bytes+size <= d.recent.maxBytes
 }
 
 func (d *orders) remember(keyed checkout, res result) result {
@@ -173,7 +173,7 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 			return inventoryUnavailable()
 		}
 		// Inventory refuses until this process's reconciliation names it the owner.
-		if status == http.StatusConflict && problem.Error == "owner_replaced" {
+		if status == http.StatusConflict && problem.Error == ownerReplaced {
 			return inventoryUnavailable()
 		}
 		return result{status: status, body: problem}

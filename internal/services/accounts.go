@@ -12,14 +12,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"os"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
-	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -116,17 +114,6 @@ func (d *accounts) reset() {
 }
 func (d *accounts) snapshot() any { return map[string]any{"users": d.users} }
 
-// maxOperatorFile bounds every settings, key and secret file a service
-// reads; the largest, a key set of a few keys, is a few KiB.
-const maxOperatorFile = 64 << 10
-
-// readBoundedFile reads an operator file of at most maxOperatorFile bytes:
-// a regular file (a FIFO or device would hang or never end), judged by check
-// when not nil.
-func readBoundedFile(path string, check func(os.FileInfo) error) ([]byte, error) {
-	return trusted.ReadBounded(path, maxOperatorFile, check)
-}
-
 // issue answers a sign-in or refresh with a new token for user. A token that
 // cannot be signed answers 503 and records the cause, which the caller never
 // sees. It reads no service data, so it runs outside the lock.
@@ -161,7 +148,7 @@ func (d *accounts) handle(r *http.Request, body []byte) result {
 	if _, ok := query(r); !ok {
 		return invalidQuery()
 	}
-	if r.URL.Path == "/accounts/login" && r.Method == http.MethodPost {
+	if r.URL.Path == loginPath && r.Method == http.MethodPost {
 		return d.login(r, body)
 	}
 	if r.URL.Path == "/accounts/refresh" && r.Method == http.MethodPost || r.URL.Path == "/accounts/me" && r.Method == http.MethodGet {

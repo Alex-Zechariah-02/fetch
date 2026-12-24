@@ -55,7 +55,7 @@ func (c *serviceClient) call(ctx context.Context, method, path string, body []by
 	}
 	request.Header.Set(keyHeader, c.key)
 	if c.owner != "" {
-		request.Header.Set("X-Reservation-Owner", c.owner)
+		request.Header.Set(ownerHeader, c.owner)
 	}
 	if len(body) > 0 {
 		request.Header.Set("Content-Type", "application/json")

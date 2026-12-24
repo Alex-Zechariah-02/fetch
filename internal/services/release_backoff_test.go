@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -115,7 +118,7 @@ func TestFailedReleaseDelaysNoOther(t *testing.T) {
 	d.locked(func() { d.pend("refused") })
 	// Three failed tries of two calls each: a worker that backed off as a
 	// whole would now sleep four seconds.
-	var at [6]time.Time
+	var at [3 * releaseCalls]time.Time
 	deadline := time.After(10 * time.Second)
 	for i := range at {
 		select {
@@ -133,6 +136,41 @@ func TestFailedReleaseDelaysNoOther(t *testing.T) {
 	}
 	d.locked(func() { d.pend("healthy") })
 	awaitRelease(t, released, "healthy", time.Second)
+}
+
+// One lost answer or one 503 does not cost the backoff wait: the try's second
+// call runs in the same instant, and the answered release pends no retry.
+func TestSecondReleaseCallComesAtOnce(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int64
+		s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+		d, ok := s.data.(*orders)
+		if !ok {
+			t.Fatalf("orders data is %T", s.data)
+		}
+		d.inventory.http.Transport = atOnce(func(r *http.Request) (*http.Response, error) {
+			if calls.Add(1) == 1 {
+				refusal := held(r)
+				refusal.StatusCode = http.StatusServiceUnavailable
+				return refusal, nil
+			}
+			return held(r), nil
+		})
+		started := time.Now()
+		d.locked(func() { d.pend("flaky") })
+		synctest.Wait()
+		if got := calls.Load(); got != releaseCalls {
+			t.Fatalf("release calls: got %d, want %d", got, releaseCalls)
+		}
+		if elapsed := time.Since(started); elapsed != 0 {
+			t.Fatalf("the second call came %v after the first, want at once", elapsed)
+		}
+		synctest.Sleep(cleanupTimeout)
+		if got := calls.Load(); got != releaseCalls {
+			t.Fatalf("the released key was tried again: %d calls, want %d", got, releaseCalls)
+		}
+	})
 }
 
 func TestSlowReleaseDelaysNoOther(t *testing.T) {
@@ -194,18 +232,37 @@ func TestCompensationDrainsSlowReleasesTogether(t *testing.T) {
 
 func TestFailedReleaseQueuesOneRetry(t *testing.T) {
 	t.Parallel()
-	d, _ := releaseServer(t, func(w http.ResponseWriter, _ *http.Request, _ string) bool {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return false
-	})
-	d.locked(func() {
-		d.pendingRelease["refused"] = backoff{}
-		d.attempt("refused", d.epoch)
-		if d.queue.Len() != 1 {
-			t.Fatalf("a failed try queued %d tries, want one", d.queue.Len())
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var calls []time.Duration
+		s := newService(t, Config{Name: "orders", Keys: testKeys("orders"), InventoryURL: unusedOrders})
+		d, ok := s.data.(*orders)
+		if !ok {
+			t.Fatalf("orders data is %T", s.data)
 		}
-		if !d.queue[0].due.Equal(d.pendingRelease["refused"].due) {
-			t.Errorf("queued try due %v, want the pending release's %v", d.queue[0].due, d.pendingRelease["refused"].due)
+		started := time.Now()
+		d.inventory.http.Transport = atOnce(func(r *http.Request) (*http.Response, error) {
+			mu.Lock()
+			calls = append(calls, time.Since(started))
+			mu.Unlock()
+			refusal := held(r)
+			refusal.StatusCode = http.StatusServiceUnavailable
+			return refusal, nil
+		})
+		d.locked(func() { d.pend("refused") })
+		synctest.Sleep(7 * time.Second / 2)
+		// Each failed try queues exactly one retry, due one then two seconds
+		// after it: three tries at 0, 1 and 3 seconds, releaseCalls calls each.
+		var want []time.Duration
+		for _, at := range []time.Duration{0, time.Second, 3 * time.Second} {
+			for range releaseCalls {
+				want = append(want, at)
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(calls, want) {
+			t.Errorf("calls at %v, want %v: one queued retry per failed try", calls, want)
 		}
 	})
 }
@@ -222,7 +279,7 @@ func TestFailedReleaseRetryWakesWorker(t *testing.T) {
 		}
 		mu.Lock()
 		tries++
-		failed := tries <= 2
+		failed := tries <= releaseCalls
 		mu.Unlock()
 		if failed {
 			w.WriteHeader(http.StatusServiceUnavailable)

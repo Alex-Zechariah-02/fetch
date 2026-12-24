@@ -23,6 +23,10 @@ const (
 	// Releases that fall due within it start together, so a paced batch costs
 	// one wake per tick, not one per release.
 	releaseTick = 100 * time.Millisecond
+	// releaseCalls is how often one try calls Inventory before the backoff
+	// wait: a lost answer or one 503 is asked again at once, so the first
+	// wait does not hold the stock and the refund.
+	releaseCalls = 2
 )
 
 // Each release in flight can keep its connection, so the build stops when
@@ -60,9 +64,7 @@ func (d *orders) credit(payment refund) {
 // reconcile names this process until Inventory answers, so Inventory can
 // release the reservations its former processes no longer own.
 func (d *orders) reconcile() {
-	body, err := json.Marshal(struct {
-		Owner string `json:"owner"`
-	}{Owner: d.owner})
+	body, err := json.Marshal(ownerClaim{Owner: d.owner})
 	if err != nil {
 		return
 	}
@@ -107,7 +109,7 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 	status := 0
 	var answer []byte
 	replaced := d.outsideCtx(detached, func(context.Context) {
-		for range 2 {
+		for range releaseCalls {
 			code, data, err := d.inventory.call(cleanup, "DELETE", reservationPrefix+key, nil, key)
 			// A 409 says the delivery consumed the stock before the release.
 			if err == nil && (code == http.StatusOK || code == http.StatusConflict) {

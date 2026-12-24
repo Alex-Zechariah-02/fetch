@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -202,36 +201,15 @@ func TestServiceRunStopsOwnedListeners(t *testing.T) {
 	if _, err := Bind(s, "127.0.0.3:0", "127.0.0.1:0", tls); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("TLS on 127.0.0.3: %v", err)
 	}
-	// Every interface, and a network address this machine could bind, are
-	// refused without TLS.
-	network := networkAddress(t)
+	// Every interface, and a non-loopback address, are refused without TLS.
 	for _, tc := range []struct{ listen, want string }{
 		{"0.0.0.0:0", `"0.0.0.0:0": an API listens on one interface's literal IP address and a port`},
-		{network, network + " is not a loopback address: set -tls-cert, -tls-key and -client-ca so only the gateway can connect"},
+		{"192.0.2.1:0", "192.0.2.1:0 is not a loopback address: set -tls-cert, -tls-key and -client-ca so only the gateway can connect"},
 	} {
 		if _, err := Bind(s, tc.listen, "127.0.0.1:0", Ingress{}); err == nil || err.Error() != tc.want {
 			t.Fatalf("service listener %s: %v", tc.listen, err)
 		}
 	}
-}
-
-// networkAddress is a non-loopback IPv4 address of this machine with port 0.
-func networkAddress(t *testing.T) string {
-	addresses, err := net.InterfaceAddrs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, address := range addresses {
-		network, ok := address.(*net.IPNet)
-		if !ok {
-			continue
-		}
-		if ip, valid := netip.AddrFromSlice(network.IP); valid && ip.Unmap().Is4() && ip.IsGlobalUnicast() {
-			return netip.AddrPortFrom(ip.Unmap(), 0).String()
-		}
-	}
-	t.Skip("this machine has no non-loopback IPv4 address")
-	return ""
 }
 
 func TestInventoryRefusalsAndOwnership(t *testing.T) {

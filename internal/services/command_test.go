@@ -35,6 +35,7 @@ func TestServiceCommandValidation(t *testing.T) {
 	}{
 		{valid, errUnknownService},
 		{append([]string{"-service", "unknown"}, valid...), errUnknownService},
+		{append([]string{"-service", "accounts"}, valid...), errAccountsCommand},
 		{[]string{"-service", "inventory", "-control-secret", secretFile}, errKeysRequired},
 		{[]string{"-service", "inventory", "-control-secret", filepath.Join(dir, "missing.secret"), "-keys", dir}, fs.ErrNotExist},
 	}

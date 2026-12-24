@@ -5,8 +5,6 @@ package services
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -129,6 +127,19 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	if err := checkKeys(cfg.Name, cfg.Keys); err != nil {
 		return nil, err
 	}
+	callee, calls := Callee(cfg.Name)
+	if cfg.InventoryURL != "" && (!calls || callee != "inventory") {
+		return nil, fmt.Errorf("%s does not call Inventory: do not give InventoryURL", cfg.Name)
+	}
+	if cfg.OrdersURL != "" && (!calls || callee != "orders") {
+		return nil, fmt.Errorf("%s does not call Orders: do not give OrdersURL", cfg.Name)
+	}
+	if cfg.SigningSettingsFile != "" && cfg.Name != "accounts" {
+		return nil, fmt.Errorf("%s is not accounts: do not give SigningSettingsFile", cfg.Name)
+	}
+	if cfg.TrustedProxy != "" && cfg.Protection == "" {
+		return nil, fmt.Errorf("%s runs without built-in protection: do not give TrustedProxy", cfg.Name)
+	}
 	log := cfg.Log
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -193,7 +204,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		s.gateway = gateway
 	}
 	if cfg.Protection != "" {
-		g, err := guard.New(ctx, guard.Config{Dir: cfg.Protection, API: cfg.Name, Operations: operationsOf(cfg.Name), Roles: Roles(), Storage: cfg.Storage, TrustedProxy: cfg.TrustedProxy})
+		g, err := guard.New(ctx, guard.Config{Dir: cfg.Protection, API: cfg.Name, Operations: routes[cfg.Name], Roles: Roles(), Storage: cfg.Storage, TrustedProxy: cfg.TrustedProxy})
 		if err != nil {
 			return nil, fmt.Errorf("built-in protection: %w", err)
 		}
@@ -253,10 +264,4 @@ func (s *Service) locked(call func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	call()
-}
-
-func randomID() string {
-	var value [16]byte
-	rand.Read(value[:])
-	return hex.EncodeToString(value[:])
 }

@@ -4,7 +4,9 @@ package services
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -58,9 +60,17 @@ const (
 
 const (
 	ownerHeader   = "X-Reservation-Owner"
+	ownerReplaced = "owner_replaced"
 	releaseWindow = time.Minute
 	maxHeld       = 20000
+	// reservationBody caps a reservation call's body: a checkout's lines.
+	reservationBody = orderBody
 )
+
+// ownerClaim names the owning Orders process in a reconcile request.
+type ownerClaim struct {
+	Owner string `json:"owner"`
+}
 
 type reservation struct {
 	digest   [32]byte
@@ -72,8 +82,11 @@ type reservation struct {
 	tomb tomb
 }
 
+// idBytes sizes the owner ID; hex-encoded it is twice as long.
+const idBytes = 16
+
 func validOwner(owner string) bool {
-	if len(owner) != 32 {
+	if len(owner) != 2*idBytes {
 		return false
 	}
 	for _, c := range owner {
@@ -82,6 +95,12 @@ func validOwner(owner string) bool {
 		}
 	}
 	return true
+}
+
+func randomID() string {
+	var value [idBytes]byte
+	rand.Read(value[:])
+	return hex.EncodeToString(value[:])
 }
 
 // stockedLine pairs a matched stock item with the quantity a line reserves,
@@ -103,7 +122,7 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 	}
 	owner := values[0]
 	if d.owner != "" && owner != d.owner {
-		return failure(http.StatusConflict, "owner_replaced", "Another Orders process owns the reservations.", "")
+		return failure(http.StatusConflict, ownerReplaced, "Another Orders process owns the reservations.", "")
 	}
 	digest := sha256.Sum256(body)
 	if previous, found := d.reservations[key]; found {
@@ -116,7 +135,7 @@ func (d *inventory) reserve(r *http.Request, body []byte) result {
 		return failure(http.StatusServiceUnavailable, "inventory_busy", "Inventory holds too many reservations. Try again later.", "")
 	}
 	var request purchase
-	if rejected := decodeBody(r, body, orderBody, &request); rejected != nil {
+	if rejected := decodeBody(r, body, reservationBody, &request); rejected != nil {
 		return *rejected
 	}
 	merchant, found := d.merchant(request.Merchant)
@@ -175,9 +194,7 @@ func (d *inventory) leaveHeld(key string, entry reservation) {
 }
 
 func (d *inventory) reconcile(body []byte) result {
-	var request struct {
-		Owner string `json:"owner"`
-	}
+	var request ownerClaim
 	if !strictObject(body) {
 		return failure(http.StatusBadRequest, "invalid_request", "The JSON request is invalid.", "")
 	}

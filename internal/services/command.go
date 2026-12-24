@@ -26,9 +26,10 @@ import (
 const minArchive = 64 << 20
 
 var (
-	errUnknownService = errors.New("choose a known service")
-	errNoCalls        = errors.New("makes and takes no internal calls: do not give -keys")
-	errKeysRequired   = errors.New("needs -keys, the folder of its internal call keys")
+	errUnknownService  = errors.New("choose a known service")
+	errAccountsCommand = errors.New("use the accounts command for Fetch Accounts")
+	errNoCalls         = errors.New("makes and takes no internal calls: do not give -keys")
+	errKeysRequired    = errors.New("needs -keys, the folder of its internal call keys")
 )
 
 // Listener is one Fetch API's default loopback addresses before
@@ -146,7 +147,7 @@ func Command(ctx context.Context, fixedName string, args []string, output io.Wri
 		return errUnknownService
 	}
 	if fixedName == "" && name == "accounts" {
-		return fmt.Errorf("use the accounts command for Fetch Accounts")
+		return errAccountsCommand
 	}
 	offset, err := ports.Read()
 	if err != nil {

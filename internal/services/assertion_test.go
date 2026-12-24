@@ -166,6 +166,12 @@ func TestServiceRequiresGatewayAssertion(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("login without an assertion: %d %s", w.Code, w.Body)
 	}
+	// The path is open on Accounts only: no other service reads its body.
+	w = httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/accounts/login", strings.NewReader(`{}`)))
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("the sign-in path of another service without an assertion: %d %s", w.Code, w.Body)
+	}
 }
 
 func TestAssertionRefusesCritNullAndDuplicateMembers(t *testing.T) {

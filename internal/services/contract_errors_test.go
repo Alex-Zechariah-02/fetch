@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -35,15 +36,19 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 	if probe.Code != http.StatusBadRequest || json.Unmarshal(probe.Body.Bytes(), &refusal) != nil || refusal.Error != "invalid_request" || refusal.Field != "Idempotency-Key" {
 		t.Fatalf("short checkout key: %d %s", probe.Code, probe.Body)
 	}
-	var minimum, maximum int
-	if n, err := fmt.Sscanf(refusal.Message, "Use an idempotency key of %d to %d", &minimum, &maximum); err != nil || n != 2 {
-		t.Fatalf("the refusal does not name the key limits: %q", refusal.Message)
-	}
-	for _, key := range []string{strings.Repeat("x", minimum-1), strings.Repeat("x", maximum+1), "this key has invalid spaces"} {
+	for _, key := range []string{strings.Repeat("x", 15), strings.Repeat("x", 65), "this key has invalid spaces"} {
 		w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER", key: key})
 		var problem apiError
 		if w.Code != http.StatusBadRequest || json.Unmarshal(w.Body.Bytes(), &problem) != nil || problem.Error != "invalid_request" || problem.Field != "Idempotency-Key" {
 			t.Errorf("invalid checkout identity: %d %s", w.Code, w.Body)
+		}
+	}
+	// Keys at the wire contract's bounds place the order.
+	cash := strings.Replace(checkoutBody, `"wallet"`, `"cash"`, 1)
+	for _, key := range []string{strings.Repeat("x", 16), strings.Repeat("x", 64)} {
+		w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: cash, subject: "cust-003", roles: "CUSTOMER", key: key})
+		if w.Code != http.StatusCreated {
+			t.Errorf("checkout key of %d characters: %d %s", len(key), w.Code, w.Body)
 		}
 	}
 	for _, body := range []string{strings.Replace(checkoutBody, `"quantity":2`, `"quantity":0`, 1), strings.Replace(checkoutBody, `"payment":"wallet"`, `"payment":"other"`, 1), strings.Replace(checkoutBody, `"postcode":"59100"`, `"postcode":"1"`, 1)} {
@@ -53,8 +58,14 @@ func TestOrderContractErrorsAndInventoryOutage(t *testing.T) {
 	}
 	stock := inventoryData(t, stockService)
 	stockService.mu.Lock()
-	stock.merchants[4].Open = false
+	merchant := slices.IndexFunc(stock.merchants, func(m Merchant) bool { return m.ID == "MER-005" })
+	if merchant >= 0 {
+		stock.merchants[merchant].Open = false
+	}
 	stockService.mu.Unlock()
+	if merchant < 0 {
+		t.Fatal("the seed has no merchant MER-005")
+	}
 	w := serviceRequest(orderService, fixture{method: "POST", path: "/orders", body: checkoutBody, subject: "cust-003", roles: "CUSTOMER"})
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "merchant_closed") {
 		t.Fatalf("closed merchant: %d %s", w.Code, w.Body)
