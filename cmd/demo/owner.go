@@ -150,6 +150,8 @@ func writtenNames() (folders, files []string) {
 		"fetch-*.pem",
 		// Files that a crash left before their rename.
 		".fetch-replace-*", ".new-*.tmp", ".identity-*.tmp", ".probe-*",
+		// The identity that the gateway gives its log archive.
+		".apiward-archive", ".apiward-archive.tmp",
 		logFile(gatewayChild), logFile(gatewayChild + ".previous"),
 	}, keyFiles()...)
 	for _, service := range resolved.services {
