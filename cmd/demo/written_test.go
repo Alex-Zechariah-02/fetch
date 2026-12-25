@@ -88,6 +88,32 @@ func TestBuildWebsitesChecksBothFirst(t *testing.T) {
 	refusesForeign(t, shop, []string{shop}, func() error { return buildWebsites(sources{apiward: root, fetch: root}, web) })
 }
 
+// A web folder that is a link leads outside the launcher's home, where a page
+// of another website looks like an earlier build.
+func TestBuildWebsitesRefusesALinkedWebFolder(t *testing.T) {
+	// Serial: websiteBuild sets PATH.
+	source, outside := websiteBuild(t), t.TempDir()
+	plant(t, filepath.Join(outside, shopFolder), "index.html")
+	before := contents(t, outside)
+	web := filepath.Join(t.TempDir(), "web")
+	if err := os.Symlink(outside, web); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("os.Symlink: %v", err)
+		}
+		t.Fatal(err)
+	}
+	shop := filepath.Join(web, shopFolder)
+	if err := buildWebsites(sources{apiward: source, fetch: source}, web); err == nil {
+		t.Error("buildWebsites followed the link")
+	}
+	if err := buildWebsite(source, shop); err == nil {
+		t.Error("buildWebsite followed the link")
+	}
+	if after := contents(t, outside); !maps.Equal(before, after) {
+		t.Errorf("the other website changed from %v to %v", before, after)
+	}
+}
+
 func TestCertsRefuseAForeignFolder(t *testing.T) {
 	t.Parallel()
 	out := filepath.Join(t.TempDir(), "certs")

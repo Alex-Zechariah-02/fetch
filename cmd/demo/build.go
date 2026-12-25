@@ -112,7 +112,7 @@ const (
 func buildWebsites(source sources, web string) error {
 	// Both before either build: a refusal leaves both websites as they are.
 	for _, name := range []string{adminFolder, shopFolder} {
-		if err := checkSwap(filepath.Join(web, name), builtWebsite); err != nil {
+		if err := checkWebsite(filepath.Join(web, name)); err != nil {
 			return err
 		}
 	}
@@ -161,7 +161,7 @@ func buildWebsite(folder, target string) error {
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
-	if err := checkSwap(target, builtWebsite); err != nil {
+	if err := checkWebsite(target); err != nil {
 		return err
 	}
 	// Copy beside target first: a failed copy keeps the deployed website.

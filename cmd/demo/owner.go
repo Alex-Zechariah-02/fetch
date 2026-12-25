@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
@@ -137,13 +138,22 @@ func writtenNames() (folders, files []string) {
 		"fetch-*.pem",
 		// Files that a crash left before their rename.
 		".fetch-replace-*", ".new-*.tmp", ".identity-*.tmp", ".probe-*",
-		// The identity that the gateway gives its log archive.
-		".apiward-archive", ".apiward-archive.tmp",
+		// The identities of the log archives.
+		".apiward-archive", ".fetch-archive",
+		// The blocked list that a crash left before its rename.
+		"." + guard.BlockedFile + ".new",
 		logFile(gatewayChild), logFile(gatewayChild + ".previous"),
 	}, keyFiles()...)
+	// A crash can leave an identity under a random number of 1 to 10 digits (os.CreateTemp).
+	for digits := 1; digits <= 10; digits++ {
+		number := strings.Repeat("[0-9]", digits)
+		files = append(files, ".apiward-archive."+number+".tmp", ".fetch-archive."+number+".tmp")
+	}
 	for _, service := range resolved.services {
 		folders = append(folders, service.name)
-		files = append(files, logFile(service.name), logFile(service.name+".previous"), service.name+"-security*")
+		files = append(files, logFile(service.name), logFile(service.name+".previous"), service.name+"-security*",
+			// The write test of a log archive that a crash left.
+			"."+guard.LogFile(service.name)+".probe")
 	}
 	return folders, files
 }

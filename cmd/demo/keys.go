@@ -121,7 +121,7 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 		if digest != identity.Config {
 			return "", &pendingMismatch{dir: dir}
 		}
-		if err := removePending(dir, pendingPath); err != nil {
+		if err := discardPending(dir, operation); err != nil {
 			return "", err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -162,6 +162,7 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 		return "", errors.New("missing trusted keys")
 	}
 	newPrivate, retired := "", ""
+	var private, public []byte
 	switch action {
 	case "rotate":
 		if len(trusted) >= maxTrusted {
@@ -169,19 +170,12 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 		}
 		// The stamp names the rotation and eight random hex digits keep two in the same second apart.
 		kid = "fetch-" + time.Now().UTC().Format("20060102T150405") + "-" + newKey()[:8]
-		private, public, err := signingKeys()
+		private, public, err = signingKeys()
 		if err != nil {
 			return "", err
 		}
 		newPrivate = filepath.Join(dir, kid+"-key.pem")
-		publicPath := filepath.Join(dir, kid+".pem")
-		if err := writeNewFile(newPrivate, private); err != nil {
-			return "", err
-		}
-		if err := writeNewFile(publicPath, public); err != nil {
-			return "", err
-		}
-		trusted = append(trusted, map[string]any{"kid": kid, "public_key_file": publicPath})
+		trusted = append(trusted, map[string]any{"kid": kid, "public_key_file": filepath.Join(dir, kid+".pem")})
 	case "retire":
 		if kid == signing.Kid {
 			return "", errors.New("cannot retire the current Accounts signing key")
@@ -216,8 +210,14 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 	if err := writeNewFile(pendingPath, indented(operation)); err != nil {
 		return "", err
 	}
+	if action == "rotate" {
+		// After the marker, which names the pair to the next command if this one stops here.
+		if err := writePair(dir, kid, private, public); err != nil {
+			return "", errors.Join(err, discardPending(dir, operation))
+		}
+	}
 	if err := replaceOperatorFile(filepath.Join(dir, configFile), settings); err != nil {
-		return "", errors.Join(err, removePending(dir, pendingPath))
+		return "", errors.Join(err, discardPending(dir, operation))
 	}
 	if err := finishPending(dir, admin, operation); err != nil {
 		return "", err

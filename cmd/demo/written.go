@@ -65,6 +65,22 @@ func checkSwap(target string, own func(path string, folder bool) bool) error {
 	return nil
 }
 
+// checkWebsite refuses the replacement of the website target, also when the
+// folder around it, which this command makes, is a link to another place.
+func checkWebsite(target string) error {
+	web := filepath.Dir(target)
+	found, err := present(web)
+	if err != nil {
+		return err
+	}
+	if found {
+		if err := checkFolder(web); err != nil {
+			return err
+		}
+	}
+	return checkSwap(target, builtWebsite)
+}
+
 // builtWebsite knows the files of a website build: the page and the assets,
 // whose names end in the build's hash of eight characters.
 func builtWebsite(path string, folder bool) bool {

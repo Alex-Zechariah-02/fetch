@@ -1,5 +1,6 @@
 // Recovery of an interrupted key change: the pending operation written
-// before the gateway settings is finished before another key command runs.
+// before the gateway settings is finished, or dropped with the key pair it
+// made, before another key command runs.
 
 package main
 
@@ -39,6 +40,31 @@ func checkBinding(dir string, identity demoIdentity) error {
 		return &rebindable{cause: errSecretChanged, dir: dir}
 	}
 	return nil
+}
+
+// writePair writes the key pair of a rotation to kid into dir.
+func writePair(dir, kid string, private, public []byte) error {
+	if err := writeNewFile(filepath.Join(dir, kid+"-key.pem"), private); err != nil {
+		return err
+	}
+	return writeNewFile(filepath.Join(dir, kid+".pem"), public)
+}
+
+// discardPending drops operation, whose settings were not written, with the
+// key pair of a rotation. A pair that the settings name stays.
+func discardPending(dir string, operation pending) error {
+	if operation.Action == "rotate" {
+		named, err := reachedSettings(dir, operation)
+		if err != nil {
+			return err
+		}
+		if !named {
+			if err := removeRetired(dir, operation.Kid, filepath.Join(dir, operation.Kid+".pem")); err != nil {
+				return err
+			}
+		}
+	}
+	return removePending(dir, filepath.Join(dir, pendingFile))
 }
 
 // removePending removes path and makes the removal durable in dir.

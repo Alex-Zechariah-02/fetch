@@ -84,6 +84,7 @@ The order flood signs in as Customer 2 (`cust-002`), keeping Customer 1's (`cust
 - Key and policy commands prompt for the `root` Dashboard password and use its session, Origin and CSRF protections.
 - Rotation writes a new pair locally, adds public trust and reloads it before switching Accounts; the old key remains trusted until retirement.
 - The current Accounts key cannot be retired; rotation is refused once the gateway trusts 64 keys, its maximum.
+- A rotation that stops before it changes the gateway's settings leaves no new key: it deletes the pair itself, or the next `keys` command does.
 - Retiring a key that `keys rotate` made deletes its two files once the reload is confirmed; the key setup made stays on disk.
 - Two key commands on one state folder never run at once: the second is refused.
 - A failed sign-out at the end is reported; the session still ends at the gateway's idle timeout.

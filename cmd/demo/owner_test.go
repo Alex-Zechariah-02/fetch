@@ -118,6 +118,12 @@ func TestStartRefusesForeignFolders(t *testing.T) {
 		{"a leftover with a foreign archived file", func(t *testing.T, state string) {
 			plant(t, deletedFolder(state), configFile, filepath.Join("archive", "photo.jpg"))
 		}, deletedFolder},
+		{"a leftover with a foreign temporary file in the gateway's archive", func(t *testing.T, state string) {
+			plant(t, deletedFolder(state), configFile, filepath.Join("archive", ".apiward-archive.1photo.tmp"))
+		}, deletedFolder},
+		{"a leftover with a foreign temporary file in an API's archive", func(t *testing.T, state string) {
+			plant(t, deletedFolder(state), configFile, filepath.Join("orders", "archive", ".fetch-archive.1photo.tmp"))
+		}, deletedFolder},
 	} {
 		for _, fresh := range []bool{false, true} {
 			name := test.name
@@ -189,6 +195,13 @@ func TestSettleTakesWhatACrashLeft(t *testing.T) {
 		{"a leftover that lost its identity", func(t *testing.T, state string) {
 			plant(t, deletedFolder(state), legacySecret, "orders.key", "orders.log", "gateway.previous.log", "fetch-20261224T000000-01234567.pem",
 				filepath.Join("archive", "audit-20261224T000000.000000000.log.gz"))
+		}, false},
+		{"a leftover whose log archives a crash left half adopted", func(t *testing.T, state string) {
+			plant(t, deletedFolder(state), "audit.log.archive", "audit.log.archive.tmp",
+				filepath.Join("archive", ".apiward-archive"), filepath.Join("archive", ".apiward-archive.1234567890.tmp"),
+				filepath.Join("orders", "orders-security.archive"), filepath.Join("orders", "orders-security.archive.tmp"), filepath.Join("orders", ".blocked.json.new"),
+				filepath.Join("orders", "archive", ".fetch-archive"), filepath.Join("orders", "archive", ".fetch-archive.1234567890.tmp"),
+				filepath.Join("orders", "archive", ".orders-security.log.probe"))
 		}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
