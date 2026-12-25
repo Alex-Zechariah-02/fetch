@@ -133,6 +133,9 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		var err error
 		replaced = d.outsideCtx(r.Context(), func(ctx context.Context) {
 			status, _, err = d.inventory.call(ctx, "POST", reservationPrefix+key+commitSuffix, nil, key)
+			if err != nil || status != http.StatusOK {
+				d.faults.report("commit", status, err)
+			}
 		})
 		if replaced != nil {
 			return inventoryUnavailable()

@@ -1,5 +1,5 @@
 // The Support API: customers open tickets and reply, support agents read
-// the queue, answer and resolve. Tickets live in memory, the newest
+// the queue, answer and resolve. Tickets live in memory, at most
 // keptTickets of them, each with at most maxMessages messages. A ticket's
 // order reference is checked once, at creation: it must have the form of an
 // order ID and be, by Orders' answer, one of the customer's own orders.
@@ -36,6 +36,8 @@ type Ticket struct {
 	Status       string    `json:"status"`
 	Messages     []Message `json:"messages"`
 	CreatedAt    time.Time `json:"created_at"`
+	// held counts the kept tickets of Customer, shared by all of them.
+	held *int
 }
 
 // A ticket is open until support answers it, answered until the customer
@@ -54,8 +56,8 @@ func ticketStatus(status string) bool {
 	return false
 }
 
-// keptTickets bounds the tickets kept: the oldest go first, as Orders forgets
-// its oldest placed orders. maxMessages ends a long conversation in a new
+// keptTickets bounds the tickets kept; keep names the one that goes for a
+// new one. maxMessages ends a long conversation in a new
 // ticket; together they hold the Support API under about 160 MiB at the
 // largest messages.
 const (
@@ -72,8 +74,10 @@ const (
 
 type support struct {
 	tickets []Ticket
+	held    map[string]*int // the count each customer's tickets share
 	next    int
 	orders  *serviceClient
+	faults  *faults // the failed calls to orders
 	// outside runs the call to Orders without the service lock.
 	outside func(context.Context, func(context.Context))
 	// epoch counts resets: a request that waited outside the lock while the
@@ -87,11 +91,12 @@ func (d *support) reset() {
 	// The day before the process started, after the seed's recent orders.
 	at := seedDay.AddDate(0, 0, -1).Add(5 * time.Hour)
 	order := "ORD-1002"
-	d.tickets = []Ticket{{
+	d.tickets, d.held = nil, map[string]*int{}
+	d.keep(Ticket{
 		ID: "TKT-1001", Customer: "cust-002", CustomerName: displayName("cust-002"), Order: &order, Subject: "Missing item", Status: ticketOpen,
 		Messages:  []Message{newMessage("customer", "cust-002", "One item was missing from my delivery.", at)},
 		CreatedAt: at,
-	}}
+	})
 	d.next = 1002
 	d.epoch++
 }
@@ -109,6 +114,45 @@ func (d *support) find(id string) *Ticket {
 	}
 	return nil
 }
+
+// keep adds a new ticket and, when the list is full, lets one go for it. So
+// that no customer can push out the open tickets of the others, that is the
+// oldest resolved one, else the oldest of the customer who holds the most.
+func (d *support) keep(ticket Ticket) {
+	held := d.held[ticket.Customer]
+	if held == nil {
+		held = new(int)
+		d.held[ticket.Customer] = held
+	}
+	*held++
+	ticket.held = held
+	if len(d.tickets) >= keptTickets {
+		i := d.expendable()
+		gone := d.tickets[i]
+		*gone.held--
+		if *gone.held == 0 {
+			delete(d.held, gone.Customer)
+		}
+		d.tickets = slices.Delete(d.tickets, i, i+1)
+	}
+	d.tickets = append(d.tickets, ticket)
+}
+
+// expendable is the position of the ticket that keep lets go.
+func (d *support) expendable() int {
+	first, most := 0, 0
+	for i := range d.tickets {
+		ticket := &d.tickets[i]
+		if ticket.Status == ticketResolved {
+			return i
+		}
+		if *ticket.held > most {
+			first, most = i, *ticket.held
+		}
+	}
+	return first
+}
+
 func seesTicket(r *http.Request, ticket Ticket) bool {
 	return hasRole(r, "SUPPORT") || hasRole(r, "CUSTOMER") && ticket.Customer == r.Header.Get(policy.SubjectHeader)
 }
@@ -145,10 +189,7 @@ func (d *support) handle(r *http.Request, body []byte) result {
 			Subject: request.Subject, Status: ticketOpen, Messages: []Message{newMessage("customer", subject, request.Message, now)}, CreatedAt: now,
 		}
 		d.next++
-		if len(d.tickets) >= keptTickets {
-			d.tickets = slices.Delete(d.tickets, 0, len(d.tickets)-keptTickets+1)
-		}
-		d.tickets = append(d.tickets, ticket)
+		d.keep(ticket)
 		return result{status: http.StatusCreated, body: map[string]any{"ticket": ticket}, effect: "created " + ticket.ID}
 	}
 	if (r.URL.Path == "/support/mine" || r.URL.Path == "/support/queue") && r.Method == http.MethodGet {

@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -96,8 +98,9 @@ func TestSupportListsPage(t *testing.T) {
 	}
 }
 
-// The Support API keeps the newest keptTickets tickets and at most
-// maxMessages messages in one ticket.
+// The Support API keeps keptTickets tickets and at most maxMessages messages in
+// one ticket. The customer who fills the list loses the oldest ticket, not
+// the one who opened TKT-1001 before.
 func TestSupportBounds(t *testing.T) {
 	t.Parallel()
 	secrets := newSecrets()
@@ -151,8 +154,53 @@ func TestSupportBounds(t *testing.T) {
 	if len(retained) > 0 {
 		oldest, newest = retained[len(retained)-1], retained[0]
 	}
-	if len(retained) != keptTickets || oldest != placed[0] || newest != placed[len(placed)-1] {
-		t.Fatalf("kept %d tickets, %s to %s, want %s to %s", len(retained), oldest, newest, placed[0], placed[len(placed)-1])
+	if len(retained) != keptTickets || oldest != "TKT-1001" || retained[len(retained)-2] != placed[1] || newest != placed[len(placed)-1] {
+		t.Fatalf("kept %d tickets, %s to %s, want TKT-1001, then %s to %s", len(retained), oldest, newest, placed[1], placed[len(placed)-1])
+	}
+}
+
+func TestFullSupportChoosesTheTicketThatGoes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		first    string // the customers of the oldest tickets, a letter each
+		resolved []int  // the positions of the resolved ones
+		opener   string
+		want     int
+	}{
+		{"oldest resolved", "abbb", []int{2, 3}, "c", 2},
+		{"most tickets", "abcbb", nil, "a", 1},
+		{"the new ticket counts", "abbcc", nil, "c", 3},
+		{"all alike", "abc", nil, "d", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := &support{held: map[string]*int{}}
+			for i := range keptTickets {
+				ticket := Ticket{ID: strconv.Itoa(i), Customer: strconv.Itoa(i), Status: ticketOpen}
+				if i < len(tc.first) {
+					ticket.Customer = tc.first[i : i+1]
+				}
+				if slices.Contains(tc.resolved, i) {
+					ticket.Status = ticketResolved
+				}
+				d.keep(ticket)
+			}
+			d.keep(Ticket{ID: "new", Customer: tc.opener, Status: ticketOpen})
+			if len(d.tickets) != keptTickets || d.tickets[keptTickets-1].ID != "new" {
+				t.Fatalf("%d tickets kept, the last one %s", len(d.tickets), d.tickets[len(d.tickets)-1].ID)
+			}
+			if i := slices.IndexFunc(d.tickets, func(kept Ticket) bool { return kept.ID == strconv.Itoa(tc.want) }); i >= 0 {
+				t.Fatalf("ticket %d stayed, want it to go", tc.want)
+			}
+			counted := 0
+			for _, held := range d.held {
+				counted += *held
+			}
+			if counted != keptTickets {
+				t.Fatalf("the customers' counts add up to %d, want %d", counted, keptTickets)
+			}
+		})
 	}
 }
 

@@ -41,6 +41,7 @@ type trouble struct {
 	tried      time.Time // the last attempt to write again
 	suspect    string    // the replaced file's rotated name
 	suspectEnd int64     // the end of its last synced batch
+	unlisted   bool      // the last listing of a full folder failed, and its cause is printed
 	fresh      bool      // the active file was opened by a recovery and holds nothing synced
 }
 
@@ -93,7 +94,13 @@ func (l *securityLog) ready() bool {
 			return false
 		}
 		l.tried = time.Now()
-		if full, err := l.folderFull(); err != nil || full {
+		full, err := l.folderFull()
+		if err != nil {
+			l.noteUnlisted(err)
+			return false
+		}
+		l.unlisted = false
+		if full {
 			return false
 		}
 		l.moveHealth(healthFull, healthWriting)
@@ -116,14 +123,14 @@ func (l *securityLog) ready() bool {
 				return false
 			}
 		}
-		lost := l.lost.Swap(0)
+		lost := l.lost.Load()
 		r := record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: kindRecovered, Reason: l.reason, File: l.suspect, Offset: l.suspectEnd,
 			Lost: lost, DurationMS: float64(time.Since(l.since)) / float64(time.Millisecond)}
 		if err := l.persist(appendRecord(nil, &r)); err != nil {
-			l.lost.Add(lost)
 			l.recordFailure(err)
 			return false
 		}
+		l.lost.Add(-lost)
 		l.written.Store(l.size)
 		l.spaceSettled.Store(l.spaceFails.Load())
 		if l.moveHealth(state, healthWriting) && l.reason == "sync_failed" {
@@ -136,6 +143,14 @@ func (l *securityLog) ready() bool {
 	default:
 		return false
 	}
+}
+
+// noteUnlisted reports why a full folder cannot be listed, once until it can.
+func (l *securityLog) noteUnlisted(cause error) {
+	if !l.unlisted {
+		fmt.Fprintf(os.Stderr, "security log folder not listed; admission refused until it can be: %v\n", cause)
+	}
+	l.unlisted = true
 }
 
 // reopen closes the suspect file and moves it aside (deleting one this
@@ -193,14 +208,12 @@ func (l *securityLog) replace() error {
 	return err
 }
 
-// lose counts the records of a refused batch nobody waits for, and the
-// loss count it carried, as lost.
-func (l *securityLog) lose(batch []entry, carried uint64) {
+// lose counts the records of a refused batch nobody waits for as lost.
+func (l *securityLog) lose(batch []entry) {
 	var n uint64
 	for _, e := range batch {
 		n += e.loss
 	}
-	l.lost.Add(carried)
 	l.loseNotes(n)
 }
 

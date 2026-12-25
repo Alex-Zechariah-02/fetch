@@ -36,14 +36,14 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 	if r.usable.Load() {
 		t.Fatal("usable stayed true after archive failed")
 	}
-	if r.note(false) {
-		t.Fatal("note(false) reported a second change after archive already marked unusable")
+	if r.note(os.ErrPermission) {
+		t.Fatal("note reported a second change after archive already marked unusable")
 	}
-	if !r.note(true) {
-		t.Fatal("note(true) did not report recovery after archive failure")
+	if !r.note(nil) {
+		t.Fatal("note(nil) did not report recovery after archive failure")
 	}
-	if r.note(true) {
-		t.Fatal("note(true) reported a second change when already usable")
+	if r.note(nil) {
+		t.Fatal("note(nil) reported a second change when already usable")
 	}
 }
 

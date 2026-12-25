@@ -77,6 +77,7 @@ func (d *orders) reconcile() {
 		if err == nil && status == http.StatusOK {
 			return
 		}
+		d.faults.report("reconcile", status, err)
 		select {
 		case <-d.stop:
 			return
@@ -117,6 +118,7 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 				answer = data
 				return
 			}
+			d.faults.report("release", code, err)
 			if cleanup.Err() != nil {
 				return
 			}
@@ -135,6 +137,7 @@ func (d *orders) drop(ctx context.Context, key string, deadline time.Time) outco
 	if status == http.StatusOK {
 		refundDue, readable := releaseAnswer(answer)
 		if !readable {
+			d.faults.report("release", status, nil)
 			return unconfirmed
 		}
 		if payment, found := d.refunds[key]; found && refundDue {

@@ -58,6 +58,7 @@ type savedOrderResult struct {
 }
 type orders struct {
 	inventory *serviceClient
+	faults    *faults // the failed calls to inventory
 	owner     string
 	list      []Order        // in placement order, oldest first
 	index     map[string]int // position in list by order ID
@@ -274,6 +275,9 @@ func (d *orders) quote(r *http.Request, subject string) result {
 	var err error
 	replaced := d.outsideCtx(r.Context(), func(ctx context.Context) {
 		status, body, err = d.inventory.call(ctx, http.MethodGet, merchantPrefix+url.PathEscape(q.Get("merchant")), nil, "")
+		if failed(status, err) {
+			d.faults.report("quote", status, err)
+		}
 	})
 	// The fee below is read from the orders as they are now.
 	if replaced != nil || err != nil || status >= http.StatusInternalServerError {
@@ -286,6 +290,7 @@ func (d *orders) quote(r *http.Request, subject string) result {
 		Merchant Merchant `json:"merchant"`
 	}
 	if json.Unmarshal(body, &response) != nil || response.Merchant.ID == "" {
+		d.faults.report("quote", status, nil)
 		return inventoryUnavailable()
 	}
 	fee, reason := d.fee(subject, response.Merchant)

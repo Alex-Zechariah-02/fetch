@@ -5,6 +5,7 @@
 package guard
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,8 +24,8 @@ func TestArchiveProbeRefusesUnlistableFolder(t *testing.T) {
 	live, archive := t.TempDir(), t.TempDir()
 	l := &securityLog{path: filepath.Join(live, "orders-security.log")}
 	r := newArchiver(l, Storage{Archive: archive})
-	if !r.probe() {
-		t.Fatal("a writable, listable archive folder failed the probe")
+	if err := r.probe(); err != nil {
+		t.Fatalf("a writable, listable archive folder failed the probe: %v", err)
 	}
 	// Write and search, no read: a file can be created and removed, not listed.
 	if err := os.Chmod(archive, 0o300); err != nil {
@@ -35,8 +36,8 @@ func TestArchiveProbeRefusesUnlistableFolder(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if r.probe() {
-		t.Fatal("an archive folder that cannot be listed passed the probe")
+	if err := r.probe(); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("the probe of an archive folder that cannot be listed: %v, want %v", err, os.ErrPermission)
 	}
 }
 

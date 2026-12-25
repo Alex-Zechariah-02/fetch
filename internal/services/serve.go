@@ -39,7 +39,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		res = failure(http.StatusInternalServerError, "internal_error", "The service could not form its answer.", "")
 		encoded = []byte(internalErrorJSON)
 	}
-	s.note(r, res, len(admitted.body), trust.internal, resets)
+	s.note(r, res, len(admitted.body), trust, resets)
 	write(w, res, encoded)
 }
 
@@ -123,15 +123,16 @@ func (s *Service) decide(r *http.Request, trust classification, admitted admissi
 	case !trust.internal && !routed(s.name, r.Method, r.URL.Path):
 		return notFound(), arrival
 	default:
-		return s.handle(r, admitted.body)
+		return s.handle(r, admitted.body, requestID(r, trust))
 	}
 }
 
 // handle runs the resource's handler under the service lock: shared for a
 // read, exclusive for a change. The reset count is read before the handler
 // runs: a reset during an outside call of the handler makes the count old,
-// and the request's receipt is dropped with the old data.
-func (s *Service) handle(r *http.Request, body []byte) (result, uint64) {
+// and the request's receipt is dropped with the old data. id goes with the
+// calls the handler makes to other services.
+func (s *Service) handle(r *http.Request, body []byte, id string) (result, uint64) {
 	shared := r.Method == http.MethodGet || r.Method == http.MethodHead
 	if shared {
 		s.mu.RLock()
@@ -141,13 +142,17 @@ func (s *Service) handle(r *http.Request, body []byte) (result, uint64) {
 		defer s.mu.Unlock()
 	}
 	resets := s.resets.Load()
-	res := s.data.handle(r.WithContext(context.WithValue(r.Context(), sharedLock{}, shared)), body)
+	ctx := context.WithValue(r.Context(), sharedLock{}, shared)
+	if id != "" {
+		ctx = context.WithValue(ctx, causeKey{}, id)
+	}
+	res := s.data.handle(r.WithContext(ctx), body)
 	return res, resets
 }
 
 // note keeps the request's receipt, or its count in measurement mode,
 // unless a reset since resets cleared the data the request was answered from.
-func (s *Service) note(r *http.Request, res result, bodyBytes int, internal bool, resets uint64) {
+func (s *Service) note(r *http.Request, res result, bodyBytes int, trust classification, resets uint64) {
 	s.records.Lock()
 	defer s.records.Unlock()
 	if resets != s.resets.Load() {
@@ -162,8 +167,24 @@ func (s *Service) note(r *http.Request, res result, bodyBytes int, internal bool
 	// Each value is cut to these lengths, so no request can grow one receipt:
 	// the gateway sends at most the five roles (42 bytes) and a generation ID
 	// that names its overrides.
-	s.keep(Receipt{Time: time.Now().UTC(), RequestID: bounded(r.Header.Get("X-Request-Id"), 128), Generation: bounded(r.Header.Get(policy.GenerationHeader), 256), Method: bounded(r.Method, maxMethod), Target: bounded(r.URL.EscapedPath(), 512), Status: res.status, Effect: res.effect, Authorization: r.Header.Get("Authorization") != "", Subject: bounded(r.Header.Get(policy.SubjectHeader), 128), Roles: bounded(r.Header.Get(policy.RolesHeader), 64), BodyBytes: bodyBytes, Internal: internal})
+	s.keep(Receipt{Time: time.Now().UTC(), RequestID: requestID(r, trust), Generation: bounded(r.Header.Get(policy.GenerationHeader), 256), Method: bounded(r.Method, maxMethod), Target: bounded(r.URL.EscapedPath(), 512), Status: res.status, Effect: res.effect, Authorization: r.Header.Get("Authorization") != "", Subject: bounded(r.Header.Get(policy.SubjectHeader), 128), Roles: bounded(r.Header.Get(policy.RolesHeader), 64), BodyBytes: bodyBytes, Internal: trust.internal})
 }
+
+// requestHeader carries the ID that the gateway or the guard gave a request,
+// and on an internal call the ID of the request that caused it.
+const requestHeader = "X-Request-Id"
+
+// requestID is the ID r's receipt and its calls to other services carry. An
+// internal call without a service's key names none: anyone could have sent it.
+func requestID(r *http.Request, trust classification) string {
+	if trust.refusal == refusalKey {
+		return ""
+	}
+	return bounded(r.Header.Get(requestHeader), 128)
+}
+
+// causeKey is the context key of the ID of the request being handled.
+type causeKey struct{}
 
 // bounded cuts a header copied into a receipt, so no caller grows the receipts.
 func bounded(value string, n int) string {

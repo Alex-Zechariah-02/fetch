@@ -81,14 +81,22 @@ func (r *archiver) run(ctx context.Context) {
 	}
 }
 
-// halt stops the archiver and waits for its pass; nil ignores it. A file
-// half done stays as it was and is done at the next start.
-func (r *archiver) halt() {
+// halt stops the archiver, waits up to limit for its pass and reports whether
+// it ended; nil has none. A file half done stays as it was and is done at the
+// next start.
+func (r *archiver) halt(limit time.Duration) bool {
 	if r == nil {
-		return
+		return true
 	}
 	r.cancel()
-	<-r.done
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-r.done:
+		return true
+	case <-timer.C:
+		return false
+	}
 }
 
 // pass archives what waits, then evicts and keeps the reserve.
@@ -144,7 +152,7 @@ func (r *archiver) listed() ([]securitylog.File, error) {
 	if liveErr != nil {
 		return nil, liveErr
 	}
-	r.note(false)
+	r.note(err)
 	fmt.Fprintf(os.Stderr, "security log archive %s not listed yet: %v\n", archive, err)
 	return live, nil
 }
@@ -183,12 +191,12 @@ func (r *archiver) archive(ctx context.Context, f securitylog.File) error {
 	if r.usable.Load() {
 		dir, err := resolveFolder(r.dir)
 		if err != nil {
-			r.note(false)
+			r.note(err)
 			return err
 		}
 		same, err := sameFolder(dir, r.live)
 		if err != nil {
-			r.note(false)
+			r.note(err)
 			return err
 		}
 		if !same {
@@ -199,7 +207,7 @@ func (r *archiver) archive(ctx context.Context, f securitylog.File) error {
 			case errors.Is(err, errNameTaken):
 				fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %v\n", f.Name, err)
 			case !errors.Is(err, errArchiveFull):
-				r.note(false)
+				r.note(err)
 				return err
 			}
 		}
@@ -238,36 +246,38 @@ func (r *archiver) room(occupied int64) int64 {
 
 // probe checks the archive folder takes a synced write and can be listed,
 // creating it first: files that cannot be listed escape the archive budget.
-func (r *archiver) probe() bool {
+func (r *archiver) probe() error {
 	// 0700 keeps the archive folder this user's own.
 	if err := os.MkdirAll(r.dir, 0o700); err != nil {
-		return false
+		return err
 	}
 	if err := r.measureArchive(); err != nil {
-		return false
+		return err
 	}
 	path := filepath.Join(r.dir, "."+filepath.Base(r.log.path)+".probe")
 	// #nosec G304 -- the probe in the configured archive folder
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
-		return false
+		return err
 	}
 	_, err = file.Write([]byte{'\n'})
 	if err == nil {
 		err = file.Sync()
 	}
-	return errors.Join(err, file.Close(), os.Remove(path)) == nil
+	return errors.Join(err, file.Close(), os.Remove(path))
 }
 
-// note publishes the archive's health and reports each change once.
-func (r *archiver) note(usable bool) bool {
+// note publishes the archive's health, usable without a cause, and reports
+// each change once with its cause.
+func (r *archiver) note(cause error) bool {
+	usable := cause == nil
 	if r.usable.Swap(usable) == usable {
 		return false
 	}
-	state := "unavailable; rotated files are compressed in the log folder"
 	if usable {
-		state = "available again"
+		fmt.Fprintf(os.Stderr, "security log archive folder %s available again\n", r.dir)
+	} else {
+		fmt.Fprintf(os.Stderr, "security log archive folder %s unavailable; rotated files are compressed in the log folder: %v\n", r.dir, cause)
 	}
-	fmt.Fprintf(os.Stderr, "security log archive folder %s %s\n", r.dir, state)
 	return true
 }

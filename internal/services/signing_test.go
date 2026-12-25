@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -107,6 +108,38 @@ func TestSigningCacheFollowsReplacedKey(t *testing.T) {
 	}
 	if replaced == 0 {
 		t.Fatal("no replacement landed, so the trials proved nothing")
+	}
+}
+
+// Callers that all see one replacement wait for one load and share its signer.
+func TestSigningCacheLoadsAReplacementOnce(t *testing.T) {
+	t.Parallel()
+	settings, private, _, blobs := signingFiles(t)
+	var cache signerCache
+	for round := range 10 {
+		if err := install(private, blobs[round%2]); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		signers := make([]*signingKey, 16)
+		errs := make([]error, len(signers))
+		var wg sync.WaitGroup
+		for i := range signers {
+			wg.Go(func() {
+				<-start
+				signers[i], errs[i] = cache.current(settings)
+			})
+		}
+		close(start)
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			t.Fatal(err)
+		}
+		for _, signer := range signers {
+			if signer != signers[0] {
+				t.Fatalf("round %d: one replacement was loaded more than once", round)
+			}
+		}
 	}
 }
 

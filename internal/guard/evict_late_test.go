@@ -23,7 +23,10 @@ func TestRecoveryStopsALateEviction(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.close)
-	l.archive.halt() // evict belongs to one goroutine
+	// evict belongs to one goroutine
+	if !l.archive.halt(haltWait) {
+		t.Fatal(errArchiverBusy)
+	}
 	name := securitylog.RotatedName(l.path, time.Unix(0, 0))
 	if err := os.WriteFile(name, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)

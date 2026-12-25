@@ -10,6 +10,8 @@ The programs and folders of this repository, with their flags. Back to the [READ
 
 - A service holds its newest 10,000 receipts of API requests and, apart, its newest 10,000 of internal calls (marked `internal`), so a report's page reads never push out API receipts; `GET /receipts` on the control listener lists both oldest first with `dropped`, the number of older ones let go since the last reset.
 - Defaults honor `EAT_PORT_OFFSET`; `-listen` and `-control` select explicit loopback addresses.
+- The receipt of an internal call names the request that caused it (`request_id`). It is empty for work that no request caused, such as a release tried again, and for a caller without a service's key.
+- A failed call to another service leaves a line in the caller's log (standard error) with its cause: time limit, no answer, refused key, server error or wrong answer. The same failure of the same call is logged at most once a minute.
 - Orders uses `-inventory <http-origin>`, and Reports and Support use `-orders <http-origin>`, for authenticated internal calls.
 - `-control-secret` names the bearer secret of the control listener only; it opens no internal endpoint.
 - `-keys` names the folder of the internal call keys, one `<service>.key` per calling service: Orders, Reports and Support each send their own key in `X-Service-Key`.
@@ -32,7 +34,8 @@ The programs and folders of this repository, with their flags. Back to the [READ
 - A compensation that Inventory did not confirm (a stock release) is retried by a worker of its own, never by another request: each release repeats a failed call once without a wait, then waits one second, doubling to 30 seconds while it fails, so a failing release delays no other. At most 256 run at once, one per idle connection to Inventory. An idle worker wakes at most every 100 ms, so releases that fall due within that time start together.
 - Order numbers continue after the seed's highest.
 - The seed orders cover the 86 days ending two days before the service started, and four recent orders the day before, so the default 90-day report always shows them; every reset in one run gives the same seed.
-- Support keeps its newest 1,000 tickets, each with at most 20 messages; a reply past that is answered `409 ticket_full`.
+- Support keeps at most 1,000 tickets, each with at most 20 messages; a reply past that is answered `409 ticket_full`.
+- When a new ticket needs room, the oldest resolved ticket goes. With none resolved, the oldest ticket of the customer who holds the most goes, the new one counted.
 - `/support/mine` and `/support/queue` page (`limit` default 50, `next`, `after`) and list ticket summaries: `message_count`, a `preview` of the last message (120 characters) and `updated_at`; the messages come only from `/support/ticket/{id}`.
 - A ticket's `order` must be one of the customer's own orders, checked with Orders once when the ticket is opened: another customer's or an unknown order is answered `422 invalid_order`, and an Orders outage, or an Orders answer that cannot be read or names no customer, `503 orders_unavailable`.
 - Support bodies may be up to 16 KiB, so every field fits at its declared length in any UTF-8 text.

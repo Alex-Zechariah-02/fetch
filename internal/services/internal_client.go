@@ -57,6 +57,10 @@ func (c *serviceClient) call(ctx context.Context, method, path string, body []by
 	if c.owner != "" {
 		request.Header.Set(ownerHeader, c.owner)
 	}
+	// Work that no request caused, such as a release tried again, names none.
+	if cause, found := ctx.Value(causeKey{}).(string); found {
+		request.Header.Set(requestHeader, cause)
+	}
 	if len(body) > 0 {
 		request.Header.Set("Content-Type", "application/json")
 	}

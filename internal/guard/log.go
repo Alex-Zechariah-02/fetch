@@ -101,8 +101,12 @@ type securityLog struct {
 	mu         sync.RWMutex // orders queueing against close
 	closed     bool
 	done       chan struct{}
-	// closeError is the final flush's error, set before done closes.
+	// flushError is the final flush's error, set before done closes.
+	flushError error
+	// closeError is what close could not finish or save; only close sets it.
 	closeError error
+	// pending counts the records queued and not yet answered by a write.
+	pending atomic.Int64
 
 	// spaceFails counts writes refused for want of space; the archiver evicts
 	// one file on the log disk for each.
@@ -231,8 +235,7 @@ func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) b
 	if l.closed {
 		return false
 	}
-	if done == nil && l.notes.Add(1) > noteRoom {
-		l.notes.Add(-1)
+	if done == nil && !take(&l.notes, noteRoom) {
 		return false
 	}
 	r.Seq, r.Time = l.seq.Add(1), time.Now().UTC()
@@ -248,6 +251,7 @@ func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) b
 	}
 	select {
 	case l.queue <- e:
+		l.pending.Add(1)
 		return true
 	default:
 		if done == nil {
@@ -255,17 +259,4 @@ func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) b
 		}
 		return false
 	}
-}
-
-// close alone stops the archiver, and does so first, because the record of an
-// eviction under way needs the writer. It then stops queueing, writes everything queued and closes the file.
-func (l *securityLog) close() {
-	l.archive.halt()
-	l.mu.Lock()
-	if !l.closed {
-		l.closed = true
-		close(l.queue)
-	}
-	l.mu.Unlock()
-	<-l.done
 }

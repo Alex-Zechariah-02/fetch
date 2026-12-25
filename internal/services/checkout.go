@@ -160,20 +160,25 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 	var reply []byte
 	replaced := d.outsideCtx(r.Context(), func(ctx context.Context) {
 		status, reply, err = d.inventory.call(ctx, "POST", reservationsPath, data, reservationKey)
+		if failed(status, err) {
+			d.faults.report("reserve", status, err)
+		}
 	})
 	// Everything below reads the wallet, the orders and the next order
 	// number as they are now. After a reset the order is not placed.
-	if replaced != nil || err != nil || status >= http.StatusInternalServerError || status == http.StatusUnauthorized {
+	if replaced != nil || failed(status, err) {
 		d.release(r.Context(), reservationKey, time.Now().Add(cleanupTimeout))
 		return inventoryUnavailable()
 	}
 	if status != http.StatusOK {
 		var problem apiError
 		if json.Unmarshal(reply, &problem) != nil || problem.Error == "" {
+			d.faults.report("reserve", status, nil)
 			return inventoryUnavailable()
 		}
 		// Inventory refuses until this process's reconciliation names it the owner.
 		if status == http.StatusConflict && problem.Error == ownerReplaced {
+			d.faults.report("reserve", status, nil)
 			return inventoryUnavailable()
 		}
 		return result{status: status, body: problem}
@@ -182,6 +187,7 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 	decoded := json.Unmarshal(reply, &reserved)
 	subtotal, matched := priced(request.Items, reserved.Items)
 	if decoded != nil || reserved.Merchant.ID != request.Merchant || !matched {
+		d.faults.report("reserve", status, nil)
 		d.release(r.Context(), reservationKey, time.Now().Add(cleanupTimeout))
 		return inventoryUnavailable()
 	}

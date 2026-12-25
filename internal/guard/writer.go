@@ -40,6 +40,7 @@ func (l *securityLog) run() {
 				continue
 			}
 			err := l.write(batch)
+			l.pending.Add(-int64(len(batch)))
 			for _, e := range batch {
 				if e.done != nil {
 					e.done <- err
@@ -60,7 +61,7 @@ finish:
 		err = errors.Join(err, l.lock.Close())
 		l.lock = nil
 	}
-	l.closeError = err
+	l.flushError = err
 }
 
 // take adds e to batch unless its commit withdrew it, and releases the slot
@@ -70,6 +71,7 @@ func (l *securityLog) take(batch []entry, e entry) []entry {
 		l.notes.Add(-1)
 	}
 	if e.state != nil && !e.state.CompareAndSwap(entryQueued, entryTaken) {
+		l.pending.Add(-1)
 		return batch
 	}
 	return append(batch, e)
@@ -80,10 +82,10 @@ func (l *securityLog) take(batch []entry, e entry) []entry {
 // that nobody waits for counted as lost.
 func (l *securityLog) write(batch []entry) error {
 	if !l.ready() {
-		l.lose(batch, 0)
+		l.lose(batch)
 		return errLogFailed
 	}
-	lost := l.lost.Swap(0)
+	lost := l.lost.Load()
 	buffer := l.buffer[:0]
 	if lost > 0 {
 		buffer = appendRecord(buffer, &record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: kindLoss, Lost: lost})
@@ -97,9 +99,10 @@ func (l *securityLog) write(batch []entry) error {
 		err = l.persist(buffer)
 	}
 	if err != nil {
-		l.lose(batch, lost)
+		l.lose(batch)
 		return l.fail(err)
 	}
+	l.lost.Add(-lost)
 	// A batch beyond a full queue's size is not kept, so idle memory stays bounded.
 	if cap(buffer) <= keptBuffer {
 		l.buffer = buffer

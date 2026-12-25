@@ -114,6 +114,9 @@ func (d *support) ownOrder(ctx context.Context, subject, order string) *result {
 	var err error
 	replaced := d.outsideCtx(ctx, func(ctx context.Context) {
 		status, body, err = d.orders.call(ctx, "GET", orderPath+url.PathEscape(order), nil, "")
+		if err != nil || status != http.StatusOK && status != http.StatusNotFound {
+			d.faults.report("order", status, err)
+		}
 	})
 	var answer struct {
 		Order struct {
@@ -128,7 +131,10 @@ func (d *support) ownOrder(ctx context.Context, subject, order string) *result {
 		return &unavailable
 	case status == http.StatusNotFound:
 		return &notOwn
-	case status != http.StatusOK || json.Unmarshal(body, &answer) != nil || answer.Order.Customer == "":
+	case status != http.StatusOK:
+		return &unavailable
+	case json.Unmarshal(body, &answer) != nil || answer.Order.Customer == "":
+		d.faults.report("order", status, nil)
 		return &unavailable
 	case answer.Order.Customer != subject:
 		return &notOwn

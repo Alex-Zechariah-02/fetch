@@ -56,6 +56,12 @@ func unchanged(path string, data []byte, check func(os.FileInfo) error) bool {
 	return err == nil && bytes.Equal(now, data)
 }
 
+// fresh reports whether k is loaded and still what the settings file and its
+// key file hold.
+func (k *signingKey) fresh(file string) bool {
+	return k != nil && unchanged(file, k.settings, trusted.Trusted) && unchanged(k.path, k.key, trusted.Private)
+}
+
 // signerCache holds the current signing key; reloads take mu, so two
 // changes are never loaded at once.
 type signerCache struct {
@@ -66,11 +72,15 @@ type signerCache struct {
 // current returns the signing key of the settings file, loading it again
 // when the settings or the key file changed or was replaced since it was loaded.
 func (c *signerCache) current(file string) (*signingKey, error) {
-	if held := c.held.Load(); held != nil && unchanged(file, held.settings, trusted.Trusted) && unchanged(held.path, held.key, trusted.Private) {
+	if held := c.held.Load(); held.fresh(file) {
 		return held, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// Another caller may have loaded the change while this one waited.
+	if held := c.held.Load(); held.fresh(file) {
+		return held, nil
+	}
 	loaded, err := loadSigningKey(file)
 	if err != nil {
 		return nil, err

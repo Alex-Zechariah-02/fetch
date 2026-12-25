@@ -18,6 +18,7 @@ go run ./cmd/demo up -role gateway -fetch <fetch-ip> -certs <folder>/gateway    
 - `fetch` holds a new private CA's certificate, Fetch's server certificate for `<fetch-ip>` and the private key Accounts signs with; `gateway` holds the CA certificate, the gateway's client certificate, its certificate for the shop's names, the Accounts public key, which is how the gateway learns which tokens to trust, and the private key the gateway signs its identity assertion with (`assertion-key.pem`, Ed25519; its public half is `assertion-keys.json` in `fetch`); for the APIWard container image it also holds the image's settings `apiward.json` and the `deny-all.json` and `baseline.json` policies.
 - The CA's key is never written, so nothing else can be issued from it; the certificates last 30 days, and `certs` prints the date read from them.
 - `up -role` refuses a folder with a certificate that has expired or expires within a day.
+- `certs` also refuses to start when a folder that a stopped run left beside `-out` (`.<name>.new`, `.<name>.old`) holds a file it did not write.
 - `certs` refuses an existing `-out` folder: for new certificates, run it into a new folder (or delete the old one first), copy both new folders again and start the gateway with `-fresh`, or in containers install again after `docker compose down -v`, which deletes the gateway's database, administrator and policy.
 - Copy each folder to its host only.
 

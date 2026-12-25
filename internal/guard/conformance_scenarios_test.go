@@ -71,7 +71,9 @@ func evictedBeforeUnlink(t *testing.T) {
 		files, err := securitylog.Scan(filepath.Join(dir, "archive"), securitylogtest.Active)
 		return err == nil && len(files) >= 2
 	})
-	l.archive.halt()
+	if !l.archive.halt(haltWait) {
+		t.Fatal(errArchiverBusy)
+	}
 	files, err := rotatedFiles(l.path, filepath.Join(dir, "archive"))
 	if err != nil {
 		t.Fatal(err)

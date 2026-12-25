@@ -170,6 +170,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		client.owner = s.instance
 		s.data = &orders{
 			inventory: client,
+			faults:    newFaults(s.log, "inventory"),
 			owner:     s.instance,
 			measure:   cfg.Measure,
 			outside:   s.outside,
@@ -182,7 +183,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		if err != nil {
 			return nil, err
 		}
-		s.data = &support{orders: client, outside: s.outside}
+		s.data = &support{orders: client, faults: newFaults(s.log, "orders"), outside: s.outside}
 	case "reports":
 		client, err := newServiceClient(cfg.OrdersURL, cfg.Keys[cfg.Name])
 		if err != nil {
