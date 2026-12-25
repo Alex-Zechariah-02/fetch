@@ -10,7 +10,7 @@ import { adminURL, applicationDist, controls, gatewayIdentity, pageRoutes, raw, 
 import { record, storage } from './pages'
 import { consoleLines, context, demo, files, open, requests, scriptDialogs, site, useSite, violations } from './site'
 
-const assetTypes: Record<string, string> = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webp: 'image/webp' }
+const assetTypes: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp' }
 
 test.describe.serial('How the gateway serves the Fetch app', () => {
   useSite()

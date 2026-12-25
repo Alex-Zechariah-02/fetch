@@ -34,9 +34,9 @@ const sitePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img
 func assetType(extension string) string {
 	switch extension {
 	case ".js":
-		return "text/javascript"
+		return "text/javascript; charset=utf-8"
 	case ".css":
-		return "text/css"
+		return "text/css; charset=utf-8"
 	case ".svg":
 		return "image/svg+xml"
 	case ".webp":

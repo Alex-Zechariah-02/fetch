@@ -77,7 +77,7 @@ func TestFetchWebsiteResponseHeaders(t *testing.T) {
 	}
 	for target, contentType := range map[string]string{
 		"/": "text/html; charset=utf-8", "/food": "text/html; charset=utf-8",
-		"/assets/app-1.js": "text/javascript", "/assets/app.css": "text/css",
+		"/assets/app-1.js": "text/javascript; charset=utf-8", "/assets/app.css": "text/css; charset=utf-8",
 		"/assets/logo.svg": "image/svg+xml", "/assets/MER-001.webp": "image/webp",
 		"/assets/missing.js": "", "/orders/mine": "",
 	} {
