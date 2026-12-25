@@ -42,6 +42,9 @@ func TestOperatorFileCases(t *testing.T) {
 	if err := source.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if len(rows) == 0 {
+		t.Fatalf("%s holds no case", table)
+	}
 	for _, row := range rows {
 		t.Run(row.Name, func(t *testing.T) {
 			if row.Unix && runtime.GOOS == "windows" {

@@ -74,6 +74,9 @@ func TestOffsetCases(t *testing.T) {
 	if err := source.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if len(offsets.Accepted) == 0 || len(offsets.Refused) == 0 {
+		t.Fatalf("%s holds %d accepted and %d refused offsets; want some of each", table, len(offsets.Accepted), len(offsets.Refused))
+	}
 	address := fmt.Sprintf("127.0.0.1:%d", offsets.Base)
 	for value, number := range offsets.Accepted {
 		t.Setenv("EAT_PORT_OFFSET", value)
