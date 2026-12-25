@@ -280,7 +280,7 @@ func (d *orders) quote(r *http.Request, subject string) result {
 		}
 	})
 	// The fee below is read from the orders as they are now.
-	if replaced != nil || err != nil || status >= http.StatusInternalServerError {
+	if replaced != nil || failed(status, err) {
 		return inventoryUnavailable()
 	}
 	if status != http.StatusOK {

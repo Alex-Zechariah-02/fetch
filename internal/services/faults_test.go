@@ -171,6 +171,23 @@ func TestEveryInventoryCallLeavesItsFailure(t *testing.T) {
 	}
 }
 
+func TestQuoteFailsAsCheckoutDoes(t *testing.T) {
+	t.Parallel()
+	for status, want := range map[int]int{
+		http.StatusUnauthorized: http.StatusServiceUnavailable,
+		http.StatusNotFound:     http.StatusNotFound,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			service, _, _, _ := faultyOrders(t, answering(status, "{}"))
+			w := serviceRequest(service, fixture{method: "GET", path: "/orders/quote?merchant=MER-005", subject: "cust-003", roles: "CUSTOMER"})
+			if w.Code != want || (want == http.StatusServiceUnavailable) != strings.Contains(w.Body.String(), "inventory_unavailable") {
+				t.Fatalf("a quote answered %d %s, want %d", w.Code, w.Body, want)
+			}
+		})
+	}
+}
+
 func TestSupportLeavesTheFailureOfOrders(t *testing.T) {
 	t.Parallel()
 	for status, cause := range map[int]string{http.StatusUnauthorized: "refused key", http.StatusOK: "wrong answer", http.StatusNotFound: ""} {
