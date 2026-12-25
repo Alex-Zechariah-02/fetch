@@ -34,7 +34,10 @@ type archiver struct {
 	minFree               float64
 	wake, done            chan struct{}
 	cancel                context.CancelFunc
-	spaceSeen             uint64 // the spaceFails count last answered by an eviction; archiver only
+	spaceSeen             uint64               // the spaceFails count last answered by an eviction; archiver only
+	own                   *securitylog.Archive // whether dir is the log's archive; only the archiver claims it
+	away                  bool                 // the cause that note reported last was ErrAway; archiver only
+	recorded              recorded             // the file of the last receipt while it is not deleted; archiver only
 	usable                atomic.Bool
 	stored, waiting, held atomic.Int64
 	free                  atomic.Pointer[freeSpace] // the last disk reading; nil before the first
@@ -42,7 +45,7 @@ type archiver struct {
 }
 
 func newArchiver(l *securityLog, s Storage) *archiver {
-	r := &archiver{log: l, live: filepath.Dir(l.path), dir: s.Archive, budget: s.ArchiveBytes, minFree: float64(s.MinFree) / 100,
+	r := &archiver{log: l, own: archiveOf(l.path, s.Archive), live: filepath.Dir(l.path), dir: s.Archive, budget: s.ArchiveBytes, minFree: float64(s.MinFree) / 100,
 		wake: make(chan struct{}, 1), done: make(chan struct{})}
 	r.usable.Store(true)
 	return r
@@ -115,13 +118,13 @@ func (r *archiver) pass(ctx context.Context) {
 			continue
 		}
 		if err := r.archive(ctx, f); err != nil {
-			fmt.Fprintf(os.Stderr, "security log file %s not archived yet: %v\n", f.Name, err)
+			r.report(fmt.Errorf("security log file %s not archived yet: %w", f.Name, err))
 			break
 		}
 	}
 	if !r.log.refuse {
 		if err := r.trim(ctx); err != nil {
-			fmt.Fprintln(os.Stderr, err)
+			r.report(err)
 		}
 	}
 	r.keepReserve()
@@ -131,85 +134,61 @@ func (r *archiver) pass(ctx context.Context) {
 	}
 }
 
+// report prints why a step of the pass ended early. That the archive is away is
+// left to note, which says it once.
+func (r *archiver) report(err error) {
+	if errors.Is(err, securitylog.ErrAway) {
+		r.note(err)
+		return
+	}
+	fmt.Fprintln(os.Stderr, err)
+}
+
 // listed returns rotated files from the live folder and, whenever the archive
-// folder can be listed, the archive folder (even when write probes fail on a
-// full disk, so eviction can still free space). An unreadable archive falls
-// back to live files without stopping local compression, eviction or reserve.
+// is the log's own and can be listed, the archive folder (even when write
+// probes fail on a full disk, so eviction can still free space). Any other
+// archive falls back to live files without stopping local compression,
+// eviction or reserve.
 func (r *archiver) listed() ([]securitylog.File, error) {
-	archive := r.dir
-	same, err := sameFolder(archive, r.live)
+	files, err := r.whole(rotatedFiles)
 	if err == nil {
-		if same {
-			archive = ""
-		}
-		files, listErr := rotatedFiles(r.log.path, archive)
-		if listErr == nil || archive == "" {
-			return files, listErr
-		}
-		err = listErr
+		return files, nil
 	}
 	live, liveErr := rotatedFiles(r.log.path, "")
 	if liveErr != nil {
 		return nil, liveErr
 	}
 	r.note(err)
-	fmt.Fprintf(os.Stderr, "security log archive %s not listed yet: %v\n", archive, err)
+	// An archive that is away stays so until the operator acts: note says it once.
+	if !errors.Is(err, securitylog.ErrAway) {
+		fmt.Fprintf(os.Stderr, "security log archive %s not listed yet: %v\n", r.dir, err)
+	}
 	return live, nil
-}
-
-// sameFolder reports whether a and b name one folder, also through a link, a junction or another spelling. An identity it cannot read is an error, never a different folder: the archiver would copy a file onto itself and delete the copy.
-func sameFolder(a, b string) (bool, error) {
-	// Links resolve first: a path such as live/link/.. names the link target's parent, not live.
-	a, err := resolveFolder(a)
-	if err != nil {
-		return false, err
-	}
-	b, err = resolveFolder(b)
-	if err != nil {
-		return false, err
-	}
-	if a == b {
-		return true, nil
-	}
-	ia, err := os.Stat(a)
-	if err != nil {
-		return false, err
-	}
-	ib, err := os.Stat(b)
-	if err != nil {
-		return false, err
-	}
-	return os.SameFile(ia, ib), nil
 }
 
 // archive compresses or moves one rotated file of the log folder, records
 // it and deletes the original.
 func (r *archiver) archive(ctx context.Context, f securitylog.File) error {
+	if r.recorded.of(f) && r.copied() {
+		return r.release(f)
+	}
+	original, err := os.Lstat(f.Path())
+	if err != nil {
+		return err
+	}
 	var e record
-	var err error
 	where := targetLive
 	if r.usable.Load() {
-		dir, err := resolveFolder(r.dir)
-		if err != nil {
+		var copied bool
+		e, copied, err = r.deliver(f)
+		switch {
+		case copied:
+			where = targetArchive
+		case errors.Is(err, errNameTaken):
+			fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %v\n", f.Name, err)
+		case err != nil && !errors.Is(err, errArchiveFull):
 			r.note(err)
 			return err
-		}
-		same, err := sameFolder(dir, r.live)
-		if err != nil {
-			r.note(err)
-			return err
-		}
-		if !same {
-			e, err = r.store(f, dir)
-			switch {
-			case err == nil:
-				where = targetArchive
-			case errors.Is(err, errNameTaken):
-				fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %v\n", f.Name, err)
-			case !errors.Is(err, errArchiveFull):
-				r.note(err)
-				return err
-			}
 		}
 	}
 	if where == targetLive {
@@ -224,13 +203,12 @@ func (r *archiver) archive(ctx context.Context, f securitylog.File) error {
 	e.Kind, e.API, e.File, e.Target = kindArchived, r.log.api(), f.Plain(), where
 	// Not cancelled by halt: a record the writer took must be followed by
 	// the deletion; commit bounds the wait itself.
-	if err := r.log.commit(context.WithoutCancel(ctx), &e); err != nil {
+	if err := r.log.commitReceipt(context.WithoutCancel(ctx), e); err != nil {
 		return err
 	}
-	if err := os.Remove(f.Path()); err != nil {
-		return err
-	}
-	return securitylog.SyncDir(r.live)
+	r.recorded = recorded{name: f.Name, copy: f.Plain() + securitylog.PackedSuffix, bytes: e.Archived, archived: where == targetArchive,
+		size: original.Size(), changed: original.ModTime()}
+	return r.release(f)
 }
 
 // room is the most bytes that a copy replacing occupied bytes may take in
@@ -244,19 +222,22 @@ func (r *archiver) room(occupied int64) int64 {
 	return max(0, r.budget-r.stored.Load()) + occupied
 }
 
-// probe checks the archive folder takes a synced write and can be listed,
-// creating it first: files that cannot be listed escape the archive budget.
-func (r *archiver) probe() error {
-	// 0700 keeps the archive folder this user's own.
-	if err := os.MkdirAll(r.dir, 0o700); err != nil {
+// probe checks the archive folder is the log's own, takes a synced write and
+// can be listed: files that cannot be listed escape the archive budget.
+func (r *archiver) probe() (err error) {
+	if err := r.own.Claim(); err != nil {
 		return err
 	}
 	if err := r.measureArchive(); err != nil {
 		return err
 	}
-	path := filepath.Join(r.dir, "."+filepath.Base(r.log.path)+".probe")
-	// #nosec G304 -- the probe in the configured archive folder
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	root, err := r.own.Open()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	name := "." + filepath.Base(r.log.path) + ".probe"
+	file, err := root.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -264,16 +245,18 @@ func (r *archiver) probe() error {
 	if err == nil {
 		err = file.Sync()
 	}
-	return errors.Join(err, file.Close(), os.Remove(path))
+	return errors.Join(err, file.Close(), root.Remove(name))
 }
 
 // note publishes the archive's health, usable without a cause, and reports
-// each change once with its cause.
+// each change once with its cause. A failing archive that turns out to be away
+// is a change: only that cause says what the operator does.
 func (r *archiver) note(cause error) bool {
-	usable := cause == nil
-	if r.usable.Swap(usable) == usable {
+	usable, away := cause == nil, errors.Is(cause, securitylog.ErrAway)
+	if r.usable.Swap(usable) == usable && r.away == away {
 		return false
 	}
+	r.away = away
 	if usable {
 		fmt.Fprintf(os.Stderr, "security log archive folder %s available again\n", r.dir)
 	} else {

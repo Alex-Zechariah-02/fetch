@@ -154,7 +154,7 @@ func TestSameFolderFollowsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := live + "/link/.."
-	same, err := sameFolder(archive, live)
+	same, err := securitylog.SameFolder(archive, live)
 	if err != nil || same {
 		t.Fatalf("sameFolder(%q, %q) = %v, %v; want false, nil", archive, live, same, err)
 	}

@@ -12,13 +12,11 @@
 package guard
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -215,76 +213,4 @@ func (l *securityLog) lose(batch []entry) {
 		n += e.loss
 	}
 	l.loseNotes(n)
-}
-
-// commitEviction writes and syncs a log.evicted record, using the eviction
-// reserve when the log is refusing admissions for want of space (noSpace).
-// It refuses a record of any other kind, which has no claim on that reserve.
-func (l *securityLog) commitEviction(ctx context.Context, r *record, answers uint64) error {
-	if r.Kind != kindEvicted {
-		return errLogFailed
-	}
-	done := make(chan error, 1)
-	l.mu.RLock()
-	if l.closed {
-		l.mu.RUnlock()
-		return errLogFailed
-	}
-	r.Seq, r.Time = l.seq.Add(1), time.Now().UTC()
-	l.mu.RUnlock()
-	e := entry{line: appendRecord(nil, r), done: done, state: new(atomic.Int32), answers: answers}
-	ctx, cancel := context.WithTimeout(ctx, commitWait)
-	defer cancel()
-	select {
-	case l.evictCh <- e:
-	case <-ctx.Done():
-		return errLogTimeout
-	}
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		if e.state.CompareAndSwap(entryQueued, entryWithdrawn) {
-			return errLogTimeout
-		}
-		// The writer owns the record now. Its result decides whether to unlink.
-		return <-done
-	}
-}
-
-// writeEviction writes a single log.evicted record on the writer goroutine.
-// Under noSpace it deletes and syncs the eviction reserve first, then writes
-// and syncs the record without clearing noSpace.
-// A down log's file is replaced first so the record lands in the replacement.
-func (l *securityLog) writeEviction(e entry) error {
-	// Recovery runs on this goroutine too, so it cannot settle the failure
-	// between this check and the record.
-	if e.answers != 0 && e.answers <= l.spaceSettled.Load() {
-		return errSettled
-	}
-	state := l.currentHealth()
-	if state == healthFull {
-		return errLogFailed
-	}
-	if state != healthNoSpace && state != healthDown {
-		err := l.write([]entry{e})
-		if err == nil || l.currentHealth() != healthNoSpace {
-			return err
-		}
-	}
-	l.releaseEvictReserve()
-	if state == healthDown || l.file == nil {
-		if err := l.reopen(); err != nil {
-			return err
-		}
-		l.moveHealth(healthDown, healthNoSpace)
-	}
-	if err := l.persist(e.line); err != nil {
-		if !spaceError(err) {
-			return l.fail(err)
-		}
-		return err
-	}
-	l.written.Store(l.size)
-	return nil
 }

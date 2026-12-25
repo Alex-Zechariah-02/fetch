@@ -151,7 +151,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 			}
 			f := securitylog.File{Name: file, Dir: live, Bytes: info.Size(), Packed: packed}
 			r := newArchiver(&securityLog{path: filepath.Join(live, "orders-security.log")}, Storage{Archive: archive})
-			if _, err := r.store(f, r.dir); err == nil {
+			if _, err := r.store(f, opened(t, r.dir)); err == nil {
 				t.Fatal("store replaced a different archived file of the same name")
 			}
 			after, err := os.ReadFile(filepath.Join(archive, name+securitylog.PackedSuffix))
@@ -195,7 +195,7 @@ func TestSameFolderUnknownIdentity(t *testing.T) {
 	t.Run("spelled", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		same, err := sameFolder(dir, dir+string(filepath.Separator))
+		same, err := securitylog.SameFolder(dir, dir+string(filepath.Separator))
 		if err != nil || !same {
 			t.Fatalf("sameFolder(%q, %q) = %v, %v; want true, nil", dir, dir+string(filepath.Separator), same, err)
 		}
@@ -203,7 +203,7 @@ func TestSameFolderUnknownIdentity(t *testing.T) {
 	t.Run("unknown", func(t *testing.T) {
 		t.Parallel()
 		p := filepath.Join(t.TempDir(), "missing")
-		if _, err := sameFolder(t.TempDir(), p); err == nil {
+		if _, err := securitylog.SameFolder(t.TempDir(), p); err == nil {
 			t.Fatal("sameFolder answered a folder it cannot read without an error")
 		}
 	})

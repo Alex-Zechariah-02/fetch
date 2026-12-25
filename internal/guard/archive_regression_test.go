@@ -24,8 +24,9 @@ func TestRefuseArchiveHonorsBudgetWithinOnePass(t *testing.T) {
 	for i := 1; i <= 2; i++ {
 		writeRotation(t, dir, fmt.Sprintf("orders-security.log.%d", i))
 	}
-	r := newArchiver(l, cfg.storage)
-	r.dir = filepath.Join(dir, "archive")
+	s := cfg.storage
+	s.Archive = filepath.Join(dir, "archive")
+	r := newArchiver(l, s)
 	r.pass(t.Context())
 	if got := r.stored.Load(); got <= 0 || got > r.budget {
 		t.Errorf("refuse-mode pass published %d bytes, want one compressed file within the %d-byte budget", got, r.budget)

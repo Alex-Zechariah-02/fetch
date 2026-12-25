@@ -3,6 +3,8 @@
 package guard
 
 import (
+	"errors"
+
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -63,7 +65,8 @@ func (r *archiver) measure(readDisk func(string) (securitylog.Space, error)) err
 	return nil
 }
 
-// measureFree publishes one disk reading, reading each distinct folder once.
+// measureFree publishes one disk reading, reading each distinct folder once. The
+// disk under an archive that is away is not the archive's, so it is unknown.
 func (r *archiver) measureFree(readDisk func(string) (securitylog.Space, error)) {
 	free := map[string]int64{}
 	for _, path := range []string{r.live, r.dir} {
@@ -76,6 +79,9 @@ func (r *archiver) measureFree(readDisk func(string) (securitylog.Space, error))
 		}
 		free[path] = d.Free
 	}
+	if errors.Is(r.own.Check(), securitylog.ErrAway) {
+		free[r.dir] = -1
+	}
 	r.free.Store(&freeSpace{log: free[r.live], archive: free[r.dir]})
 }
 
@@ -87,6 +93,10 @@ func (r *archiver) measureArchive() error {
 	var stored int64
 	for _, f := range files {
 		stored += f.Bytes
+	}
+	// The disk can go during the listing, which then counts another folder.
+	if err := r.own.Check(); err != nil {
+		return err
 	}
 	r.stored.Store(stored)
 	return nil

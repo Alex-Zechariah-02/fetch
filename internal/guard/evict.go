@@ -111,7 +111,7 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 		{r.dir, archiveDisk, archiveErr, false},
 	} {
 		state := r.log.currentHealth()
-		same, err := sameFolder(root.dir, r.live)
+		same, err := securitylog.SameFolder(root.dir, r.live)
 		full := err == nil && same && (state == healthNoSpace || state == healthDown) && fails > answered
 		if root.err != nil || !full && !root.disk.Below(r.minFree, 0) {
 			continue
@@ -131,13 +131,26 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 // reasonPressure is the eviction reason that counts toward disk pressure.
 const reasonPressure = "disk_pressure"
 
-func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string, seen uint64) error {
-	e, err := stored(f)
+// evict records f and deletes it. Its folder stays open from the description to
+// the deletion: the file of that name on another disk that takes the archive's
+// path is never the one deleted.
+func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string, seen uint64) (err error) {
+	root, err := r.folder(f)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	e, err := stored(root, f)
 	if err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
 	where := targetLive
 	if f.Archived {
+		// The disk can go while the file is read. Checked before the record,
+		// which must not announce a deletion that does not follow.
+		if err := r.own.Check(); err != nil {
+			return err
+		}
 		where = targetArchive
 	}
 	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = kindEvicted, r.log.api(), f.Plain(), f.Bytes, reason, where
@@ -151,7 +164,7 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 	if err := r.log.commitEviction(context.WithoutCancel(ctx), &e, answers); err != nil {
 		return err
 	}
-	if err := os.Remove(f.Path()); err != nil {
+	if err := root.Remove(f.Name); err != nil {
 		return err
 	}
 	r.spaceSeen = seen
@@ -162,5 +175,13 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 	if reason == reasonPressure {
 		r.pressure.Add(1)
 	}
-	return securitylog.SyncDir(f.Dir)
+	return securitylog.SyncRoot(root)
+}
+
+// folder opens the folder of f: the log's own archive, or the log folder.
+func (r *archiver) folder(f securitylog.File) (*os.Root, error) {
+	if f.Archived {
+		return r.own.Open()
+	}
+	return os.OpenRoot(f.Dir)
 }

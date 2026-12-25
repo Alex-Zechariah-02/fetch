@@ -62,7 +62,7 @@ func TestArchiveDestinations(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err = vacant(filepath.Join(archive, first+securitylog.PackedSuffix), originalDigest(t, filepath.Join(dir, first)))
+			err = vacant(opened(t, archive), first+securitylog.PackedSuffix, originalDigest(t, filepath.Join(dir, first)))
 			if errors.Is(err, errNameTaken) != tc.taken {
 				t.Errorf("vacant = %v, want errNameTaken %t", err, tc.taken)
 			}

@@ -8,6 +8,8 @@ package guard
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -96,9 +98,10 @@ func (g *Guard) Blocked(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusBadRequest, codeBadRequest)
 		return
 	}
+	sum := sha256.Sum256(data)
 	enforce := func() { g.blocked.Store(&list) }
 	note := func(ctx context.Context) error {
-		return g.log.commit(ctx, &record{Kind: kindBlocked, API: g.api, Accounts: len(list)})
+		return g.log.commit(ctx, &record{Kind: kindBlocked, API: g.api, Accounts: len(list), Digest: hex.EncodeToString(sum[:])})
 	}
 	if err := g.blockedFile.replace(r.Context(), data, enforce, note); err != nil {
 		answer(w, http.StatusServiceUnavailable, codeUnavailable)

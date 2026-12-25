@@ -34,7 +34,7 @@ func TestPlaceRecordsUncompressedContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := securitylog.File{Name: filepath.Base(src) + securitylog.PackedSuffix, Dir: live, Bytes: packed.Archived, Packed: true}
-	moved, err := place(f, archive)
+	moved, err := place(f, opened(t, archive))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestPlaceRefusesIncompleteHeader(t *testing.T) {
 				t.Fatal(err)
 			}
 			f := securitylog.File{Name: filepath.Base(path), Dir: live, Bytes: info.Size(), Packed: true}
-			if _, err := place(f, archive); err == nil {
+			if _, err := place(f, opened(t, archive)); err == nil {
 				t.Fatal("a file with an incomplete header was moved")
 			}
 		})
@@ -103,7 +103,7 @@ func TestPlaceRemovesTmpOnRenameFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := securitylog.File{Name: packedName, Dir: live, Bytes: info.Size(), Packed: true}
-	if _, err := place(f, archive); err == nil {
+	if _, err := place(f, opened(t, archive)); err == nil {
 		t.Fatal("place succeeded over a directory target")
 	} else if !errors.Is(err, errNameTaken) {
 		t.Fatalf("place over a directory target = %v, want errNameTaken", err)
@@ -153,7 +153,7 @@ func TestPlaceRemovesTmpAfterLateConflict(t *testing.T) {
 				}
 			}
 		}()
-		_, err := place(securitylog.File{Name: packedName, Dir: live, Packed: true}, archive)
+		_, err := place(securitylog.File{Name: packedName, Dir: live, Packed: true}, opened(t, archive))
 		close(placed)
 		<-held
 		if !taken {

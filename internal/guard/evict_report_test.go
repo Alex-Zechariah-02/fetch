@@ -53,7 +53,7 @@ func TestPassPrintsEachFailedEviction(t *testing.T) {
 	if err != nil || len(files) != 2 {
 		t.Fatalf("rotated files %v, error %v; want 2", files, err)
 	}
-	_, unreadable := stored(files[0])
+	_, unreadable := stored(opened(t, archive), files[0])
 	refused := l.archive.evict(t.Context(), files[1], "archive_budget", 0)
 	if unreadable == nil || refused == nil {
 		t.Fatalf("unreadable file: %v, refused record: %v; want two errors", unreadable, refused)

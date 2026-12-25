@@ -42,7 +42,7 @@ func TestStoredRefusesBadHeaderTimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stored(securitylog.File{Name: filepath.Base(path), Dir: filepath.Dir(path), Bytes: info.Size(), Packed: true}); err == nil {
+	if _, err := stored(opened(t, filepath.Dir(path)), securitylog.File{Name: filepath.Base(path), Dir: filepath.Dir(path), Bytes: info.Size(), Packed: true}); err == nil {
 		t.Fatal("stored accepted malformed header timestamps")
 	}
 }

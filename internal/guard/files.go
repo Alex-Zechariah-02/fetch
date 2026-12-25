@@ -119,8 +119,13 @@ func digest(path string) (sum string, err error) {
 	defer func() {
 		err = errors.Join(err, file.Close())
 	}()
+	return sumOf(file)
+}
+
+// sumOf is the hex SHA-256 of what r reads.
+func sumOf(r io.Reader) (string, error) {
 	h := sha256.New()
-	if _, err := io.Copy(h, file); err != nil {
+	if _, err := io.Copy(h, r); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil

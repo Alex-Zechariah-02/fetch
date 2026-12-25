@@ -48,7 +48,7 @@ func records(t *testing.T, dir string) []record {
 	t.Helper()
 	var all []record
 	walkErr := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.Contains(path, "security") || strings.HasSuffix(path, ".reserve") {
+		if err != nil || entry.IsDir() || !strings.Contains(path, "security") || strings.HasSuffix(path, ".reserve") || strings.HasSuffix(path, identitySuffix) {
 			return err
 		}
 		file, err := os.Open(path)

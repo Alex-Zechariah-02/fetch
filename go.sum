@@ -1,5 +1,5 @@
-github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261222211842-74b2e254d7ad h1:D/r2/ZtyHtmzGU2UGG38mz88zB3le1Q9pqwmER9f7uk=
-github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261222211842-74b2e254d7ad/go.mod h1:EISX0ibKIRYEqWxxw95ZLOvOumuUyzqhjEu5cx2w7bM=
+github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261225160328-320bfd567f5a h1:8gXStdAJZk7NP57M+oxPvCh+VqZgAoJy6GcADV/S4Yw=
+github.com/Alex-Zechariah-02/apiward v0.2.1-0.20261225160328-320bfd567f5a/go.mod h1:6ZXYPlr2tAoofr9kFBr9XhHu2QTdXO+ajjHAQuIEpbk=
 github.com/dlclark/regexp2 v1.12.0 h1:0j4c5qQmnC6XOWNjP3PIXURXN2gWx76rd3KvgdPkCz8=
 github.com/dlclark/regexp2 v1.12.0/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cnmRbL6yW8=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
@@ -64,3 +64,5 @@ modernc.org/strutil v1.2.1 h1:UneZBkQA+DX2Rp35KcM69cSsNES9ly8mQWD71HKlOA0=
 modernc.org/strutil v1.2.1/go.mod h1:EHkiggD70koQxjVdSBM3JKM7k6L0FbGE5eymy9i3B9A=
 modernc.org/token v1.1.0 h1:Xl7Ap9dKaEs5kLoOQeQmPWevfnk/DM5qcLcYlA8ys6Y=
 modernc.org/token v1.1.0/go.mod h1:UGzOrNV1mAFSEB63lOFHIpNRUVMvYTc6yu1SMY/XTDM=
+pgregory.net/rapid v1.3.0 h1:vBvO0VSqti75J1jjYqpgPNBLKMd1+gxa9fYo7vk/Exc=
+pgregory.net/rapid v1.3.0/go.mod h1:dPlE4OBBxgXPqkP79flB6sJL1dx5azpI7HQ9MY9Z7uk=

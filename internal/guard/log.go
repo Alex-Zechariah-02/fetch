@@ -55,6 +55,7 @@ type entry struct {
 	// answers is the refused write an eviction answers, counted as
 	// spaceFails; 0 for an eviction over a budget or for free space.
 	answers uint64
+	receipt bool // the record of an archived file (receipt.go)
 }
 
 const (

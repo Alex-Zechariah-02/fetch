@@ -36,6 +36,11 @@ func describe(path string) (r record, err error) {
 	defer func() {
 		err = errors.Join(err, file.Close())
 	}()
+	return describeRecords(file)
+}
+
+// describeRecords is describe for the open file.
+func describeRecords(file *os.File) (r record, err error) {
 	end, err := logicalEnd(file)
 	if err != nil {
 		return record{}, err
@@ -73,38 +78,49 @@ func lineTime(line []byte) (time.Time, bool) {
 	return at, err == nil
 }
 
-// pack publishes a compressed file only when its stored size fits room.
-func pack(src, dir string, room int64) (record, error) {
+// pack is packInto for the folder dir.
+func pack(src, dir string, room int64) (r record, err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return record{}, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	return packInto(src, root, room)
+}
+
+// packInto publishes the file src compressed in root only when its stored size
+// fits room.
+func packInto(src string, root *os.Root, room int64) (record, error) {
 	r, err := describe(src)
 	if err != nil {
 		return record{}, err
 	}
-	target := filepath.Join(dir, filepath.Base(src)+securitylog.PackedSuffix)
-	if err := vacant(target, r.Digest); err != nil {
+	name := filepath.Base(src) + securitylog.PackedSuffix
+	if err := vacant(root, name, r.Digest); err != nil {
 		return record{}, err
 	}
-	temporary := target + ".tmp"
-	if err := os.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	temporary := name + ".tmp"
+	if err := root.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return record{}, err
 	}
-	if r.Archived, err = writePacked(src, temporary, r); err != nil {
-		return record{}, errors.Join(err, os.Remove(temporary))
+	if r.Archived, err = writePacked(src, root, temporary, r); err != nil {
+		return record{}, errors.Join(err, root.Remove(temporary))
 	}
 	if r.Archived > room {
-		if err := os.Remove(temporary); err != nil {
+		if err := root.Remove(temporary); err != nil {
 			return record{}, err
 		}
 		return record{}, errArchiveFull
 	}
-	if err := securitylog.Rename(temporary, target); err != nil {
-		return record{}, errors.Join(err, os.Remove(temporary))
+	if err := securitylog.RenameIn(root, temporary, name); err != nil {
+		return record{}, errors.Join(err, root.Remove(temporary))
 	}
-	return r, securitylog.SyncDir(dir)
+	return r, securitylog.SyncRoot(root)
 }
 
-// writePacked writes the records of src compressed to temporary, synced, and
-// returns its size.
-func writePacked(src, temporary string, r record) (size int64, err error) {
+// writePacked writes the records of src compressed to temporary in root,
+// synced, and returns its size.
+func writePacked(src string, root *os.Root, temporary string, r record) (size int64, err error) {
 	// #nosec G304 -- a file in the configured security log folder
 	in, err := os.Open(src)
 	if err != nil {
@@ -118,8 +134,7 @@ func writePacked(src, temporary string, r record) (size int64, err error) {
 		return 0, err
 	}
 	// 0600 keeps an archived file readable only by this user.
-	// #nosec G304 -- a temporary in the configured security log folders
-	out, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	out, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, err
 	}
@@ -151,20 +166,27 @@ func writePacked(src, temporary string, r record) (size int64, err error) {
 	return size, nil
 }
 
-// stored describes a file as it is stored: Bytes is its stored size and
+// stored describes f in root, its folder, as it is stored: Bytes is its stored size and
 // Digest the SHA-256 of the stored bytes. The record times come from the
 // header of a compressed file, else from its records.
-func stored(f securitylog.File) (record, error) {
-	read := describe
-	if f.Packed {
-		read = header
+func stored(root *os.Root, f securitylog.File) (r record, err error) {
+	file, err := root.Open(f.Name)
+	if err != nil {
+		return record{}, err
 	}
-	r, err := read(f.Path())
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
+	read := describeRecords
+	if f.Packed {
+		read = readHeader
+	}
+	r, err = read(file)
 	if err != nil {
 		return record{}, err
 	}
 	r.Bytes = f.Bytes
-	if r.Digest, err = digest(f.Path()); err != nil {
+	if r.Digest, err = sumOf(io.NewSectionReader(file, 0, math.MaxInt64)); err != nil {
 		return record{}, err
 	}
 	return r, nil
@@ -181,6 +203,11 @@ func header(path string) (r record, err error) {
 	defer func() {
 		err = errors.Join(err, file.Close())
 	}()
+	return readHeader(file)
+}
+
+// readHeader is header for the open file.
+func readHeader(file *os.File) (r record, err error) {
 	zr, err := gzip.NewReader(file)
 	if err != nil {
 		return record{}, err

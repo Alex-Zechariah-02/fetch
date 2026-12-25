@@ -175,7 +175,7 @@ func fullDiskWhileDown(t *testing.T) {
 	l.close()
 	var paths []string
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.Contains(path, "security") || strings.HasSuffix(path, ".reserve") {
+		if err != nil || d.IsDir() || !strings.Contains(path, "security") || strings.HasSuffix(path, ".reserve") || strings.HasSuffix(path, identitySuffix) {
 			return err
 		}
 		paths = append(paths, path)

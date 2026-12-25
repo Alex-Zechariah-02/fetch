@@ -38,7 +38,8 @@ type record struct {
 	// File names a log file in log.archived, log.evicted and log.recovered,
 	// with its size, SHA-256 and last record time (First is its first);
 	// Archived is a compressed size, Target where the file was or went and
-	// Offset the end of a replaced file's last synced batch.
+	// Offset the end of a replaced file's last synced batch. In
+	// blocked.replaced Digest is the SHA-256 of the new blocked.json.
 	File     string    `json:"file,omitempty"`
 	Bytes    int64     `json:"bytes,omitempty"`
 	Digest   string    `json:"sha256,omitempty"`
