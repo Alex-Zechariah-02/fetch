@@ -39,7 +39,8 @@ func readImage(t *testing.T) image {
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := buildLine.FindStringSubmatch(string(data))
+	text := strings.ReplaceAll(string(data), "\r\n", "\n") // a Windows checkout has both forms
+	build := buildLine.FindStringSubmatch(text)
 	if build == nil {
 		t.Fatal("the Dockerfile builds no programs")
 	}
@@ -50,7 +51,7 @@ func readImage(t *testing.T) image {
 		}
 		made.programs = append(made.programs, path.Base(source))
 	}
-	for _, line := range copyLine.FindAllStringSubmatch(string(data), -1) {
+	for _, line := range copyLine.FindAllStringSubmatch(text, -1) {
 		switch from, source, target := line[1], line[2], line[3]; {
 		case from == "shop":
 			made.shop = strings.TrimPrefix(target, build[1]+"/")
@@ -58,7 +59,7 @@ func readImage(t *testing.T) image {
 			made.folder = target
 		}
 	}
-	for _, line := range execLine.FindAllStringSubmatch(string(data), -1) {
+	for _, line := range execLine.FindAllStringSubmatch(text, -1) {
 		var command []string
 		if err := json.Unmarshal([]byte(line[1]), &command); err != nil {
 			t.Fatalf("%s: %v", line[1], err)
