@@ -97,6 +97,9 @@ func writeFolders(out string, folders map[string]map[string][]byte) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("creating a new folder: %w", err)
 	}
+	if err := checkSwap(out, writtenCerts(folders)); err != nil {
+		return err
+	}
 	return replaceFolder(out, func(staged string) error {
 		for folder, files := range folders {
 			if err := privateDirectory(filepath.Join(staged, folder)); err != nil {

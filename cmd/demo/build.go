@@ -78,7 +78,7 @@ func fetchPrograms(home, programs string) (services, accounts, shop string, err 
 	if err != nil {
 		return "", "", "", err
 	}
-	shop = filepath.Join(home, "web", "demo")
+	shop = filepath.Join(home, "web", shopFolder)
 	if services, accounts, err = buildServices(fetch, filepath.Join(home, "bin")); err != nil {
 		return "", "", "", err
 	}
@@ -100,20 +100,29 @@ func buildProgram(name, folder, bin string) (string, error) {
 	return output, nil
 }
 
-// adminFolder is the Dashboard build's folder inside the web folder.
-const adminFolder = "admin"
+// The folders of the Dashboard build and the shop build inside the web folder.
+const (
+	adminFolder = "admin"
+	shopFolder  = "demo"
+)
 
 // buildWebsites builds the Dashboard (APIWard's dashboard folder) and the shop
 // (this repository's client folder) into web: adminFolder is served by the
-// gateway, demo/ by the demo process.
+// gateway, shopFolder by the demo process.
 func buildWebsites(source sources, web string) error {
+	// Both before either build: a refusal leaves both websites as they are.
+	for _, name := range []string{adminFolder, shopFolder} {
+		if err := checkSwap(filepath.Join(web, name), builtWebsite); err != nil {
+			return err
+		}
+	}
 	var dashboardErr, clientErr error
 	var wait sync.WaitGroup
 	wait.Go(func() {
 		dashboardErr = buildWebsite(filepath.Join(source.apiward, "dashboard"), filepath.Join(web, adminFolder))
 	})
 	wait.Go(func() {
-		clientErr = buildWebsite(filepath.Join(source.fetch, "client"), filepath.Join(web, "demo"))
+		clientErr = buildWebsite(filepath.Join(source.fetch, "client"), filepath.Join(web, shopFolder))
 	})
 	wait.Wait()
 	return errors.Join(dashboardErr, clientErr)
@@ -150,6 +159,9 @@ func buildWebsite(folder, target string) error {
 	}
 	parent := filepath.Dir(target)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return err
+	}
+	if err := checkSwap(target, builtWebsite); err != nil {
 		return err
 	}
 	// Copy beside target first: a failed copy keeps the deployed website.

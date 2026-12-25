@@ -207,7 +207,7 @@ func TestBuildWebsiteNeverLeavesAPartialBuild(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "index.html"), []byte("deployed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	held := filepath.Join(target, "assets", "held.js")
+	held := filepath.Join(target, "assets", "held-Br0ATbwm.js")
 	if err := os.WriteFile(held, []byte("held"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -116,24 +115,12 @@ func present(path string) (bool, error) {
 // checkNames refuses dir when anything in it, at any depth, is not named like
 // a file or folder that the launcher, the gateway or a service writes.
 func checkNames(dir string) error {
-	if err := checkFolder(dir); err != nil {
-		return err
-	}
 	folders, files := writtenNames()
-	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || path == dir {
-			return err
+	return checkWritten(dir, func(path string, folder bool) bool {
+		if folder {
+			return slices.Contains(folders, filepath.Base(path))
 		}
-		switch {
-		case entry.IsDir() && slices.Contains(folders, entry.Name()):
-			return nil
-		case entry.Type().IsRegular() && slices.ContainsFunc(files, func(pattern string) bool {
-			matched, err := filepath.Match(pattern, entry.Name())
-			return err == nil && matched
-		}):
-			return nil
-		}
-		return fmt.Errorf("it holds %s, which this command does not write", path)
+		return slices.ContainsFunc(files, func(pattern string) bool { return matches(pattern, filepath.Base(path)) })
 	})
 }
 

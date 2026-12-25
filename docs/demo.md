@@ -11,6 +11,7 @@ go run ./cmd/demo up
 ### Runs and state
 
 - Each run builds the gateway, services, Accounts and both websites from the current sources.
+- The website folders `web/admin` and `web/demo` are replaced only when they hold nothing but a website build. A run that finds another file there, or in a `.old` or `.new` folder beside them, stops, names the folder and the file, and changes neither website.
 - It prints all fourteen fictional demo accounts; their shared public password is `FetchDemo2026!`.
 - The first run asks you to choose a separate password for the Dashboard administrator `root`, then establishes deny-all genesis and confirms the Fetch baseline through the Admin API.
 - When the gateway refuses the chosen password (for example a common one), `up` prints the gateway's reason and asks for another password.

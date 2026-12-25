@@ -62,7 +62,7 @@ func runDemo(ctx context.Context, dir, web, gateway, serviceBinary, accountsBina
 	if err := checkFree(localAddresses()); err != nil {
 		return err
 	}
-	shop := filepath.Join(web, "demo")
+	shop := filepath.Join(web, shopFolder)
 	if _, err := os.Stat(filepath.Join(shop, "index.html")); err != nil {
 		return fmt.Errorf("-web %s has no demo/index.html: build the shop first", web)
 	}
