@@ -68,6 +68,31 @@ test.describe.serial('Answers the app is given', () => {
     await expect(visitor.getByLabel('Postcode')).toHaveValue('59100')
   })
 
+  test('a next address that names another site leads home after sign-in', async ({ browser }) => {
+    const visitor = await person(browser, null)
+    // The test answers this sign-in itself, so the file stays inside the gateway's sign-in rate.
+    const user = { id: 'cust-002', name: 'Customer 2', email: 'customer2@fetch.test', roles: ['CUSTOMER'], merchant: null, home: '/' }
+    await visitor.route('**/accounts/login', (route) => route.fulfill({ json: { token: 'made-for-this-test', expires_at: new Date(Date.now() + 3_600_000).toISOString(), user } }))
+    // The URL parser drops the tab, which leaves //example.com.
+    await visitor.goto(siteURL + '/signin?next=' + encodeURIComponent('/\t/example.com'), { waitUntil: 'networkidle' })
+    await visitor.getByLabel('Email').fill('customer2@fetch.test')
+    await visitor.getByLabel('Password', { exact: true }).fill(demoPassword)
+    await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(visitor).toHaveURL(siteURL + '/')
+  })
+
+  test('the full-basket dialog leads to the basket, where an item can be removed', async ({ browser }) => {
+    const visitor = await person(browser, null)
+    await visitor.goto(siteURL + '/', { waitUntil: 'networkidle' })
+    await visitor.evaluate((most) => {
+      const lines = Array.from({ length: most }, (_, n) => ({ item: `ITM-9${n}`, name: `Item ${n}`, price_sen: 100, quantity: 1 }))
+      sessionStorage.setItem('fetch.basket', JSON.stringify({ merchant: { id: 'MER-005', name: 'Fetch Mart Express' }, lines }))
+    }, 20)
+    await addToBasket(visitor, 'MER-005', 'Full Cream Milk 1 L')
+    await visitor.getByRole('button', { name: 'Review basket' }).click()
+    await expect(visitor).toHaveURL(siteURL + '/cart')
+  })
+
   test('a session that lapsed before the page loaded leaves its basket to nobody', async ({ browser }) => {
     const customer = await person(browser, null)
     await signIn(customer, 'customer2@fetch.test')

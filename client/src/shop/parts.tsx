@@ -103,7 +103,7 @@ export function useAdd(merchant: Pick<Merchant, 'id' | 'name'>) {
       cancelLabel="Keep shopping"
       onConfirm={() => {
         setFull(null)
-        navigate('/checkout')
+        navigate('/cart')
       }}
     />
     </>

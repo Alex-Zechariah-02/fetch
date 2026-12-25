@@ -34,9 +34,10 @@ const emailForm = /^[^\s@]+@[^\s@]+$/
 
 type Attempt = { state: 'idle' } | { state: 'sending' } | { state: 'refused'; problem: Problem }
 
-// next must be a path on this site: never an absolute or protocol-relative URL.
+// next must be a path on this site. The URL parser decides, as it drops tabs
+// and reads a backslash as a slash: "/<tab>/host" names another site.
 function safeNext(value: string | null): string | null {
-  return value && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\') ? value : null
+  return value?.startsWith('/') && URL.canParse(value, location.origin) && new URL(value, location.origin).origin === location.origin ? value : null
 }
 
 export function SignInPage() {
