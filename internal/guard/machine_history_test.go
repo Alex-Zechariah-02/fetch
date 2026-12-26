@@ -42,19 +42,22 @@ type logModel struct {
 	hurt     bool      // a fault was present since the log last worked
 	away     bool      // the archive folder is not the log's own
 
-	answered map[string]bool   // admitted requests by ID
+	answered map[string]bool   // admitted requests by ID, whose record must be found
+	held     map[string]bool   // requests whose admission was read back
 	notes    int               // refusals and outcomes that need a record or a count
+	written  int               // refusals and outcomes read back
 	lost     uint64            // records lost in ended runs
 	reported uint64            // losses in the records before this run
 	records  map[string]record // every record line ever read
 	home     map[string]string // the file that holds each line
 	sizes    map[string]int64  // the size of each rotated file ever read
 	evicted  map[string]bool   // files named by log.evicted
+	unseen   unseen            // what files evicted before they were read can hold
 }
 
 func newLogModel(refuse bool, budget int64) logModel {
-	return logModel{refuse: refuse, budget: budget, answered: map[string]bool{}, records: map[string]record{},
-		home: map[string]string{}, sizes: map[string]int64{}, evicted: map[string]bool{}}
+	return logModel{refuse: refuse, budget: budget, answered: map[string]bool{}, held: map[string]bool{}, records: map[string]record{},
+		home: map[string]string{}, sizes: map[string]int64{}, evicted: map[string]bool{}, unseen: unseen{files: map[string]bool{}}}
 }
 
 // losses sums the lost members of every record read.
@@ -64,17 +67,6 @@ func (m *logModel) losses() uint64 {
 		sum += r.Lost
 	}
 	return sum
-}
-
-// unread reports that a file was evicted before the test could read it, as when
-// one pass evicts many: what it held, evictions too, is then unknown.
-func (m *logModel) unread() bool {
-	for name := range m.evicted {
-		if _, known := m.sizes[name]; !known {
-			return true
-		}
-	}
-	return false
 }
 
 // guardStatus is the part of GET /guard that the model compares.
@@ -111,22 +103,8 @@ func (m *logMachine) read(t *rapid.T) {
 			m.take(t, f)
 		}
 	}
-	unread := m.unread()
-	for name := range m.sizes {
-		if present[name] {
-			continue
-		}
-		if !m.evicted[name] && !unread {
-			t.Fatalf("%s is gone without a log.evicted record", name)
-		}
-		if m.refuse {
-			t.Fatalf("%s was deleted in refuse mode", name)
-		}
-	}
-	for id := range m.answered {
-		if !m.held[id] && !unread {
-			t.Fatalf("request %s was served without its record", id)
-		}
+	if err := m.find(present); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -205,11 +183,8 @@ func (m *logMachine) Check(t *rapid.T) {
 	}
 	m.read(t)
 	s := readStatus(t, m.guard)
-	if got := m.written + int(m.lost+s.Lost); got > m.notes || got < m.notes && !m.unread() {
-		t.Fatalf("%d refusals and outcomes written, %d counted as lost, want %d in all", m.written, m.lost+s.Lost, m.notes)
-	}
-	if sum := m.losses(); sum > m.reported+s.Lost {
-		t.Fatalf("records report %d losses in this run, %d happened", sum-m.reported, s.Lost)
+	if err := m.count(s.Lost); err != nil {
+		t.Fatal(err)
 	}
 	m.observe(t, s)
 	if m.away && s.Usable {

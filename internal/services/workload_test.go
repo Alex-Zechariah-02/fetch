@@ -125,7 +125,7 @@ func TestMerchantOrdersPage(t *testing.T) {
 func TestInternalReceiptsKeptApart(t *testing.T) {
 	s := newService(t, Config{Name: "inventory", Keys: newSecrets().keys("inventory")})
 	serviceRequest(s, fixture{method: "GET", path: "/inventory/categories"})
-	for range maxReceipts + 1 {
+	for range 10_000 + 1 {
 		reserveRequest(s, "GET", "/internal/merchants/MER-001", "", "")
 	}
 	receipts, dropped := s.kept()

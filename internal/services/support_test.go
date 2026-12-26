@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 )
 
 func TestSupportContract(t *testing.T) {
@@ -79,17 +78,31 @@ func TestSupportListsPage(t *testing.T) {
 			t.Fatalf("ticket %d: %d %s", i, w.Code, w.Body)
 		}
 	}
+	var replied struct {
+		Ticket Ticket `json:"ticket"`
+	}
+	w := serviceRequest(s, fixture{method: "POST", path: "/support/reply/TKT-1003", body: `{"message":"` + strings.Repeat("ü", 121) + `"}`, subject: "cust-001", roles: "CUSTOMER"})
+	if json.Unmarshal(w.Body.Bytes(), &replied) != nil || len(replied.Ticket.Messages) != 2 {
+		t.Fatalf("reply: %d %s", w.Code, w.Body)
+	}
 	var page struct {
 		Items []map[string]json.RawMessage `json:"items"`
 		Next  string                       `json:"next"`
 	}
-	w := serviceRequest(s, fixture{method: "GET", path: "/support/queue?limit=2", subject: "support-01", roles: "SUPPORT"})
+	w = serviceRequest(s, fixture{method: "GET", path: "/support/queue?limit=2", subject: "support-01", roles: "SUPPORT"})
 	if json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Items) != 2 || page.Next != "TKT-1003" || string(page.Items[0]["id"]) != `"TKT-1004"` {
 		t.Fatalf("first page: %s", w.Body)
 	}
-	var previewText string
-	if _, found := page.Items[0]["messages"]; found || json.Unmarshal(page.Items[0]["preview"], &previewText) != nil || utf8.RuneCountInString(previewText) > previewRunes+1 || string(page.Items[0]["message_count"]) != "1" {
-		t.Fatalf("a list item is not a summary: %s", w.Body)
+	// TKT-1003 has a reply, so its last message is not its first.
+	for i, want := range []struct{ preview, count, at string }{
+		{strings.Repeat("é", 120) + "…", "1", ""},
+		{strings.Repeat("ü", 120) + "…", "2", replied.Ticket.Messages[1].At.Format(`"` + time.RFC3339Nano + `"`)},
+	} {
+		var previewText string
+		item := page.Items[i]
+		if _, found := item["messages"]; found || json.Unmarshal(item["preview"], &previewText) != nil || previewText != want.preview || string(item["message_count"]) != want.count || want.at != "" && string(item["updated_at"]) != want.at {
+			t.Fatalf("list item %d is not the summary of its last message: %s", i, w.Body)
+		}
 	}
 	w = serviceRequest(s, fixture{method: "GET", path: "/support/queue?limit=2&after=" + page.Next, subject: "support-01", roles: "SUPPORT"})
 	page.Next = ""
@@ -98,8 +111,7 @@ func TestSupportListsPage(t *testing.T) {
 	}
 }
 
-// The Support API keeps keptTickets tickets and at most maxMessages messages in
-// one ticket. The customer who fills the list loses the oldest ticket, not
+// The Support API keeps 1,000 tickets and at most 20 messages in one ticket. The customer who fills the list loses the oldest ticket, not
 // the one who opened TKT-1001 before.
 func TestSupportBounds(t *testing.T) {
 	t.Parallel()
@@ -108,7 +120,8 @@ func TestSupportBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range maxMessages - 1 {
+	const tickets, messages = 1000, 20
+	for i := range messages - 1 {
 		if w := serviceRequest(s, fixture{method: "POST", path: "/support/reply/TKT-1001", body: `{"message":"More detail."}`, subject: "cust-002", roles: "CUSTOMER"}); w.Code != http.StatusOK {
 			t.Fatalf("reply %d: %d %s", i+2, w.Code, w.Body)
 		}
@@ -117,7 +130,7 @@ func TestSupportBounds(t *testing.T) {
 		t.Fatalf("reply past the message limit: %d %s", w.Code, w.Body)
 	}
 	placed := []string{}
-	for i := range keptTickets {
+	for i := range tickets {
 		w := serviceRequest(s, fixture{method: "POST", path: "/support/tickets", body: `{"subject":"Question","message":"Hello"}`, subject: "cust-001", roles: "CUSTOMER"})
 		var created struct {
 			Ticket struct {
@@ -131,7 +144,7 @@ func TestSupportBounds(t *testing.T) {
 	}
 	retained := []string{}
 	after := ""
-	for range keptTickets {
+	for range tickets {
 		w := serviceRequest(s, fixture{method: "GET", path: "/support/queue?limit=100" + after, subject: "support-01", roles: "SUPPORT"})
 		var page struct {
 			Items []struct {
@@ -154,7 +167,7 @@ func TestSupportBounds(t *testing.T) {
 	if len(retained) > 0 {
 		oldest, newest = retained[len(retained)-1], retained[0]
 	}
-	if len(retained) != keptTickets || oldest != "TKT-1001" || retained[len(retained)-2] != placed[1] || newest != placed[len(placed)-1] {
+	if len(retained) != tickets || oldest != "TKT-1001" || retained[len(retained)-2] != placed[1] || newest != placed[len(placed)-1] {
 		t.Fatalf("kept %d tickets, %s to %s, want TKT-1001, then %s to %s", len(retained), oldest, newest, placed[1], placed[len(placed)-1])
 	}
 }

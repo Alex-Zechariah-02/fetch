@@ -24,8 +24,6 @@ import (
 // logMachine runs one guard, its folders and the model beside it.
 type logMachine struct {
 	logModel
-	held                        map[string]bool // requests whose admission was read back
-	written                     int             // refusals and outcomes read back
 	live, archive, aside, taken string
 	reserve                     int64
 	fault                       atomic.Int32
@@ -203,13 +201,14 @@ func (m *logMachine) stop(t *rapid.T) {
 	lost := readStatus(t, m.guard).Lost
 	m.guard.log.close()
 	m.read(t)
-	sum := m.losses()
-	if err := m.guard.log.closeError; err == nil && sum != m.reported+lost && !m.unread() {
-		t.Fatalf("the stop reported no error with %d of %d losses recorded", sum-m.reported, lost)
-	} else if err != nil && !m.hurt && !m.failing {
-		t.Fatalf("stop: %v", err)
+	if err := m.guard.log.closeError; err != nil {
+		if !m.hurt && !m.failing {
+			t.Fatalf("stop: %v", err)
+		}
+	} else if err := m.ended(lost); err != nil {
+		t.Fatal(err)
 	}
-	m.lost, m.reported = m.lost+lost, sum
+	m.lost, m.reported, m.unseen.losses = m.lost+lost, m.losses(), 0
 }
 
 // settle ends every fault: the log then serves, archives what waits and
@@ -254,8 +253,8 @@ func TestLogMachine(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := &logMachine{logModel: newLogModel(rapid.Bool().Draw(t, "refuse"), rapid.SampledFrom([]int64{2500, 1 << 30}).Draw(t, "archive bytes")),
-			held: map[string]bool{}, reserve: rapid.SampledFrom([]int64{0, 4096}).Draw(t, "reserve"),
-			live: filepath.Join(base, "log"), archive: filepath.Join(base, "archive"), aside: filepath.Join(base, "aside"), taken: filepath.Join(base, "taken")}
+			reserve: rapid.SampledFrom([]int64{0, 4096}).Draw(t, "reserve"),
+			live:    filepath.Join(base, "log"), archive: filepath.Join(base, "archive"), aside: filepath.Join(base, "aside"), taken: filepath.Join(base, "taken")}
 		for _, dir := range []string{m.live, m.taken} {
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal(err)

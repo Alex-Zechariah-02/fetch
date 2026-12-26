@@ -5,14 +5,17 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/services"
 )
@@ -105,6 +108,52 @@ func TestPairedMeasurementChecksIdentityAndAnswers(t *testing.T) {
 	if result.Direct.MeanMS <= 0 || result.Builtin.P95MS <= 0 || result.Gateway.P95MS <= 0 {
 		t.Fatal("measurement did not time complete responses")
 	}
+	printed, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(printed), "cust-001") || strings.Contains(string(printed), "token-") {
+		t.Fatalf("the printed measurement lacks its account or holds a credential: %s", printed)
+	}
+}
+
+// Each condition reports its own times: the one whose answers are held back is
+// the one that reads as slow.
+func TestMeasurementKeepsConditionsApart(t *testing.T) {
+	t.Parallel()
+	// The timer of a held answer can run a clock tick (16 ms on Windows) short.
+	const held, least = 60 * time.Millisecond, 30.0
+	for _, slow := range []string{directName, builtinName, gatewayName} {
+		t.Run(slow, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/"+slow+"/") {
+					<-time.After(held)
+				}
+				w.Header().Set("X-Service", "orders")
+				w.Header().Set("X-Request-Id", "synthetic-reference")
+				if _, err := w.Write([]byte(`{"balance_sen":10000}`)); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			result, err := measure(server.Client(), []condition{{directName, server.URL + "/" + directName, ""}, {builtinName, server.URL + "/" + builtinName, "b"}, {gatewayName, server.URL + "/" + gatewayName, "g"}}, "cust-001", 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reported := map[string]struct {
+				latency
+				samples []float64
+			}{
+				directName:  {result.Direct, result.DirectSamplesMS},
+				builtinName: {*result.Builtin, result.BuiltinSamplesMS},
+				gatewayName: {result.Gateway, result.GatewaySamplesMS},
+			}[slow]
+			if fastest := slices.Min(reported.samples); fastest < least || reported.P50MS < least || reported.MeanMS < least {
+				t.Errorf("answers held for %v read as %v (%+v)", held, reported.samples, reported.latency)
+			}
+		})
+	}
 }
 
 func TestMeasurementRefusesIncompleteOrNonEquivalentAnswers(t *testing.T) {
@@ -129,10 +178,26 @@ func TestMeasurementRefusesIncompleteOrNonEquivalentAnswers(t *testing.T) {
 			t.Error("measurement reported non-equivalent answers")
 		}
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }))
-	defer server.Close()
-	if _, err := measure(server.Client(), pair(server.URL), "cust-001", 1); err == nil {
-		t.Fatal("rate refusal emitted a latency result")
+	// The same answer with another status is no wallet, and the refusal names no credential.
+	for status, measured := range map[int]bool{http.StatusOK: true, http.StatusTooManyRequests: false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Service", "orders")
+			w.Header().Set("X-Request-Id", "synthetic-reference")
+			if strings.HasPrefix(r.URL.Path, "/gateway") {
+				w.WriteHeader(status)
+			}
+			if _, err := w.Write([]byte(`{"balance_sen":10000}`)); err != nil {
+				t.Error(err)
+			}
+		}))
+		_, err := measure(server.Client(), pair(server.URL), "cust-001", 1)
+		server.Close()
+		if (err == nil) != measured {
+			t.Errorf("status %d: %v, measured should be %v", status, err, measured)
+		}
+		if strings.Contains(fmt.Sprint(err), "synthetic-test-token") {
+			t.Errorf("the refusal holds a credential: %v", err)
+		}
 	}
 }
 
@@ -165,6 +230,14 @@ func TestNearestRankLatencySummary(t *testing.T) {
 	s := summarize([]float64{5, 1, 4, 2, 3})
 	if s.MeanMS != 3 || s.P50MS != 3 || s.P95MS != 5 {
 		t.Fatalf("nearest-rank summary: %+v", s)
+	}
+	// Of twenty values the nearest rank of p95 is the nineteenth, not the largest.
+	var twenty []float64
+	for i := range 20 {
+		twenty = append(twenty, float64((i*7)%20+1))
+	}
+	if s := summarize(twenty); s.MeanMS != 10.5 || s.P50MS != 10 || s.P95MS != 19 {
+		t.Fatalf("nearest-rank summary of 1 to 20: %+v", s)
 	}
 }
 

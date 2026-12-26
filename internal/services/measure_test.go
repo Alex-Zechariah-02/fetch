@@ -44,7 +44,7 @@ func TestMeasureCountsReceiptsWithoutCap(t *testing.T) {
 	}
 }
 
-// A service that has answered more than maxReceipts requests still answers:
+// A service that has answered more than 10,000 requests still answers:
 // it holds the newest ones in order, numbered from the reset, and reports how
 // many older ones it let go.
 func TestReceiptsKeepNewest(t *testing.T) {
@@ -53,8 +53,8 @@ func TestReceiptsKeepNewest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const extra = 3
-	for range maxReceipts + extra {
+	const kept, extra = 10_000, 3
+	for range kept + extra {
 		if w := serviceRequest(support, fixture{method: "GET", path: "/nowhere"}); w.Code != http.StatusNotFound {
 			t.Fatalf("a request past the receipt limit: status %d %s", w.Code, w.Body)
 		}
@@ -65,7 +65,7 @@ func TestReceiptsKeepNewest(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	support.Control(secrets.control).ServeHTTP(w, controlRequestWith(secrets.control, "GET", "/receipts"))
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Receipts) != maxReceipts || got.Dropped != extra {
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Receipts) != kept || got.Dropped != extra {
 		t.Fatalf("receipts held %d, dropped %d (%v)", len(got.Receipts), got.Dropped, err)
 	}
 	for i, receipt := range got.Receipts {
@@ -224,7 +224,7 @@ func TestMeasureBoundsData(t *testing.T) {
 		checkouts, stock := &orders{measure: measure}, &inventory{measure: measure}
 		checkouts.reset()
 		stock.reset()
-		want := keyLife
+		want := 24 * time.Hour
 		if measure {
 			want = 0
 		}
@@ -276,5 +276,22 @@ func TestMeasureBoundsData(t *testing.T) {
 	}
 	if len(stock.reservations) > 2*measureKeys {
 		t.Fatalf("%d tombstones kept, bound %d", len(stock.reservations), 2*measureKeys)
+	}
+}
+
+// A full memory forgets no checkout identity before it is a day old.
+func TestCheckoutIdentityKeptADay(t *testing.T) {
+	t.Parallel()
+	d := &orders{}
+	d.reset()
+	start := time.Now()
+	for i := range 2 * keptKeys {
+		d.recent.add(fmt.Sprint(i), 1, start)
+	}
+	if gone := d.recent.expire(start.Add(24*time.Hour-time.Nanosecond), 0); len(gone) != 0 {
+		t.Fatalf("forgot %d identities younger than a day", len(gone))
+	}
+	if gone := d.recent.expire(start.Add(24*time.Hour), 0); len(gone) != keptKeys {
+		t.Fatalf("forgot %d identities a day old, want the oldest %d", len(gone), keptKeys)
 	}
 }
