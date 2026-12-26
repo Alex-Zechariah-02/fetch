@@ -142,6 +142,11 @@ paths:
                     - cash
                     - wallet
                   type: string
+                total_sen:
+                  # The checkout handler refuses a total outside 1 to 200000000 sen, and one that is not the order's.
+                  maximum: 200000000
+                  minimum: 1
+                  type: integer
               # The checkout handler refuses a payment other than cash or wallet.
               # These four members are required; the checkout handler refuses any other member name.
               required:

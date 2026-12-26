@@ -83,6 +83,15 @@ func (d *orders) create(r *http.Request, body []byte) result {
 	return res
 }
 
+// priceChanged refuses a checkout whose agreed total is not the order's: it
+// names the total to agree to, and nothing is charged.
+func priceChanged(total int64) result {
+	return result{status: http.StatusConflict, body: struct {
+		apiError
+		Total int64 `json:"total_sen"`
+	}{apiError{"price_changed", fmt.Sprintf("This order now costs RM %d.%02d.", total/100, total%100), "total_sen"}, total}}
+}
+
 type checkout struct {
 	scope  string
 	digest [32]byte
@@ -143,7 +152,7 @@ func (d *orders) place(r *http.Request, body []byte, keyed checkout) result {
 		return *rejected
 	}
 	if !validOrderRequest(request) {
-		return failure(http.StatusBadRequest, "invalid_request", "Check the items, delivery address and payment choice.", "")
+		return failure(http.StatusBadRequest, "invalid_request", "Check the items, delivery address, payment choice and total.", "")
 	}
 	subject := r.Header.Get(policy.SubjectHeader)
 	// Each attempt reserves under its own identity: a failed attempt's
@@ -210,6 +219,9 @@ func (d *orders) record(r *http.Request, request orderRequest, reserved reservat
 	subject := r.Header.Get(policy.SubjectHeader)
 	fee, _ := d.fee(subject, reserved.Merchant)
 	total := reserved.Subtotal + fee
+	if request.Total != nil && *request.Total != total {
+		return priceChanged(total)
+	}
 	if request.Payment == paymentWallet && d.wallets[subject] < total {
 		return failure(http.StatusConflict, "insufficient_wallet", "Your Fetch wallet balance is too low for this order.", "payment")
 	}
@@ -242,6 +254,8 @@ const (
 	maxLine     = 100
 	postcodeLen = 5
 	maxCity     = 40
+	// maxTotal is twice the dearest items, so any delivery fee fits.
+	maxTotal = 2 * maxItems * maxQuantity * maxPrice
 )
 
 // validOrderRequest bounds every field, so a stored order and its receipt
@@ -258,7 +272,8 @@ func validOrderRequest(request orderRequest) bool {
 		!length(request.Address.Postcode, postcodeLen, postcodeLen) ||
 		!length(request.Address.City, 1, maxCity) ||
 		!slices.Contains(accepted[:], request.Address.State) ||
-		!slices.Contains(payments(), request.Payment) {
+		!slices.Contains(payments(), request.Payment) ||
+		request.Total != nil && (*request.Total < 1 || *request.Total > maxTotal) {
 		return false
 	}
 	for _, line := range request.Items {

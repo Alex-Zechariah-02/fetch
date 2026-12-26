@@ -59,6 +59,7 @@ func Operations() []guard.Operation {
 	checkout := objectSchema([]string{"merchant", "items", "address", "payment"}, map[string]any{
 		"merchant": stringSchema(idLen, idLen), "items": map[string]any{"type": "array", "items": line, "minItems": 1, "maxItems": maxItems},
 		"address": address, "note": stringSchema(0, maxNote), "payment": map[string]any{"type": "string", "enum": payments()},
+		"total_sen": integerSchema(1, maxTotal),
 	})
 	ticket := objectSchema([]string{"subject", "message"}, map[string]any{"subject": stringSchema(minSubject, maxSubject), "message": stringSchema(1, maxMessage), "order": stringSchema(minOrder, maxOrder), "request_ref": stringSchema(minRef, maxRef)})
 	reply := objectSchema([]string{"message"}, map[string]any{"message": stringSchema(1, maxMessage)})

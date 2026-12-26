@@ -50,6 +50,7 @@ type orderRequest struct {
 	Address  Address `json:"address"`
 	Payment  string  `json:"payment"`
 	Note     string  `json:"note"`
+	Total    *int64  `json:"total_sen"` // the total the customer agreed to; nil when the caller names none
 }
 type savedOrderResult struct {
 	digest [32]byte
@@ -88,7 +89,7 @@ type orders struct {
 	// epoch counts resets: a request that waited outside the lock while the
 	// data was replaced must not write its result into the new data.
 	epoch int
-	// Reports cursors also expire when retention removes older orders.
+	// Reports cursors also expire when retention removes older orders or a cancellation leaves one out of the sales.
 	pageEpoch int
 	// A stock commit holds a read lock until its delivery is recorded. Reset
 	// and retention acquire the write lock before removing orders.
