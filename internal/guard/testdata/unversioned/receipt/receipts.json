@@ -1,0 +1,1 @@
+{"dropped":0,"instance":"1fac54cc165068948bcf02ed00a08610","receipts":[{"seq":1,"time":"2026-12-26T17:12:44.1074554Z","request_id":"de1a5349ee9451ee0000000000000001","generation":"","method":"POST","target":"/orders","status":201,"effect":"created ORD-1005","authorization":true,"subject":"cust-003","roles":"CUSTOMER","body_bytes":228}],"service":"orders"}

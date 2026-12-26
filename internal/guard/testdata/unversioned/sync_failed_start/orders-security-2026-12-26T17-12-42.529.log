@@ -1,0 +1,1 @@
+{"seq":1,"time":"2026-12-26T17:12:42.5284735Z","kind":"request.admitted","request_id":"00000000000000000000000000000002","api":"orders","stage":"log","decision":"admit","method":"GET","path":"/orders/wallet","operation":"orders.wallet","subject":"cust-003","roles":["CUSTOMER"],"client_address":"192.0.2.1"}
