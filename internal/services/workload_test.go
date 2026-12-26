@@ -196,9 +196,11 @@ func TestOperatorFileMustBeRegular(t *testing.T) {
 	}
 }
 
-// A report refuses pages from two states of Orders, and answers an Orders
-// answer that is not a page 502, not an outage.
+// A report refuses pages from two states of Orders, also when Orders changes
+// at every read until its time ends, and answers an Orders answer that is not a
+// page 502, not an outage.
 func TestReportRefusesMixedOrBadPages(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		pages  []string
 		status int
@@ -211,7 +213,7 @@ func TestReportRefusesMixedOrBadPages(t *testing.T) {
 			if tc.status == http.StatusBadGateway {
 				w.WriteHeader(http.StatusBadRequest)
 			}
-			if _, err := w.Write([]byte(tc.pages[min(served, len(tc.pages)-1)])); err != nil {
+			if _, err := w.Write([]byte(tc.pages[served%len(tc.pages)])); err != nil {
 				t.Errorf("write report page: %v", err)
 				return
 			}

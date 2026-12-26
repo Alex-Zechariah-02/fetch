@@ -23,7 +23,7 @@ const (
 // page answers the order lists: /orders and the reports' list hold every
 // order, a customer's list their own and a merchant's board its shop's;
 // the reports list adds the page epoch, so a report can refuse pages that
-// span a reset or retention.
+// span a reset, retention or a cancellation.
 func (d *orders) page(r *http.Request, path, subject string) result {
 	q, ok := query(r, "status", "limit", "after")
 	if !ok {

@@ -1,6 +1,7 @@
 // Restarted Inventory regressions exercise a release whose answer is lost
 // across an Inventory replacement or the eviction of its record, and the held
-// and known members it answers.
+// and known members it answers, and a delivery that finds Inventory without its
+// reservation.
 
 package services
 
@@ -141,5 +142,73 @@ func TestReleaseAnswersKnown(t *testing.T) {
 		if !held || !known {
 			t.Fatalf("held release %d: held %t, known %t", i, held, known)
 		}
+	}
+}
+
+// A rider delivers an order whose reservation Inventory lost: the delivery is
+// recorded once, and the customer who has the goods keeps the charge.
+func TestDeliveryOutlivesItsReservation(t *testing.T) {
+	t.Parallel()
+	for name, lose := range map[string]struct {
+		uncertain bool // the stock commit took effect and its answer was lost
+		reset     bool // Inventory was reset alone, not restarted
+	}{
+		"restarted":         {},
+		"reset":             {reset: true},
+		"restarted, unsure": {uncertain: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			secrets := newSecrets()
+			config := Config{Name: "inventory", Keys: secrets.keys("inventory")}
+			var stock atomic.Pointer[Service]
+			stock.Store(newService(t, config))
+			replacement := newService(t, config)
+			var cut atomic.Bool
+			cut.Store(lose.uncertain)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/commit") && cut.Swap(false) {
+					committed := httptest.NewRecorder()
+					stock.Load().ServeHTTP(committed, r)
+					if committed.Code != http.StatusOK {
+						t.Errorf("commit before reply failure: %d %s", committed.Code, committed.Body)
+					}
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				stock.Load().ServeHTTP(w, r)
+			}))
+			t.Cleanup(server.Close)
+			shop := newService(t, Config{Name: "orders", Keys: secrets.keys("orders"), InventoryURL: server.URL})
+			pickedUp(t, shop)
+			if lose.uncertain {
+				if w := orderAction(shop, "deliver", "rider-01", "RIDER"); w.Code != http.StatusServiceUnavailable {
+					t.Fatalf("delivery with an unknown outcome: %d %s", w.Code, w.Body)
+				}
+			}
+			if !lose.reset {
+				stock.Store(replacement)
+			} else if w := controlAnswer(stock.Load(), http.MethodPost, "/reset"); w.Code != http.StatusOK {
+				t.Fatalf("Inventory reset: %d %s", w.Code, w.Body)
+			}
+			if w := orderAction(shop, "deliver", "rider-01", "RIDER"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"delivered"`) {
+				t.Fatalf("delivery without a reservation: %d %s", w.Code, w.Body)
+			}
+			if w := orderAction(shop, "deliver", "rider-01", "RIDER"); w.Code != http.StatusConflict {
+				t.Errorf("second delivery: %d %s", w.Code, w.Body)
+			}
+			if w := serviceRequest(shop, fixture{method: http.MethodGet, path: "/orders/wallet", subject: "cust-003", roles: "CUSTOMER"}); !strings.Contains(w.Body.String(), `"balance_sen":4620`) {
+				t.Errorf("wallet after the delivery: %s", w.Body)
+			}
+			d, ok := shop.data.(*orders)
+			if !ok {
+				t.Fatalf("orders data is %T", shop.data)
+			}
+			shop.locked(func() {
+				if len(d.refunds) != 0 {
+					t.Errorf("%d refunds still wait for a delivered order", len(d.refunds))
+				}
+			})
+		})
 	}
 }

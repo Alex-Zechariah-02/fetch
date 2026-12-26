@@ -1,7 +1,8 @@
 // The Reports API: summaries, sales by month, top items and a merchant's
 // days, each computed from the current Orders API. A report reads every order
 // a page at a time and keeps only the orders in its window, and refuses pages
-// from two states of Orders (a reset or retention between pages).
+// from two states of Orders (a reset, retention or a cancellation between pages):
+// it then reads again.
 
 package services
 
@@ -38,6 +39,9 @@ func (d *reports) close()        { d.orders.close() }
 // outage, answered 502.
 var errOrdersFailed = errors.New("orders answered without a valid page")
 
+// errOrdersChanged is a read whose pages came from two states of Orders.
+var errOrdersChanged = errors.New("orders changed while the report read them")
+
 const (
 	maxReportOrders = 20000
 	ordersTimeout   = 4 * time.Second
@@ -45,10 +49,21 @@ const (
 	topItems = 20
 )
 
-// load reads every order from Orders and keeps those keep accepts.
+// load reads every order from Orders and keeps those keep accepts. When Orders
+// changed between pages it reads again from the first, until ordersTimeout ends.
 func (d *reports) load(ctx context.Context, keep func(Order) bool) ([]Order, error) {
 	ctx, cancel := context.WithTimeout(ctx, ordersTimeout)
 	defer cancel()
+	for {
+		kept, err := d.read(ctx, keep)
+		if !errors.Is(err, errOrdersChanged) {
+			return kept, err
+		}
+	}
+}
+
+// read is one read of every order, from one state of Orders.
+func (d *reports) read(ctx context.Context, keep func(Order) bool) ([]Order, error) {
 	kept := []Order{}
 	after := ""
 	seen := map[string]bool{}
@@ -77,7 +92,7 @@ func (d *reports) load(ctx context.Context, keep func(Order) bool) ([]Order, err
 			return nil, fmt.Errorf("%w: invalid page", errOrdersFailed)
 		}
 		if epoch >= 0 && *page.Epoch != epoch {
-			return nil, errors.New("orders changed while the report read them")
+			return nil, errOrdersChanged
 		}
 		epoch = *page.Epoch
 		read += len(page.Items)

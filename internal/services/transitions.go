@@ -150,7 +150,9 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 			}
 			return inventoryUnavailable()
 		}
-		if status != http.StatusOK {
+		// A 404 says that Inventory lost the reservation in a restart or reset of its own:
+		// the goods are with the customer and no stock is left to use, so the delivery counts.
+		if status != http.StatusOK && status != http.StatusNotFound {
 			return inventoryUnavailable()
 		}
 		if order.Status != want {
@@ -170,8 +172,12 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 			d.credit(payment)
 		}
 	}
-	if action == "cancel" && martOrder(*order) {
-		d.martOrders[order.Customer]--
+	if action == "cancel" {
+		if martOrder(*order) {
+			d.martOrders[order.Customer]--
+		}
+		// Reports leave cancelled orders out, so pages read before and after do not add up.
+		d.pageEpoch++
 	}
 	order.Status = next
 	order.Timeline = append(order.Timeline, TimelineEntry{next, time.Now().UTC()})
