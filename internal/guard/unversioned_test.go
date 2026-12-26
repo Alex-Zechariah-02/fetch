@@ -144,7 +144,9 @@ func TestUnversionedLogStaysReadable(t *testing.T) {
 				described(t, got, []byte(old))
 				checkRotated(t, dir, tc.rotated)
 
-				// The log goes on after what is there and changes none of it.
+				// The unversioned writer appends after what is there without altering it.
+				// The schema 1 writer seals and rotates a nonempty legacy file instead,
+				// and adds production recovery-reader checks for these fixtures.
 				l, err := openLog(t.Context(), path, logSettings(Storage{}))
 				if err != nil {
 					t.Fatal(err)

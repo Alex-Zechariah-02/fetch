@@ -252,7 +252,8 @@ jobs:
       - run: |
           files=()
           find e2e -type f -regextype posix-extended -regex '.*\.(spec|test)\.[cm]?[jt]sx?' > "$RUNNER_TEMP/specs.txt"
-          mapfile -t found < <(sort "$RUNNER_TEMP/specs.txt")
+          sort "$RUNNER_TEMP/specs.txt" > "$RUNNER_TEMP/specs.sorted.txt"
+          mapfile -t found < "$RUNNER_TEMP/specs.sorted.txt"
           for file in "${found[@]}"; do
             listed=6
             for n in 1 2 3 4 5; do
