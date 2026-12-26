@@ -268,10 +268,13 @@ func checkFree(addresses []string) error {
 
 func dialable(address string) bool {
 	// 200 ms keeps the check quick; a listener that slow to accept is not the demonstration's.
+	// #nosec G704 -- probes only the demonstration's own configured bind addresses
 	conn, err := net.DialTimeout("tcp", address, 200*time.Millisecond)
 	if err != nil {
 		return false
 	}
-	conn.Close()
+	if err := conn.Close(); err != nil {
+		return true
+	}
 	return true
 }

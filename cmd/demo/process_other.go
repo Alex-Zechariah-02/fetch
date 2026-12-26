@@ -52,8 +52,7 @@ func lockEarlierDemo(path string) (*os.File, error) {
 	}
 	// Exclusive and non-blocking: another process holding it is refused at once, not waited for.
 	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		file.Close()
-		return nil, err
+		return nil, errors.Join(err, file.Close())
 	}
 	return file, nil
 }

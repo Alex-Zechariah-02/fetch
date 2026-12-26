@@ -63,6 +63,7 @@ func migrate(args []string) (err error) {
 		}
 	}()
 	gateway := filepath.Join(work, executable("apiward"))
+	// #nosec G204 -- builds apiward into a private temporary directory
 	build := exec.Command("go", "build", "-o", gateway, "./cmd/apiward")
 	build.Dir = source.apiward
 	if log, err := build.CombinedOutput(); err != nil {
@@ -98,6 +99,7 @@ func importDescriptions(gateway, specs string, baseline map[string]any, work str
 	for _, service := range resolved.services {
 		next := filepath.Join(work, service.name+".json")
 		report := filepath.Join(work, service.name+"-report.json")
+		// #nosec G204 -- runs the built apiward binary over fixed OpenAPI specs
 		cmd := exec.Command(gateway, "policy", "import-openapi", "--spec", filepath.Join(specs, service.name+".openapi.yaml"),
 			"--api", service.name, "--upstream", service.name+"-svc", "--base", current, "--out", next, "--report", report)
 		output, err := cmd.CombinedOutput()

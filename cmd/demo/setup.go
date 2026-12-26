@@ -143,6 +143,7 @@ func createState(ctx context.Context, dir string, files map[string][]byte, basel
 			return err
 		}
 	}
+	// #nosec G204,G702 -- runs the demonstration's own built apiward binary
 	install := exec.CommandContext(ctx, gateway, "install", "--config", filepath.Join(dir, configFile), "--admin", upAdmin)
 	install.Stdout, install.Stderr = out, os.Stderr
 	newProcessGroup(install)

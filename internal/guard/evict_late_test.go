@@ -49,24 +49,58 @@ func TestRecoveryStopsALateEviction(t *testing.T) {
 	}
 }
 
-// Two refused writes evict two files, one for each, as the gateway does.
-func TestEachSpaceFailureSelectsOneFile(t *testing.T) {
+// Refused writes before a deletion ends share that one deletion; a refusal
+// after the deletion selects one more file so a still-full disk frees itself.
+func TestSpaceFailuresShareOneDeletion(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	l := &securityLog{path: filepath.Join(dir, "orders-security.log"), limit: 1 << 20}
-	for range 2 {
+	l, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.close)
+	if !l.archive.halt(haltWait) {
+		t.Fatal(errArchiverBusy)
+	}
+	f1 := securitylog.RotatedName(l.path, time.Unix(100, 0))
+	f2 := securitylog.RotatedName(l.path, time.Unix(200, 0))
+	for _, p := range []string{f1, f2} {
+		if err := os.WriteFile(p, []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 {
 		if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
 			t.Fatal(err)
 		}
 	}
 	r := &archiver{live: dir, log: l}
-	files := []securitylog.File{{Name: "oldest", Dir: dir, Bytes: 1}, {Name: "older", Dir: dir, Bytes: 1}}
-	for seen := range l.spaceFails.Load() {
-		if got := r.underPressure(files, seen); got != securitylog.Take(0, seen+1) {
-			t.Errorf("after %d evictions: picked %+v, want one more", seen, got)
-		}
+	files := []securitylog.File{
+		{Name: filepath.Base(f1), Dir: dir, Bytes: 3},
+		{Name: filepath.Base(f2), Dir: dir, Bytes: 3},
 	}
-	if got := r.underPressure(files, l.spaceFails.Load()); got != (securitylog.Choice{}) {
-		t.Errorf("after an eviction for each failure: picked %+v", got)
+	if got := r.underPressure(files, r.spaceSeen); got != securitylog.Take(0, 1) {
+		t.Fatalf("first pick = %+v, want index 0 seen 1", got)
+	}
+	if err := r.evict(t.Context(), files[0], reasonPressure, 1); err != nil {
+		t.Fatalf("first eviction: %v", err)
+	}
+	if r.spaceSeen != 3 {
+		t.Fatalf("spaceSeen after first eviction = %d, want 3", r.spaceSeen)
+	}
+	if got := r.underPressure(files[1:], r.spaceSeen); got != (securitylog.Choice{}) {
+		t.Fatalf("pick before new refusal = %+v, want none", got)
+	}
+	if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
+		t.Fatal(err)
+	}
+	if got := r.underPressure(files[1:], r.spaceSeen); got != securitylog.Take(0, 4) {
+		t.Fatalf("pick after new refusal = %+v, want index 0 seen 4", got)
+	}
+	if err := r.evict(t.Context(), files[1], reasonPressure, 4); err != nil {
+		t.Fatalf("second eviction: %v", err)
+	}
+	if r.spaceSeen != 4 {
+		t.Fatalf("spaceSeen after second eviction = %d, want 4", r.spaceSeen)
 	}
 }

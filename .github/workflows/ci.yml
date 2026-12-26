@@ -61,7 +61,7 @@ jobs:
           wait "$p_i3"
           staticcheck ./... > "$RUNNER_TEMP/staticcheck.log" 2>&1 & p_sc=$!
           wait "$p_i4"
-          gosec -quiet -exclude-dir=client -exclude-dir=cmd/demo -exclude-dir=cmd/measure ./... > "$RUNNER_TEMP/gosec.log" 2>&1 & p_gs=$!
+          gosec -quiet -exclude-dir=client -exclude-dir=cmd/measure -exclude-rules="cmd/demo/.*:G304,G703" ./... > "$RUNNER_TEMP/gosec.log" 2>&1 & p_gs=$!
           fail=0
           for pair in "mod:$p_mod" "gofmt:$p_fmt" "fix:$p_fix" "vet:$p_vet" "imports:$p_imp" "vuln:$p_vuln" "staticcheck:$p_sc" "gosec:$p_gs"; do
             name=${pair%%:*}; pid=${pair#*:}

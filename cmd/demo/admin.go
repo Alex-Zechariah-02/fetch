@@ -68,6 +68,7 @@ func (r *statusError) Error() string {
 // send makes one request and requires the wanted status. It never resends: a
 // request without an answer may still have been applied.
 func (a *adminClient) send(method, path string, body []byte, headers map[string]string, wanted int) (head http.Header, reply []byte, err error) {
+	// #nosec G704 -- requests go only to the local gateway Admin API address
 	request, err := http.NewRequest(method, a.origin+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
@@ -85,6 +86,7 @@ func (a *adminClient) send(method, path string, body []byte, headers map[string]
 	for name, value := range headers {
 		request.Header.Set(name, value)
 	}
+	// #nosec G704 -- requests go only to the local gateway Admin API address
 	response, err := a.client.Do(request)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s %s: no answer from the gateway, so it may or may not have been applied; check the Dashboard: %w", method, path, err)

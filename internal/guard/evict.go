@@ -93,8 +93,8 @@ func (r *archiver) overArchive(files []securitylog.File, seen uint64, kept int64
 }
 
 // underPressure picks the oldest file on a disk below its threshold, or nothing.
-// Each write refused for want of space also picks one file on the log disk,
-// whatever its free space reads (a quota or inode limit).
+// Writes refused for want of space before a deletion ends share one eviction on
+// the log disk, whatever its free space reads (a quota or inode limit).
 func (r *archiver) underPressure(files []securitylog.File, seen uint64) securitylog.Choice {
 	fails := r.log.spaceFails.Load()
 	answered := max(seen, r.log.spaceSettled.Load())
@@ -180,10 +180,14 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 	if err := securitylog.Unchanged(before, now); err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
+	fails := r.log.spaceFails.Load()
 	if err := root.Remove(f.Name); err != nil {
 		return err
 	}
 	r.spaceSeen = seen
+	if answers != 0 {
+		r.spaceSeen = max(r.spaceSeen, fails)
+	}
 	if f.Archived {
 		r.stored.Add(-f.Bytes)
 	}

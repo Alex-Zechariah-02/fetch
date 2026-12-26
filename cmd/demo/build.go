@@ -92,6 +92,7 @@ func buildProgram(name, folder, bin string) (string, error) {
 	}
 	fmt.Println("Building the", name, "program...")
 	output := filepath.Join(bin, executable(name))
+	// #nosec G204 -- builds fixed local cmd/<name> programs from the checkout
 	build := exec.Command("go", "build", "-trimpath", "-o", output, "./cmd/"+name)
 	build.Dir = folder
 	if log, err := build.CombinedOutput(); err != nil {
@@ -174,6 +175,7 @@ func (e *npmError) Unwrap() error {
 }
 
 func npm(dir string, args ...string) error {
+	// #nosec G204 -- runs fixed npm ci/build commands in local web folders
 	command := exec.Command("npm", args...)
 	command.Dir = dir
 	if log, err := command.CombinedOutput(); err != nil {

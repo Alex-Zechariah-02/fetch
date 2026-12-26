@@ -93,6 +93,7 @@ func (c *children) start(name, binary string, args ...string) (int64, error) {
 	if err != nil {
 		return 0, errors.Join(err, logFile.Close())
 	}
+	// #nosec G204,G702 -- launches only the demonstration's built service binaries
 	cmd := exec.Command(binary, args...)
 	newProcessGroup(cmd)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
