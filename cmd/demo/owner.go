@@ -144,15 +144,15 @@ func writtenNames() (folders, files []string) {
 		"." + guard.BlockedFile + ".new",
 		logFile(gatewayChild), logFile(gatewayChild + ".previous"),
 	}, keyFiles()...)
-	// A crash can leave an identity under a random number of 1 to 10 digits (os.CreateTemp).
+	// A crash can leave an identity or an archive's write test under a random number of 1 to 10 digits.
 	for digits := 1; digits <= 10; digits++ {
 		number := strings.Repeat("[0-9]", digits)
-		files = append(files, ".apiward-archive."+number+".tmp", ".fetch-archive."+number+".tmp")
+		files = append(files, ".apiward-archive."+number+".tmp", ".fetch-archive."+number+".tmp", ".probe."+number+".tmp")
 	}
 	for _, service := range resolved.services {
 		folders = append(folders, service.name)
 		files = append(files, logFile(service.name), logFile(service.name+".previous"), service.name+"-security*",
-			// The write test of a log archive that a crash left.
+			// The write test of a log archive that a crash of an earlier version left.
 			"."+guard.LogFile(service.name)+".probe")
 	}
 	return folders, files

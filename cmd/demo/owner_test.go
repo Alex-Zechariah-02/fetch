@@ -201,7 +201,7 @@ func TestSettleTakesWhatACrashLeft(t *testing.T) {
 				filepath.Join("archive", ".apiward-archive"), filepath.Join("archive", ".apiward-archive.1234567890.tmp"),
 				filepath.Join("orders", "orders-security.archive"), filepath.Join("orders", "orders-security.archive.tmp"), filepath.Join("orders", ".blocked.json.new"),
 				filepath.Join("orders", "archive", ".fetch-archive"), filepath.Join("orders", "archive", ".fetch-archive.1234567890.tmp"),
-				filepath.Join("orders", "archive", ".orders-security.log.probe"))
+				filepath.Join("orders", "archive", ".orders-security.log.probe"), filepath.Join("orders", "archive", ".probe.1234567890.tmp"))
 		}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

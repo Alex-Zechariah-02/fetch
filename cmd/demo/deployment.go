@@ -42,8 +42,13 @@ func demoDigest(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return hexDigest(data), nil
+}
+
+// hexDigest is the SHA-256 digest of data in hex.
+func hexDigest(data []byte) string {
 	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }
 
 // secretDigest is the digest of dir's service secret, or "" for a gateway

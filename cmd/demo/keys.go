@@ -4,8 +4,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -96,6 +94,16 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 		if err != nil {
 			return "", err
 		}
+		// First, so that a moved folder or a changed secret is named as such.
+		if err := checkBinding(dir, identity); err != nil {
+			return "", err
+		}
+		if err := operation.check(dir); err != nil {
+			return "", err
+		}
+		if err := clearTemporary(dir, operation, printLine); err != nil {
+			return "", err
+		}
 		digest, err := demoDigest(filepath.Join(dir, configFile))
 		if err != nil {
 			return "", err
@@ -110,9 +118,6 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 			finishing = reached
 		}
 		if finishing {
-			if err := checkBinding(dir, identity); err != nil {
-				return "", err
-			}
 			if err := finishPending(dir, admin, operation); err != nil {
 				return "", err
 			}
@@ -121,27 +126,22 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 		if digest != identity.Config {
 			return "", &pendingMismatch{dir: dir}
 		}
-		if err := discardPending(dir, operation); err != nil {
+		if err := discardPending(dir, operation, printLine); err != nil {
 			return "", err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	} else if err := clearTemporary(dir, operation, printLine); err != nil {
 		return "", err
 	}
 	if err := checkDemo(dir); err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, signingFile))
+	current, err := accountsKey(dir)
 	if err != nil {
 		return "", err
 	}
-	var signing struct {
-		Kid            string `json:"kid"`
-		PrivateKeyFile string `json:"private_key_file"`
-	}
-	if json.Unmarshal(data, &signing) != nil || signing.Kid == "" {
-		return "", errors.New("invalid Accounts settings")
-	}
-	data, err = os.ReadFile(filepath.Join(dir, configFile))
+	data, err := os.ReadFile(filepath.Join(dir, configFile))
 	if err != nil {
 		return "", err
 	}
@@ -161,23 +161,24 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 	if !ok {
 		return "", errors.New("missing trusted keys")
 	}
-	newPrivate, retired := "", ""
+	operation = pending{Action: action, Kid: kid}
 	var private, public []byte
 	switch action {
 	case "rotate":
 		if len(trusted) >= maxTrusted {
 			return "", errKeyLimit
 		}
-		// The stamp names the rotation and eight random hex digits keep two in the same second apart.
-		kid = "fetch-" + time.Now().UTC().Format("20060102T150405") + "-" + newKey()[:8]
+		kid = newKid()
 		private, public, err = signingKeys()
 		if err != nil {
 			return "", err
 		}
-		newPrivate = filepath.Join(dir, kid+"-key.pem")
-		trusted = append(trusted, map[string]any{"kid": kid, "public_key_file": filepath.Join(dir, kid+".pem")})
+		privateFile, publicFile := pairFiles(dir, kid)
+		operation.Kid, operation.Private = kid, privateFile
+		operation.PrivateDigest, operation.PublicDigest = hexDigest(private), hexDigest(public)
+		trusted = append(trusted, map[string]any{"kid": kid, "public_key_file": publicFile})
 	case "retire":
-		if kid == signing.Kid {
+		if kid == current {
 			return "", errors.New("cannot retire the current Accounts signing key")
 		}
 		kept, found := []any{}, false
@@ -188,7 +189,7 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 			}
 			if entry["kid"] == kid {
 				found = true
-				retired, ok = entry["public_key_file"].(string)
+				operation.Public, ok = entry["public_key_file"].(string)
 				if !ok {
 					return "", errKeyEntry
 				}
@@ -199,59 +200,32 @@ func changeKeys(dir string, admin *adminClient, action, kid string) (selected st
 		if !found {
 			return "", errUnknownKey
 		}
+		if err := operation.recordPair(dir); err != nil {
+			return "", err
+		}
 		trusted = kept
 	default:
 		return "", errors.New("unknown key action")
 	}
 	jwt["keys"] = trusted
 	settings := indented(config)
-	sum := sha256.Sum256(settings)
-	operation = pending{Action: action, Kid: kid, Private: newPrivate, Public: retired, Config: hex.EncodeToString(sum[:])}
+	operation.Config = hexDigest(settings)
 	if err := writeNewFile(pendingPath, indented(operation)); err != nil {
 		return "", err
 	}
 	if action == "rotate" {
 		// After the marker, which names the pair to the next command if this one stops here.
 		if err := writePair(dir, kid, private, public); err != nil {
-			return "", errors.Join(err, discardPending(dir, operation))
+			return "", errors.Join(err, discardPending(dir, operation, printLine))
 		}
 	}
 	if err := replaceOperatorFile(filepath.Join(dir, configFile), settings); err != nil {
-		return "", errors.Join(err, discardPending(dir, operation))
+		return "", errors.Join(err, discardPending(dir, operation, printLine))
 	}
 	if err := finishPending(dir, admin, operation); err != nil {
 		return "", err
 	}
 	return kid, nil
-}
-
-// removeRetired deletes the key pair rotate wrote for kid, which the
-// settings named at public. The pair setup made, and any file outside dir,
-// stays and is named instead: it may serve another purpose.
-func removeRetired(dir, kid, public string) error {
-	if public != filepath.Join(dir, kid+".pem") {
-		fmt.Printf("retired key %s; its files were not made by keys rotate and stay: %s\n", kid, public)
-		return nil
-	}
-	var failed error
-	for _, path := range []string{filepath.Join(dir, kid+"-key.pem"), public} {
-		info, err := os.Lstat(path)
-		if err == nil && !info.Mode().IsRegular() {
-			err = fmt.Errorf("%s: retired key file must be a regular file", path)
-		}
-		if err == nil {
-			err = os.Remove(path)
-		}
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			failed = errors.Join(failed, err)
-			continue
-		}
-		fmt.Println("deleted", path)
-	}
-	return failed
 }
 
 // recentKeyUse is how recently a key must have verified a token for retiring

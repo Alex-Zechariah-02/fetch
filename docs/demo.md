@@ -70,6 +70,8 @@ go run ./cmd/demo keys retire -dir <home>/state -kid <old-key-id>
 go run ./cmd/demo policy export -dir <home>/state -out <new-policy-file>
 go run ./cmd/demo policy stage -dir <home>/state -file <policy-file>
 go run ./cmd/demo events -dir <home>/state -last 20
+go run ./cmd/demo events -dir <home>/state -request <request-id>
+go run ./cmd/demo token -dir <home>/state -subject cust-001
 go run ./cmd/demo rebind -dir <home>/state
 ```
 
@@ -84,8 +86,15 @@ The order flood signs in as Customer 2 (`cust-002`), keeping Customer 1's (`cust
 - Key and policy commands prompt for the `root` Dashboard password and use its session, Origin and CSRF protections.
 - Rotation writes a new pair locally, adds public trust and reloads it before switching Accounts; the old key remains trusted until retirement.
 - The current Accounts key cannot be retired; rotation is refused once the gateway trusts 64 keys, its maximum.
-- A rotation that stops before it changes the gateway's settings leaves no new key: it deletes the pair itself, or the next `keys` command does.
-- Retiring a key that `keys rotate` made deletes its two files once the reload is confirmed; the key setup made stays on disk.
+- A rotation that stops before it changes the gateway's settings leaves no new key: it deletes the pair itself, or the next `keys` command does, with the temporary files (`.new-<number>.tmp`) that hold one of the two keys.
+- A stop in the middle of writing can leave a part of a private key in such a temporary file. Every `keys` command names it: delete it yourself when no demo command runs.
+- An interrupted rotation finishes only with the key files that it made. If one is missing or was replaced, put it back and run the command again, or take the new key out of `gateway.json`, run `demo rebind` and rotate again.
+- Retiring a key that `keys rotate` made deletes its two files once the reload is confirmed; every other key's files stay on disk.
+- The private file goes only when it is the private half of the public file that the gateway trusts. Another file that took its name stays and is named.
+- Both delete only files whose SHA-256 digest is in `keys.pending`, the record of an unfinished key change. Another file, or one that changed since, stays and is named: delete it yourself if nothing uses it. The key that Accounts signs with always stays.
+- A folder at a key file's name, or a key file that you cannot read or delete, stops the command: move it away and run the command again.
+- A `keys.pending` from a version that recorded no digests is still finished if both key files exist, whatever they hold, or dropped, and then its key files stay and are named.
+- A `keys.pending` that names a new key in another form than `keys rotate` makes is refused and nothing changes. If `gateway.json` trusts that key and you did not add it, take it out and run `demo rebind`; then delete `keys.pending` and run the command again.
 - Two key commands on one state folder never run at once: the second is refused.
 - A failed sign-out at the end is reported; the session still ends at the gateway's idle timeout.
 - A failed or unconfirmed reload leaves Accounts signing unchanged and reports the uncertainty.

@@ -54,19 +54,23 @@ func TestOperatorLockRefusesASecondHolder(t *testing.T) {
 
 func TestRemoveRetiredDeletesOnlyRotatedFiles(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	for _, name := range []string{"k1-key.pem", "k1.pem", "issuer.pem"} {
+	dir := operatorTestState(t)
+	writeKeys(t, dir)
+	for _, name := range []string{"partner-key.pem", "partner.pem", "issuer.pem"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("key"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := removeRetired(dir, "k1", filepath.Join(dir, "k1.pem")); err != nil {
-		t.Fatal(err)
+	for kid, public := range map[string]string{stoppedKid: stoppedKid + ".pem", "partner": "partner.pem", "setup": "issuer.pem"} {
+		operation := pending{Action: "retire", Kid: kid, Public: filepath.Join(dir, public)}
+		if err := operation.recordPair(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := removeRetired(dir, operation, func(string) {}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := removeRetired(dir, "setup", filepath.Join(dir, "issuer.pem")); err != nil {
-		t.Fatal(err)
-	}
-	for name, kept := range map[string]bool{"k1-key.pem": false, "k1.pem": false, "issuer.pem": true} {
+	for name, kept := range map[string]bool{stoppedKid + "-key.pem": false, stoppedKid + ".pem": false, "partner-key.pem": true, "partner.pem": true, "issuer.pem": true} {
 		_, err := os.Stat(filepath.Join(dir, name))
 		if exists := !errors.Is(err, os.ErrNotExist); exists != kept {
 			t.Errorf("%s exists %v, want %v", name, exists, kept)

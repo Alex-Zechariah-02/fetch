@@ -72,6 +72,16 @@ func TestFailedReloadLeavesPendingRotate(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "keys.pending")); err != nil {
 		t.Fatalf("pending operation: %v", err)
 	}
+	var operation pending
+	if err := decodeRecord(filepath.Join(dir, pendingFile), &operation); err != nil {
+		t.Fatal(err)
+	}
+	private, public := pairFiles(dir, operation.Kid)
+	for path, recorded := range map[string]string{private: operation.PrivateDigest, public: operation.PublicDigest} {
+		if digest, err := demoDigest(path); err != nil || digest != recorded {
+			t.Errorf("the marker records %q for %s, which has %q (%v)", recorded, path, digest, err)
+		}
+	}
 	if kid := signingKid(t, dir); kid != "active" {
 		t.Fatalf("signing key %q, want active", kid)
 	}
@@ -119,7 +129,8 @@ func TestPendingRotateFinishesBeforeNewCommand(t *testing.T) {
 func TestPendingConfigMismatchRefusesRecovery(t *testing.T) {
 	t.Parallel()
 	dir := operatorTestState(t)
-	record := []byte(`{"action":"rotate","kid":"interrupted","private":"","public":"","config":"` + strings.Repeat("0", 64) + `"}`)
+	private, _ := pairFiles(dir, stoppedKid)
+	record := indented(pending{Action: "rotate", Kid: stoppedKid, Private: private, Config: strings.Repeat("0", 64)})
 	path := filepath.Join(dir, "keys.pending")
 	if err := os.WriteFile(path, record, 0o600); err != nil {
 		t.Fatal(err)
@@ -167,7 +178,8 @@ func TestPendingWithoutSettingsChangeIsRemoved(t *testing.T) {
 	if err != nil || identity.Config != digest {
 		t.Fatalf("bound identity digest %q: %v", identity.Config, err)
 	}
-	record := []byte(`{"action":"rotate","kid":"orphaned","private":"","public":"","config":"` + digest + `"}`)
+	private, _ := pairFiles(dir, stoppedKid)
+	record := indented(pending{Action: "rotate", Kid: stoppedKid, Private: private, Config: digest})
 	path := filepath.Join(dir, "keys.pending")
 	if err := os.WriteFile(path, record, 0o600); err != nil {
 		t.Fatal(err)
