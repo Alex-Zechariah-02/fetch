@@ -1,6 +1,7 @@
 // A report's window includes its last day: the order placed today counts in
 // the default window and in today's own, not in one that ends yesterday. Its
-// pages come from one state of Orders, so a cancellation between them starts it again.
+// pages come from one state of Orders, so a cancellation, a reset or the removal
+// of old orders between them starts it again.
 
 package services
 
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -103,5 +105,64 @@ func TestReportReadsAgainAfterCancellation(t *testing.T) {
 	across := summary()
 	if after := summary(); across != after {
 		t.Errorf("a report across two cancellations answered %s; after them it is %s", across, after)
+	}
+}
+
+// A reset and the removal of old orders can take away the very order that the
+// next page starts after: the report reads again and is the one read later.
+func TestReportReadsAgainWithoutItsCursor(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		pages  int // the pages read before the change: the last one ends on an order that goes
+		change func(*testing.T, *Service)
+	}{
+		"reset": {1, func(t *testing.T, orders *Service) {
+			if w := controlAnswer(orders, http.MethodPost, ResetPath); w.Code != http.StatusOK {
+				t.Errorf("reset: %d %s", w.Code, w.Body)
+			}
+		}},
+		"removal": {measureOrders/maxPage + 1, func(t *testing.T, orders *Service) {
+			if w := testCheckout(orders, cashCheckout); w.Code != http.StatusCreated {
+				t.Errorf("checkout triggering retention: %d %s", w.Code, w.Body)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, orders := measuredCommerce(t)
+			almostRetained(t, orders)
+			var read atomic.Int32
+			var gone atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				answer := httptest.NewRecorder()
+				orders.ServeHTTP(answer, r)
+				if answer.Code == http.StatusBadRequest {
+					gone.Store(true)
+				}
+				w.WriteHeader(answer.Code)
+				if _, err := w.Write(answer.Body.Bytes()); err != nil {
+					t.Errorf("passing on a page: %v", err)
+				}
+				if int(read.Add(1)) == tc.pages {
+					tc.change(t, orders)
+				}
+			}))
+			t.Cleanup(server.Close)
+			reports := newService(t, Config{Name: "reports", Keys: reportsKeys(orders), OrdersURL: server.URL})
+			summary := func() string {
+				w := serviceRequest(reports, fixture{method: http.MethodGet, path: "/reports/summary", subject: "ops-01", roles: "OPERATIONS"})
+				if w.Code != http.StatusOK {
+					t.Fatalf("summary: %d %s", w.Code, w.Body)
+				}
+				return w.Body.String()
+			}
+			across := summary()
+			if !gone.Load() {
+				t.Fatal("the change left the order that the next page starts after")
+			}
+			if after := summary(); across != after {
+				t.Errorf("a report across the change answered %s; after it, it is %s", across, after)
+			}
+		})
 	}
 }

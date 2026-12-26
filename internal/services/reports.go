@@ -80,6 +80,9 @@ func (d *reports) read(ctx context.Context, keep func(Order) bool) ([]Order, err
 		if status >= http.StatusInternalServerError {
 			return nil, fmt.Errorf("orders answered %d", status)
 		}
+		if status == http.StatusBadRequest && after != "" {
+			return nil, errOrdersChanged // Orders no longer holds the order that after names
+		}
 		if status != http.StatusOK {
 			return nil, fmt.Errorf("%w: status %d: %.200s", errOrdersFailed, status, body)
 		}
