@@ -55,9 +55,9 @@ type ActionState =
 
 // useAction runs one write at a time across every card that shares it and
 // describes its outcome; blocked(key) tells the other cards to disable their
-// buttons meanwhile. A write ends once onDone has read its result back, so no
-// button acts on data from before it.
-export function useAction(onDone: () => Promise<unknown>) {
+// buttons meanwhile. A write ends once onDone has brought its result onto the
+// page, so no button acts on data from before it.
+export function useAction<T = unknown>(onDone: (answer: Answer<T>) => Promise<unknown>) {
   const [state, setState] = useState<ActionState>({ kind: 'idle' })
   // running guards against a second click before React paints the running state.
   const running = useRef(false)
@@ -77,8 +77,8 @@ export function useAction(onDone: () => Promise<unknown>) {
     running.current = true
     clearTimeout(doneTimer.current)
     setState({ kind: 'running', key })
-    const answer: Answer<unknown> = await call(command)
-    if (answer.kind !== 'cancelled') await onDone()
+    const answer = await call<T>(command)
+    if (answer.kind !== 'cancelled') await onDone(answer)
     running.current = false
     if (!mounted.current) return
     if (answer.kind === 'cancelled') {

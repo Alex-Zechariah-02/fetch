@@ -47,12 +47,25 @@ export function MerchantPage() {
 
 function OrdersBoard() {
   const orders = useQuery<List<Order>>(orderPath.board, { poll: orderPollMs, all: true })
-  const action = useAction(orders.reload)
+  // moved holds the orders as this board's own actions left them, and when. They
+  // stay on the board without a new read of the whole list, which many quick
+  // actions on a long queue would repeat until the gateway's rate limit refuses it.
+  const [moved, setMoved] = useState<ReadonlyMap<string, { order: Order; at: number }>>(new Map())
+  const action = useAction<{ order: Order }>(async (answer) => {
+    if (answer.kind !== 'ok') return orders.reload()
+    const at = performance.now()
+    setMoved((held) => new Map(held).set(answer.data.order.id, { order: answer.data.order, at }))
+  })
   const problem = orders.answer && !orders.data ? describe(orders.answer) : null
   if (problem) return <ProblemNotice problem={problem} action={<Button size="sm" variant="secondary" onClick={orders.reload}>Try again</Button>} />
   if (!orders.data) return <Loading label="Loading orders"><div className="grid grid-cols-1 gap-4 lg:grid-cols-3">{[0, 1, 2].map((n) => <Skeleton key={n} className="h-64 rounded-3xl" />)}</div></Loading>
   // An order that moved on while the board was read is in it twice: the later one counts.
-  const latest = [...new Map(orders.data.items.map((o) => [o.id, o])).values()]
+  const read = new Map(orders.data.items.map((o) => [o.id, o]))
+  // A read that began before an action ended can show the order where it was; a later one is right.
+  const latest = [...read.values()].map((o) => {
+    const own = moved.get(o.id)
+    return own && own.at > orders.began ? own.order : o
+  })
   const by = (status: Order['status']) => latest.filter((o) => o.status === status)
   const placed = by('placed')
   const accepted = by('accepted')

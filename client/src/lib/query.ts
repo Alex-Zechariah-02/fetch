@@ -11,6 +11,8 @@ export interface Query<T> {
   // data is the last successful answer's data, kept while a refresh runs or
   // after a refresh fails, so the screen does not empty itself.
   data: T | null
+  // began is when the read that gave data began, on performance.now's clock.
+  began: number
   loading: boolean
   // reload reads again; it settles once that read has landed or ended unanswered.
   reload: () => Promise<void>
@@ -20,6 +22,7 @@ interface Held<T> {
   key: string
   answer: Answer<T> | null
   data: T | null
+  began: number
   loading: boolean
 }
 
@@ -89,7 +92,7 @@ async function readLists<T>(paths: readonly string[], signal: AbortSignal, onPag
 export function useQuery<T>(path: string | readonly string[] | null, options: { poll?: number; all?: boolean; stopWhen?: (data: T) => boolean } = {}): Query<T> {
   const { generation } = useSession()
   const key = `${generation}|${String(path ?? '')}`
-  const [held, setHeld] = useState<Held<T>>({ key, answer: null, data: null, loading: !!path })
+  const [held, setHeld] = useState<Held<T>>({ key, answer: null, data: null, began: 0, loading: !!path })
   const [round, setRound] = useState(0)
   const poll = options.poll
   const all = options.all ?? false
@@ -118,7 +121,8 @@ export function useQuery<T>(path: string | readonly string[] | null, options: { 
       if (busy) return
       busy = true
       pages = 0
-      setHeld((h) => (h.key === key ? { ...h, loading: true } : { key, answer: null, data: null, loading: true }))
+      const began = performance.now()
+      setHeld((h) => (h.key === key ? { ...h, loading: true } : { key, answer: null, data: null, began: 0, loading: true }))
       const read = all ? readLists<T>(paths, controller.signal, () => { pages++ }) : call<T>({ method: 'GET', path: paths[0], signal: controller.signal })
       void read.then((answer) => {
         busy = false
@@ -136,6 +140,7 @@ export function useQuery<T>(path: string | readonly string[] | null, options: { 
           key,
           answer,
           data: answer.kind === 'ok' ? answer.data : h.key === key ? h.data : null,
+          began: answer.kind === 'ok' ? began : h.began,
           loading: false,
         }))
         settle()
@@ -163,6 +168,6 @@ export function useQuery<T>(path: string | readonly string[] | null, options: { 
       }),
     [],
   )
-  if (held.key !== key) return { answer: null, data: null, loading: !!path, reload }
-  return { answer: held.answer, data: held.data, loading: held.loading, reload }
+  if (held.key !== key) return { answer: null, data: null, began: 0, loading: !!path, reload }
+  return { answer: held.answer, data: held.data, began: held.began, loading: held.loading, reload }
 }

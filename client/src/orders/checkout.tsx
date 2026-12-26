@@ -11,7 +11,7 @@ import { freeText, paymentNames, rm } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
 import { Link, navigate } from '../lib/router'
 import { call } from '../lib/session'
-import { states, type Address, type MerchantPage, type Order, type Payment } from '../lib/types'
+import { states, type Address, type MerchantPage, type Order, type Payment, type Quote } from '../lib/types'
 import { Button, ButtonLink } from '../ui/button'
 import { cx } from '../ui/cx'
 import { SelectField, TextArea, TextField } from '../ui/field'
@@ -53,15 +53,18 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
   // refusal is the last definite refusal, also of a resend whose first send is still unknown.
   const [refusal, setRefusal] = useState<{ problem: Problem; line: string | null } | null>(null)
 
-  // newTotal is what Orders said the order costs when it refused the total shown before.
-  const [newTotal, setNewTotal] = useState<number | null>(null)
+  // newTotal is what Orders said the order costs when it refused the total
+  // shown before, with the quote of that moment and whether the menu was read since.
+  const [newTotal, setNewTotal] = useState<{ sen: number; quote: Quote | null; repriced: boolean } | null>(null)
 
   const { quote, answer: quoteAnswer, reload: reloadQuote } = useQuote(basket.merchant.id)
   const free = freeText(quote)
   const wallet = useWallet()
   const subtotal = basketSubtotal(basket)
   const fee = quote?.delivery_fee_sen ?? null
-  const total = sent?.total_sen ?? newTotal ?? orderTotal(subtotal, fee)
+  // Prices and a quote that were both read after newTotal can be newer than it.
+  const outdated = newTotal !== null && newTotal.repriced && newTotal.quote !== quote
+  const total = sent?.total_sen ?? (newTotal && !outdated ? newTotal.sen : orderTotal(subtotal, fee))
   const balance = wallet.data?.balance_sen ?? null
   const walletShort = balance !== null && total !== null && balance < total
 
@@ -107,10 +110,13 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
     const index = answer.kind === 'refused' && answer.field ? /^items\[(\d+)\]/.exec(answer.field)?.[1] : undefined
     setRefusal({ problem: described, line: index === undefined ? null : current.body.items[Number(index)]?.item ?? null })
     if (answer.kind !== 'refused' || answer.total === null) return
-    setNewTotal(answer.total)
+    setNewTotal({ sen: answer.total, quote, repriced: false })
     // The lines and the fee follow the new total, so the summary adds up again.
     const menu = await call<MerchantPage>({ method: 'GET', path: inventoryPath.merchant(current.body.merchant) })
-    if (menu.kind === 'ok') reprice(menu.data.menu.flatMap((group) => group.items))
+    if (menu.kind === 'ok') {
+      reprice(menu.data.menu.flatMap((group) => group.items))
+      setNewTotal((held) => held && { ...held, repriced: true })
+    }
     await reloadQuote()
   }
 
