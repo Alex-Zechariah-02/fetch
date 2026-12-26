@@ -20,8 +20,13 @@ import (
 func TestResetTriesEveryService(t *testing.T) {
 	t.Parallel()
 	var reached atomic.Int32
-	answering := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	answering := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reached.Add(1)
+		// A read of the state answers like a reset and restores nothing.
+		if r.Method != http.MethodPost || r.URL.Path != "/reset" || r.Header.Get("Authorization") != "Bearer s" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		writeAnswer(t, w, fmt.Sprintf(`{"service":"second","sha256":"%s"}`, strings.Repeat("ab", 32)))
 	}))
 	defer answering.Close()
@@ -54,9 +59,11 @@ func TestResetRestoresCallersFirst(t *testing.T) {
 
 func TestHealthNeedsAnHTTPAnswer(t *testing.T) {
 	t.Parallel()
+	var status atomic.Int32
+	status.Store(http.StatusUnauthorized)
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("X-Service", "orders")
-		w.WriteHeader(http.StatusUnauthorized)
+		w.WriteHeader(int(status.Load()))
 	}))
 	defer service.Close()
 	address := strings.TrimPrefix(service.URL, "http://")
@@ -65,6 +72,12 @@ func TestHealthNeedsAnHTTPAnswer(t *testing.T) {
 	}
 	if err := answers(service.Client(), demoService{name: "inventory", control: address}); err == nil {
 		t.Fatal("another service's answer passed")
+	}
+	for _, other := range []int{http.StatusOK, http.StatusForbidden, http.StatusInternalServerError} {
+		status.Store(int32(other))
+		if err := answers(service.Client(), demoService{name: "orders", control: address}); err == nil {
+			t.Errorf("status %d passed as the refusal of a request without the control secret", other)
+		}
 	}
 }
 

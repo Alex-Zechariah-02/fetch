@@ -191,9 +191,10 @@ sudo chown -R 65532:65532 $HOME/fetch-certs/gateway      (gateway host)
 export FETCH_IP=<fetch-ip> CERTS=$HOME/fetch-certs
 ```
 
-Fetch host, first:
+Fetch host, first (without the `build` line when the image was copied):
 
 ```
+docker compose build fetch
 docker compose up -d fetch
 ```
 

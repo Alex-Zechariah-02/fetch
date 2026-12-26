@@ -96,6 +96,14 @@ bad complete record
 			}
 		})
 	}
+	// Checked while the log is readable, so only the number can refuse it.
+	for _, last := range []int{0, maxLast + 1} {
+		_, _, err := readEvents(t, "-dir", dir, "-last", strconv.Itoa(last))
+		var printed strings.Builder
+		if code := exitCode(err, &printed); code != 1 || !strings.Contains(printed.String(), "-last must be 1 to 10000") {
+			t.Fatalf("-last %d: exit %d, %q", last, code, printed.String())
+		}
+	}
 	if err := os.Remove(active); err != nil {
 		t.Fatal(err)
 	}
@@ -107,14 +115,6 @@ bad complete record
 	}
 	if _, _, err := readEvents(t, "-dir", dir); err == nil {
 		t.Fatal("directory used as audit file was accepted")
-	}
-	if _, _, err := readEvents(t, "-dir", dir, "-last", "0"); err == nil {
-		t.Fatal("invalid event limit was accepted")
-	}
-	_, _, err := readEvents(t, "-dir", dir, "-last", strconv.Itoa(maxLast+1))
-	var printed strings.Builder
-	if code := exitCode(err, &printed); code != 1 || !strings.Contains(printed.String(), fmt.Sprintf("1 to %d", maxLast)) {
-		t.Fatalf("event limit above the maximum: exit %d, %q", code, printed.String())
 	}
 }
 

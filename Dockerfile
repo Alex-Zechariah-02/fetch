@@ -40,6 +40,7 @@ LABEL org.opencontainers.image.title="Fetch" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.revision="${REVISION}"
 COPY --from=programs /out /opt/fetch
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES /licenses/
 USER 65531:65531
 EXPOSE 9501-9506
 STOPSIGNAL SIGTERM

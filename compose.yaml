@@ -20,6 +20,8 @@ services:
     <<: *hardened
     build: .
     image: fetch:dev
+    # Built or loaded on this host, never looked up in a registry.
+    pull_policy: never
     command: [up, -role, fetch, -bind, "${FETCH_IP:?set FETCH_IP to the -fetch address given to demo certs}", -certs, /certs, -programs, /opt/fetch, -home, /tmp]
     tmpfs: [/tmp]
     volumes:
@@ -32,10 +34,13 @@ services:
     <<: *hardened
     build: ${APIWARD:-../apiward}
     image: apiward:dev
+    pull_policy: never
     volumes:
       - gateway:/var/lib/apiward
       - ${CERTS}/gateway:/etc/apiward:ro
-    # SIGTERM drains in-flight requests and then the audit log; 30 s is its documented stop time.
+    # SIGTERM drains in-flight requests and then the audit log; 30 s covers the
+    # settings that demo certs writes. A longer gateway.shutdown_delay or
+    # gateway.shutdown_grace needs more (APIWard's docs/container.md).
     stop_grace_period: 30s
     restart: unless-stopped
     depends_on:

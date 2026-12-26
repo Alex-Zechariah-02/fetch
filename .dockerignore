@@ -3,6 +3,9 @@
 *
 !go.mod
 !go.sum
+!LICENSE
+!NOTICE
+!THIRD_PARTY_NOTICES
 !cmd/
 !internal/
 !client/package.json

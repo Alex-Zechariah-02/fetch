@@ -106,6 +106,7 @@ func TestImageHoldsWhatTheLauncherRuns(t *testing.T) {
 // container is the part of a compose service that the launcher meets.
 type container struct {
 	Image   string   `yaml:"image"`
+	Pull    string   `yaml:"pull_policy"`
 	Command []string `yaml:"command"`
 	Tmpfs   []string `yaml:"tmpfs"`
 	Volumes []string `yaml:"volumes"`
@@ -143,6 +144,35 @@ func replaceValue(t *testing.T, args []string, name, value string) string {
 	old := args[at]
 	args[at] = value
 	return old
+}
+
+// The images exist on this host only. Without the policy, Compose asks a
+// registry for an absent one before it builds it.
+func TestComposeNeverPulls(t *testing.T) {
+	t.Parallel()
+	for name, service := range readCompose(t) {
+		if service.Pull != "never" {
+			t.Errorf("%s: pull_policy %q of %s, want never", name, service.Pull, service.Image)
+		}
+	}
+}
+
+// An image copied to another host carries the licence texts with it.
+func TestImageHoldsTheLicences(t *testing.T) {
+	t.Parallel()
+	for file, line := range map[string]string{
+		"Dockerfile":    "COPY LICENSE NOTICE THIRD_PARTY_NOTICES /licenses/",
+		".dockerignore": "!LICENSE\n!NOTICE\n!THIRD_PARTY_NOTICES",
+	} {
+		data, err := os.ReadFile(filepath.Join("..", "..", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ReplaceAll(string(data), "\r\n", "\n") // a Windows checkout has both forms
+		if !strings.Contains(text, "\n"+line+"\n") {
+			t.Errorf("%s has no line %q", file, line)
+		}
+	}
 }
 
 func TestLauncherAcceptsComposeUp(t *testing.T) {

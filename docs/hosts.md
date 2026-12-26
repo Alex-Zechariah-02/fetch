@@ -37,7 +37,7 @@ go run ./cmd/demo up -role gateway -fetch <fetch-ip> -certs <folder>/gateway    
 
 ### Images
 
-- `Dockerfile` builds an image of the shop's build and the `demo`, `services` and `accounts` programs, in `/opt/fetch`, running as the non-root user 65531 on the distroless static Debian 13 image (the APIWard image runs as 65532, so on one host neither user can read the other's files).
+- `Dockerfile` builds an image of the shop's build and the `demo`, `services` and `accounts` programs, in `/opt/fetch`, and the licence texts in `/licenses`, running as the non-root user 65531 on the distroless static Debian 13 image (the APIWard image runs as 65532, so on one host neither user can read the other's files).
 - It runs `demo up -role fetch -programs /opt/fetch` with the fetch folder of `demo certs` mounted read-only and a temporary `/tmp`, so every start begins from seed; its health check is `demo health`.
 - `compose.yaml` runs it beside the APIWard image, built from the APIWard checkout beside this one (`APIWARD=<folder>` names another), on one Linux host with Docker Engine and its Compose plugin.
 - Both containers use the host's network, so the Dashboard and metrics stay on the host's loopback and no address translation sits in the request path; both run with a read-only root file system, no capabilities and `no-new-privileges`, and pass `EAT_PORT_OFFSET` through.
@@ -59,9 +59,9 @@ docker compose up -d
 docker compose run --rm setup
 ```
 
-1. `certs` can run on any machine with Go; copy the folder to the host. Without Go, build the images first (`FETCH_IP` and `CERTS` exported, `docker compose build`) and run it from the Fetch image as yourself: `docker run --rm --read-only --cap-drop ALL -u "$(id -u):$(id -g)" -v "$HOME:/out" fetch:dev certs -out /out/fetch-certs -fetch 127.0.0.3 -gateway localhost,127.0.0.1`, then continue with the two `chown` lines. `127.0.0.3` is a loopback address, which keeps Fetch off the network. The folder holds private keys, so it lives outside this checkout, where Git never sees it.
+1. `certs` can run on any machine with Go; copy the folder to the host. Without Go, build the images first (`FETCH_IP` and `CERTS` exported, `docker compose build`) and run it from the Fetch image as yourself: `docker run --rm --read-only --cap-drop ALL -u "$(id -u):$(id -g)" -e EAT_PORT_OFFSET -v "$HOME:/out" fetch:dev certs -out /out/fetch-certs -fetch 127.0.0.3 -gateway localhost,127.0.0.1`, then continue with the two `chown` lines. `certs` writes the ports into the gateway folder, so export the same `EAT_PORT_OFFSET`, if you use one, for `certs` and for every `docker compose` command. `127.0.0.3` is a loopback address, which keeps Fetch off the network. The folder holds private keys, so it lives outside this checkout, where Git never sees it.
 2. The Fetch image reads its folder as UID and GID 65531 and the APIWard image its own as 65532, and the gateway uses a key only when nobody else can read it. Afterwards only `sudo` reads the files, so copy `gateway/ca.pem` from it first if a browser or `demo attack -ca` on this machine needs it.
-3. `FETCH_IP` must be the `-fetch` address given to `certs` and `CERTS` the folder it wrote; Compose refuses to start without either. `build` builds both images.
+3. `FETCH_IP` must be the `-fetch` address given to `certs` and `CERTS` the folder it wrote; Compose refuses to start without either. `build` builds both images; Compose never pulls them, and `up` keeps an image that exists, so build again after an update of a checkout.
 4. `install` prints a one-time enrolment secret; keep it private. The administrator must be `root`, the name `setup` signs in with. This also starts Fetch, which the gateway depends on.
 5. `up -d` starts the gateway once Fetch is healthy. Until step 6 the gateway shows `starting`, then `unhealthy`: it has no policy yet.
 6. `setup` runs `demo prepare` once, reading only `baseline.json` and `deny-all.json` from the gateway folder (the keys stay with the gateway): it asks for the enrolment secret and then a new Dashboard password twice, without showing them, establishes deny-all genesis, confirms the Fetch baseline and prints the demo accounts.
@@ -88,7 +88,7 @@ docker compose down
 
 - Two hosts run the same images.
 - Make the folders with `-out $HOME/fetch-certs -fetch <fetch-ip> -gateway <gateway-name>`, copy its `fetch` folder to `$HOME/fetch-certs/fetch` on the Fetch host and its `gateway` folder to `$HOME/fetch-certs/gateway` on the gateway host, and run `sudo chown -R 65531:65531 $HOME/fetch-certs/fetch` on the Fetch host and `sudo chown -R 65532:65532 $HOME/fetch-certs/gateway` on the gateway host.
-- With `FETCH_IP=<fetch-ip>` and `CERTS=$HOME/fetch-certs` exported on both hosts, start the Fetch host first with `docker compose up -d fetch`, then on the gateway host:
+- With `FETCH_IP=<fetch-ip>` and `CERTS=$HOME/fetch-certs` exported on both hosts, start the Fetch host first with `docker compose build fetch` and `docker compose up -d fetch`, then on the gateway host:
 
 ```
 docker compose build
