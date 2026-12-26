@@ -45,6 +45,7 @@ const service: Record<string, string> = {
   item_unavailable: 'An item is no longer available.',
   mixed_merchants: 'An order can only come from one shop.',
   merchant_closed: 'This shop is closed right now.',
+  price_changed: 'The price has changed. Check the new total, then place the order again.',
   insufficient_wallet: 'Your Fetch wallet doesn’t have enough.',
   invalid_transition: 'This has already moved on.',
   already_assigned: 'Another rider has already taken this job.',

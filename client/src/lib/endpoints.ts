@@ -3,7 +3,7 @@
 import type { Answer } from './api'
 import { useQuery, type Query } from './query'
 import { call } from './session'
-import type { List, Order, Ticket, TicketStatus, TicketSummary, User } from './types'
+import type { List, Order, OrderStatus, Ticket, TicketStatus, TicketSummary, User } from './types'
 
 export const orderPollMs = 5_000
 export const supportPollMs = { list: 20_000, queue: 10_000, ticket: 10_000 } as const
@@ -22,7 +22,8 @@ export const orderPath = {
   ready: (id: string) => `/orders/ready/${encodeURIComponent(id)}`,
   pickup: (id: string) => `/orders/pickup/${encodeURIComponent(id)}`,
   deliver: (id: string) => `/orders/deliver/${encodeURIComponent(id)}`,
-  merchant: '/orders/merchant?limit=100',
+  // The orders a shop still works on, in the order that they move.
+  board: (['placed', 'accepted', 'ready'] satisfies OrderStatus[]).map((status) => `/orders/merchant?status=${status}&limit=100`),
   jobs: '/orders/jobs',
   wallet: '/orders/wallet',
 } as const
@@ -37,6 +38,7 @@ export const supportPath = {
 } as const
 
 export const inventoryPath = {
+  merchant: (id: string) => `/inventory/merchants/${encodeURIComponent(id)}`,
   item: (id: string) => `/inventory/items/${encodeURIComponent(id)}`,
   stock: (id: string) => `/inventory/stock/${encodeURIComponent(id)}`,
 } as const
@@ -72,6 +74,14 @@ export function createTicket(body: { subject: string; message: string; order?: s
 
 export function replyTicket(id: string, message: string): Promise<Answer<{ ticket: Ticket }>> {
   return call<{ ticket: Ticket }>({ method: 'POST', path: supportPath.reply(id), body: { message } })
+}
+
+// parseDelta reads a typed stock change, or null when it is not a whole number,
+// is zero or is more than Inventory changes at once.
+export function parseDelta(text: string): number | null {
+  if (!/^[+-]?\d{1,3}$/.test(text)) return null
+  const units = Number(text)
+  return units !== 0 && Math.abs(units) <= inventoryLimits.maxStockDelta ? units : null
 }
 
 // parsePrice reads a menu price typed in ringgit as whole sen, or null when it

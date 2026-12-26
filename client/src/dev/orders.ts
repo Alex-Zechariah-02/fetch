@@ -32,6 +32,9 @@ function createOrder(user: User, body: Json): [number, unknown] {
   }
   const subtotal = orderLines.reduce((sum, l) => sum + l.quantity * l.unit_price_sen, 0)
   const fee = freeDelivery(user.id, merchant.id) ? 0 : merchant.delivery_fee_sen
+  if (body.total_sen !== undefined && body.total_sen !== subtotal + fee) {
+    return [409, { error: 'price_changed', message: `This order now costs RM ${((subtotal + fee) / 100).toFixed(2)}.`, field: 'total_sen', total_sen: subtotal + fee }]
+  }
   if (body.payment === 'wallet') {
     const balance = seed.wallets.get(user.id) ?? 0
     if (balance < subtotal + fee) return err(409, 'insufficient_wallet', `Your wallet has RM ${(balance / 100).toFixed(2)}.`)

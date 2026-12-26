@@ -89,6 +89,13 @@ export function setQuantity(itemId: string, quantity: number) {
   save({ ...basket, lines })
 }
 
+// reprice gives each line the price its item has in menu; a line not in it keeps its own.
+export function reprice(menu: readonly Item[]) {
+  if (!basket) return
+  const lines = basket.lines.map((line) => ({ ...line, price_sen: menu.find((item) => item.id === line.item)?.price_sen ?? line.price_sen }))
+  save({ ...basket, lines })
+}
+
 export function emptyBasket() {
   save(null)
 }

@@ -148,7 +148,7 @@ export function useQuote(merchantId: string | null) {
   const { session } = useSession()
   const customer = hasRole(session?.user, 'CUSTOMER')
   const quote = useQuery<Quote>(customer && merchantId ? `/orders/quote?merchant=${encodeURIComponent(merchantId)}` : null)
-  return { customer, quote: quote.data, answer: quote.answer }
+  return { customer, quote: quote.data, answer: quote.answer, reload: quote.reload }
 }
 
 export function BasketPanel({ merchant }: { merchant?: Merchant }) {

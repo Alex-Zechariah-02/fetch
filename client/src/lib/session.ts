@@ -44,7 +44,7 @@ const listeners = new Set<() => void>()
 const identityListeners = new Set<(hadSession: boolean) => void>()
 let controller = new AbortController()
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
-// signing is the sign-in in progress: a later one makes its answer stale.
+// signing is the sign-in in progress: a later one or a sign-out makes its answer stale.
 let signing: AbortController | null = null
 
 // checked returns value as a session when every member has the expected
@@ -140,7 +140,7 @@ async function refresh() {
     return
   }
   if (answer.kind === 'refused' && answer.status === 401) {
-    signOut('Your session ended. Sign in again to continue.')
+    lapse()
     return
   }
   // No answer, an unusable answer, a rate limit or a server error: try again
@@ -152,7 +152,7 @@ async function refresh() {
 
 if (state.session) schedule()
 
-// signIn answers cancelled when a later sign-in in this tab started meanwhile.
+// signIn answers cancelled when a later sign-in or a sign-out in this tab came meanwhile.
 export async function signIn(email: string, password: string): Promise<Answer<SignedIn>> {
   signing?.abort()
   const attempt = new AbortController()
@@ -169,8 +169,16 @@ export async function signIn(email: string, password: string): Promise<Answer<Si
   return answer
 }
 
-export function signOut(notice: string | null = null) {
-  begin(null, notice)
+// signOut is the person's own choice, so it also ends a sign-in still waiting for its answer.
+export function signOut() {
+  signing?.abort()
+  signing = null
+  begin(null, null)
+}
+
+// lapse ends a session the gateway no longer accepts. A sign-in in progress is newer and goes on.
+function lapse() {
+  begin(null, 'Your session ended. Sign in again to continue.')
 }
 
 export function dismissNotice() {
@@ -184,7 +192,7 @@ export async function call<T>(request: Omit<Request, 'token' | 'signal'> & { sig
   const signals = [controller.signal, ...(request.signal ? [request.signal] : [])]
   const answer = await send<T>({ ...request, token: session?.token ?? null, signal: AbortSignal.any(signals) })
   if (session && state.session === session && answer.kind === 'refused' && answer.status === 401 && !answer.service) {
-    signOut('Your session ended. Sign in again to continue.')
+    lapse()
   }
   return answer
 }

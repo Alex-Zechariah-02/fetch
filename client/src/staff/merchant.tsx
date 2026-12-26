@@ -2,7 +2,7 @@
 // and stock, and the sales report.
 import { useState, type FormEvent } from 'react'
 import { ChartBar, CookingPot, Storefront } from '@phosphor-icons/react'
-import { inventoryLimits, inventoryPath, orderPath, orderPollMs, parsePrice } from '../lib/endpoints'
+import { inventoryLimits, inventoryPath, orderPath, orderPollMs, parseDelta, parsePrice } from '../lib/endpoints'
 import { day, rm } from '../lib/format'
 import { describe } from '../lib/messages'
 import { useQuery } from '../lib/query'
@@ -25,7 +25,7 @@ export function MerchantPage() {
   const { params } = useLocation()
   const view = views.find((v) => v === params.get('view')) ?? 'orders'
   const shopId = session?.user.merchant ?? null
-  const shop = useQuery<MerchantAnswer>(shopId ? `/inventory/merchants/${encodeURIComponent(shopId)}` : null)
+  const shop = useQuery<MerchantAnswer>(shopId ? inventoryPath.merchant(shopId) : null)
   return (
     <>
       <WorkspaceTitle title={shop.data?.merchant.name ?? 'My shop'} subtitle={shop.data ? `${shop.data.merchant.area} · ${shop.data.merchant.open ? 'Open for orders' : 'Closed'}` : 'Your orders, menu and sales'} />
@@ -46,13 +46,14 @@ export function MerchantPage() {
 }
 
 function OrdersBoard() {
-  const orders = useQuery<List<Order>>(orderPath.merchant, { poll: orderPollMs, all: true })
+  const orders = useQuery<List<Order>>(orderPath.board, { poll: orderPollMs, all: true })
   const action = useAction(orders.reload)
   const problem = orders.answer && !orders.data ? describe(orders.answer) : null
   if (problem) return <ProblemNotice problem={problem} action={<Button size="sm" variant="secondary" onClick={orders.reload}>Try again</Button>} />
   if (!orders.data) return <Loading label="Loading orders"><div className="grid grid-cols-1 gap-4 lg:grid-cols-3">{[0, 1, 2].map((n) => <Skeleton key={n} className="h-64 rounded-3xl" />)}</div></Loading>
-  const orderItems = orders.data.items
-  const by = (status: Order['status']) => orderItems.filter((o) => o.status === status)
+  // An order that moved on while the board was read is in it twice: the later one counts.
+  const latest = [...new Map(orders.data.items.map((o) => [o.id, o])).values()]
+  const by = (status: Order['status']) => latest.filter((o) => o.status === status)
   const placed = by('placed')
   const accepted = by('accepted')
   const ready = by('ready')
@@ -78,7 +79,7 @@ function OrdersBoard() {
           {ready.map((o) => <OrderCard key={o.id} order={o} view="shop" />)}
         </Column>
       </div>
-      <p className="mt-4 text-xs text-ink-3">Updates every few seconds.{orders.data.next ? ' Showing the most recent orders. Older ones are not listed here.' : ''}</p>
+      <p className="mt-4 text-xs text-ink-3">Updates every few seconds.{orders.data.next ? ' Showing the most recent orders. Older ones appear here as these move on.' : ''}</p>
     </>
   )
 }
@@ -118,8 +119,9 @@ function MenuRow({ item, section, onChanged }: { item: Item; section: 'food' | '
   const [delta, setDelta] = useState('')
   const priceSen = parsePrice(price)
   const priceValid = priceSen !== null
-  const deltaValue = Number(delta)
-  const deltaValid = /^-?\d{1,3}$/.test(delta) && deltaValue !== 0 && Math.abs(deltaValue) <= inventoryLimits.maxStockDelta
+  const units = parseDelta(delta)
+  // A sign alone is a number being typed, not yet a wrong one.
+  const deltaWrong = units === null && !/^[+-]?$/.test(delta)
 
   const savePrice = (event: FormEvent) => {
     event.preventDefault()
@@ -128,8 +130,8 @@ function MenuRow({ item, section, onChanged }: { item: Item; section: 'food' | '
   }
   const adjust = (event: FormEvent) => {
     event.preventDefault()
-    if (!deltaValid) return
-    void action.run('stock', { method: 'PATCH', path: inventoryPath.stock(item.id), body: { delta: deltaValue } }, { object: 'the stock change', done: 'applied', check: 'Check the stock figure' })
+    if (units === null) return
+    void action.run('stock', { method: 'PATCH', path: inventoryPath.stock(item.id), body: { delta: units } }, { object: 'the stock change', done: 'applied', check: 'Check the stock figure' })
     setDelta('')
   }
   return (
@@ -165,13 +167,13 @@ function MenuRow({ item, section, onChanged }: { item: Item; section: 'food' | '
           ) : (
             <span className="text-sm text-ink-3" role="status">Loading stock…</span>
           )}
-          {/* Four characters hold the longest valid change, -100. */}
-          <input value={delta} onChange={(e) => setDelta(e.target.value.replace(/[^\d-]/g, '').slice(0, 4))} inputMode="numeric" placeholder="+10" aria-label="Change stock by" className="h-10 w-16 rounded-xl bg-sunken px-2 text-right text-sm font-semibold tabular-nums ring-1 ring-line outline-none focus:ring-2 focus:ring-brand" />
-          <Button type="submit" size="sm" variant="secondary" busy={action.busy === 'stock'} busyLabel="Saving" disabled={!deltaValid || action.blocked('stock')}>Adjust</Button>
+          <input value={delta} onChange={(e) => setDelta(e.target.value)} inputMode="numeric" placeholder="+10" aria-label="Change stock by" aria-invalid={deltaWrong || undefined} aria-describedby={deltaWrong ? `delta-${item.id}` : undefined} className="aria-invalid:ring-2 aria-invalid:ring-bad h-10 w-16 rounded-xl bg-sunken px-2 text-right text-sm font-semibold tabular-nums ring-1 ring-line outline-none focus:ring-2 focus:ring-brand" />
+          <Button type="submit" size="sm" variant="secondary" busy={action.busy === 'stock'} busyLabel="Saving" disabled={units === null || action.blocked('stock')}>Adjust</Button>
         </form>
       ) : (
         <span className="text-sm text-ink-3">Made to order</span>
       )}
+      {deltaWrong && <p id={`delta-${item.id}`} className="text-xs text-bad md:col-span-4">Enter a whole number from -{inventoryLimits.maxStockDelta} to {inventoryLimits.maxStockDelta}, not 0.</p>}
       {edited && item.price_sen !== priceSen && action.busy !== 'price' && <p className="text-xs text-ink-2 md:col-span-4">The menu now shows {rm(item.price_sen)}. Save to replace it with RM {price}.</p>}
       <p className="text-xs font-semibold text-ok md:col-span-4 empty:hidden" role="status">
         {action.done === 'price' ? 'New price saved.' : action.done === 'available' ? 'Now available to order.' : action.done === 'unavailable' ? 'Marked unavailable.' : action.done === 'stock' ? 'Stock updated.' : ''}

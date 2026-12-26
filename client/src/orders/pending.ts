@@ -1,7 +1,7 @@
 // The checkout attempt this tab sent without a definite answer, held in the
 // tab's sessionStorage. Leaving checkout or loading the page again keeps its
 // idempotency key and frozen body, so only "Send the same order again" sends
-// it, and the Orders service applies one key once. A definite answer, "Change
+// it, and the Orders service applies one key once for a day. A definite answer, "Change
 // the order instead" or a change of person ends it.
 
 import { useSyncExternalStore } from 'react'
@@ -13,8 +13,15 @@ import { payments, type Address, type Payment } from '../lib/types'
 
 export interface Attempt {
   key: string
-  body: { merchant: string; items: { item: string; quantity: number }[]; address: Address; note: string; payment: Payment }
+  sentAt: number // of the first send, in Unix milliseconds
+  body: { merchant: string; items: { item: string; quantity: number }[]; address: Address; note: string; payment: Payment; total_sen: number }
 }
+
+// Orders keeps a checkout's key for at least 24 hours. An hour of them is left for a slow resend.
+const keyLife = 23 * 60 * 60 * 1000
+
+// expired reports whether Orders may have forgotten attempt's key, so that a resend could place a second order.
+export const expired = (attempt: Attempt): boolean => Date.now() - attempt.sentAt >= keyLife
 
 // sending: sent and not answered yet, with the earlier unknown outcome when it
 // is a resend; unknown: the answer was lost or did not say what happened.
@@ -44,11 +51,11 @@ function isAttempt(value: unknown): value is Attempt {
   if (!isObject(value)) return false
   const key = field(value, 'key')
   const body = field(value, 'body')
-  if (!isText(key) || !isIdempotencyKey(key) || !isObject(body)) return false
+  if (!isText(key) || !isIdempotencyKey(key) || !Number.isSafeInteger(field(value, 'sentAt')) || !isObject(body)) return false
   const items = field(body, 'items')
   const payment = field(body, 'payment')
   return isText(field(body, 'merchant')) && isText(field(body, 'note')) && payments.some((known) => known === payment) &&
-    Array.isArray(items) && items.every(isLine) && isAddress(field(body, 'address'))
+    Number.isSafeInteger(field(body, 'total_sen')) && Array.isArray(items) && items.every(isLine) && isAddress(field(body, 'address'))
 }
 
 function isProblem(value: unknown): value is Problem {

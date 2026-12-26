@@ -4,8 +4,9 @@
 
 export type Answer<T> =
   | { kind: 'ok'; status: number; data: T; ref: string | null; service: string | null }
-  // A definite refusal by the gateway (no X-Service header) or a service.
-  | { kind: 'refused'; status: number; code: string; message: string | null; field: string | null; ref: string | null; service: string | null }
+  // A definite refusal by the gateway (no X-Service header) or a service. total
+  // is what the order costs now, when the refusal is that its total changed.
+  | { kind: 'refused'; status: number; code: string; message: string | null; field: string | null; total: number | null; ref: string | null; service: string | null }
   // A 5xx without a definite write outcome from the gateway or service.
   | { kind: 'failed'; status: number; code: string; message: string | null; ref: string | null; service: string | null }
   // Nothing came back: the request may or may not have reached its service.
@@ -65,7 +66,7 @@ export async function send<T>(request: Request): Promise<Answer<T>> {
   } catch {
     parsed = null
   }
-  const fields = (parsed ?? {}) as { error?: unknown; message?: unknown; field?: unknown; request_id?: unknown }
+  const fields = (parsed ?? {}) as { error?: unknown; message?: unknown; field?: unknown; total_sen?: unknown; request_id?: unknown }
   const ref = response.headers.get('X-Request-Id') ?? (typeof fields.request_id === 'string' ? fields.request_id : null)
 
   if (response.ok) return { kind: 'ok', status: response.status, data: parsed as T, ref, service }
@@ -78,7 +79,8 @@ export async function send<T>(request: Request): Promise<Answer<T>> {
     && request.method === 'POST' && request.path === '/orders'
   if (response.status < 500 || checkoutRefused) {
     const field = typeof fields.field === 'string' ? fields.field : null
-    return { kind: 'refused', status: response.status, code, message, field, ref, service }
+    const total = typeof fields.total_sen === 'number' && Number.isSafeInteger(fields.total_sen) ? fields.total_sen : null
+    return { kind: 'refused', status: response.status, code, message, field, total, ref, service }
   }
   return { kind: 'failed', status: response.status, code, message, ref, service }
 }

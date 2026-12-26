@@ -43,8 +43,9 @@ function cursorParam(next: string): string | null {
 // readAll reads a paged list whole: each answer's next cursor is followed
 // with after=, and the pages' items joined, up to pageLimit pages. The answer
 // keeps the cursor when pages remain, so the list can say it is not whole. A
-// page that fails ends the read with its answer.
-async function readAll<T>(path: string, signal: AbortSignal): Promise<Answer<T>> {
+// page that fails ends the read with its answer. onPage is told of each page asked for.
+async function readAll<T>(path: string, signal: AbortSignal, onPage: () => void): Promise<Answer<T>> {
+  onPage()
   const first = await call<T>({ method: 'GET', path, signal })
   if (first.kind !== 'ok') return first
   if (!isPaged(first.data)) {
@@ -55,6 +56,7 @@ async function readAll<T>(path: string, signal: AbortSignal): Promise<Answer<T>>
   for (let pages = 1; next && pages < pageLimit; pages++) {
     const after = cursorParam(next)
     if (after === null) return { kind: 'failed', status: first.status, code: 'bad_answer', message: null, ref: first.ref, service: first.service }
+    onPage()
     const page = await call<T>({ method: 'GET', path: `${path}${path.includes('?') ? '&' : '?'}after=${after}`, signal })
     if (page.kind !== 'ok') return page
     if (!isPaged(page.data)) {
@@ -66,13 +68,27 @@ async function readAll<T>(path: string, signal: AbortSignal): Promise<Answer<T>>
   return { ...first, data: { ...first.data, items, next } as T }
 }
 
-// useQuery reads one path through the gateway as the current person. A
+// readLists reads each of paths whole, one after the other, and joins their
+// items. A list that fails ends the read with its answer.
+async function readLists<T>(paths: readonly string[], signal: AbortSignal, onPage: () => void): Promise<Answer<T>> {
+  const [path, ...rest] = paths
+  const first = await readAll<T>(path, signal, onPage)
+  if (first.kind !== 'ok' || !rest.length) return first
+  const others = await readLists<T>(rest, signal, onPage)
+  if (others.kind !== 'ok' || !isPaged(first.data) || !isPaged(others.data)) return others
+  return { ...first, data: { ...first.data, items: [...first.data.items, ...others.data.items], next: first.data.next ?? others.data.next } as T }
+}
+
+// useQuery reads path through the gateway as the current person. A
 // change of person starts again from nothing. With poll, it reads again every
 // poll milliseconds while the tab is visible, never two at once, until the
-// service answers 404. With all, a paged list is read whole (readAll).
-export function useQuery<T>(path: string | null, options: { poll?: number; all?: boolean; stopWhen?: (data: T) => boolean } = {}): Query<T> {
+// service answers 404. With all, a paged list is read whole (readAll), and
+// several paths, a constant array, are read as one list (readLists). A read of n
+// pages for each path takes n turns of the poll, so a long list asks no more
+// often than a short one and stays inside the gateway's rate limit.
+export function useQuery<T>(path: string | readonly string[] | null, options: { poll?: number; all?: boolean; stopWhen?: (data: T) => boolean } = {}): Query<T> {
   const { generation } = useSession()
-  const key = `${generation}|${path ?? ''}`
+  const key = `${generation}|${String(path ?? '')}`
   const [held, setHeld] = useState<Held<T>>({ key, answer: null, data: null, loading: !!path })
   const [round, setRound] = useState(0)
   const poll = options.poll
@@ -91,16 +107,22 @@ export function useQuery<T>(path: string | null, options: { poll?: number; all?:
       settle()
       return
     }
+    const paths = typeof path === 'string' ? [path] : path
     const controller = new AbortController()
     let busy = false
     let timer: ReturnType<typeof setInterval> | undefined
+    // pages counts the last read's pages; turns is how many polls it still covers.
+    let pages = 0
+    let turns = 0
     const load = () => {
       if (busy) return
       busy = true
+      pages = 0
       setHeld((h) => (h.key === key ? { ...h, loading: true } : { key, answer: null, data: null, loading: true }))
-      const read = all ? readAll<T>(path, controller.signal) : call<T>({ method: 'GET', path, signal: controller.signal })
+      const read = all ? readLists<T>(paths, controller.signal, () => { pages++ }) : call<T>({ method: 'GET', path: paths[0], signal: controller.signal })
       void read.then((answer) => {
         busy = false
+        turns = Math.ceil(pages / paths.length) - 1
         if (answer.kind === 'cancelled') {
           settle()
           return
@@ -122,7 +144,8 @@ export function useQuery<T>(path: string | null, options: { poll?: number; all?:
     load()
     timer = poll
       ? setInterval(() => {
-          if (document.visibilityState === 'visible') load()
+          if (turns > 0) turns--
+          else if (document.visibilityState === 'visible') load()
         }, poll)
       : undefined
     return () => {

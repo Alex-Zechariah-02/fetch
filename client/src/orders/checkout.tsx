@@ -1,27 +1,31 @@
 // Checkout: the address, note and payment form for the basket, and the
 // one attempt that places it, sent again only on request after an unknown outcome.
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useReducer, useState, type FormEvent } from 'react'
 import { Money, PencilSimple, ShoppingBagOpen, Wallet } from '@phosphor-icons/react'
 import { addressErrors, addressLimits, blankAddress, cleanPostcode, defaultAddress, savedAddress, setAddress, trimAddress, useAddress } from '../lib/address'
 import { newIdempotencyKey, type Answer } from '../lib/api'
-import { basketSubtotal, currentBasket, emptyBasket, orderTotal, useBasket, type Basket } from '../lib/basket'
-import { useWallet } from '../lib/endpoints'
+import { basketSubtotal, currentBasket, emptyBasket, orderTotal, reprice, useBasket, type Basket } from '../lib/basket'
+import { inventoryPath, useWallet } from '../lib/endpoints'
 import { freeText, paymentNames, rm } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
 import { Link, navigate } from '../lib/router'
 import { call } from '../lib/session'
-import { states, type Address, type Order, type Payment } from '../lib/types'
+import { states, type Address, type MerchantPage, type Order, type Payment } from '../lib/types'
 import { Button, ButtonLink } from '../ui/button'
 import { cx } from '../ui/cx'
 import { SelectField, TextArea, TextField } from '../ui/field'
 import { Empty, ProblemNotice } from '../ui/notice'
 import { Photo } from '../ui/photo'
 import { useQuote } from '../shop/parts'
-import { lost, orderWrite, sameOrder, settle, start, usePending, type Attempt, type Pending } from './pending'
+import { expired, lost, orderWrite, sameOrder, settle, start, usePending, type Attempt, type Pending } from './pending'
 
 // The Orders service's own note limit; the address fields below use its limits too.
 const noteLimit = 200
+
+// decided are the statuses that Orders gives a checkout after it has looked up
+// its key; any other refusal can come before that, for a placed order too.
+const decided = [409, 422, 503]
 
 export function CheckoutPage() {
   const basket = useBasket()
@@ -40,31 +44,39 @@ export function CheckoutPage() {
 
 function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null }) {
   const saved = useAddress()
-  const [address, setDraft] = useState<Address>(saved ?? blankAddress)
-  const [note, setNote] = useState('')
-  const [payment, setPayment] = useState<Payment>('cash')
+  // An attempt kept from before this page opened: the form shows what a resend sends.
+  const sent = pending?.attempt.body
+  const [address, setDraft] = useState<Address>(sent?.address ?? saved ?? blankAddress)
+  const [note, setNote] = useState(sent?.note ?? '')
+  const [payment, setPayment] = useState<Payment>(sent?.payment ?? 'cash')
   const [tried, setTried] = useState(false)
-  // refusal is the last definite refusal; an attempt still without one is pending.
+  // refusal is the last definite refusal, also of a resend whose first send is still unknown.
   const [refusal, setRefusal] = useState<{ problem: Problem; line: string | null } | null>(null)
 
-  const { quote, answer: quoteAnswer } = useQuote(basket.merchant.id)
+  // newTotal is what Orders said the order costs when it refused the total shown before.
+  const [newTotal, setNewTotal] = useState<number | null>(null)
+
+  const { quote, answer: quoteAnswer, reload: reloadQuote } = useQuote(basket.merchant.id)
   const free = freeText(quote)
   const wallet = useWallet()
   const subtotal = basketSubtotal(basket)
   const fee = quote?.delivery_fee_sen ?? null
-  const total = orderTotal(subtotal, fee)
+  const total = sent?.total_sen ?? newTotal ?? orderTotal(subtotal, fee)
   const balance = wallet.data?.balance_sen ?? null
   const walletShort = balance !== null && total !== null && balance < total
 
   const errors = tried ? addressErrors(address) : {}
   const busy = pending?.state === 'sending'
   const unknown = pending?.problem ? pending : null
+  const old = unknown !== null && expired(unknown.attempt)
+  const [, review] = useReducer((count: number) => count + 1, 0)
   const locked = pending !== null
   const problem = pending?.problem ?? refusal?.problem ?? null
   const badLine = refusal?.line ?? null
   const change = (field: keyof Address, value: string) => setDraft((d) => ({ ...d, [field]: value }))
 
   const send = async (current: Attempt) => {
+    const earlier = pending?.problem ?? null
     start(current)
     setRefusal(null)
     const kept = savedAddress()
@@ -84,27 +96,47 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
       lost(current, described)
       return
     }
+    // Only Orders' own decision on the checkout says what became of the first send.
+    if (described && earlier && answer.kind === 'refused' && !(answer.service && decided.includes(answer.status))) {
+      lost(current, earlier)
+      setRefusal({ problem: described, line: null })
+      return
+    }
     settle(current)
     if (!described) return
     const index = answer.kind === 'refused' && answer.field ? /^items\[(\d+)\]/.exec(answer.field)?.[1] : undefined
     setRefusal({ problem: described, line: index === undefined ? null : current.body.items[Number(index)]?.item ?? null })
+    if (answer.kind !== 'refused' || answer.total === null) return
+    setNewTotal(answer.total)
+    // The lines and the fee follow the new total, so the summary adds up again.
+    const menu = await call<MerchantPage>({ method: 'GET', path: inventoryPath.merchant(current.body.merchant) })
+    if (menu.kind === 'ok') reprice(menu.data.menu.flatMap((group) => group.items))
+    await reloadQuote()
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     setTried(true)
-    if (locked || Object.keys(addressErrors(address)).length) return
+    if (locked || total === null || Object.keys(addressErrors(address)).length) return
     const next: Attempt = {
       key: newIdempotencyKey(),
+      sentAt: Date.now(),
       body: {
         merchant: basket.merchant.id,
         items: basket.lines.map((line) => ({ item: line.item, quantity: line.quantity })),
         address: trimAddress(address),
         note: note.trim(),
         payment,
+        total_sen: total,
       },
     }
     void send(next)
+  }
+
+  // A tab can stay open past the life of the key, so the click looks at the age again.
+  const resend = (attempt: Attempt) => {
+    if (expired(attempt)) review()
+    else void send(attempt)
   }
 
   // Only an outcome still unknown can be dropped: a resend on its way has its own answer coming.
@@ -192,6 +224,7 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
           <div className="mt-2 flex justify-between text-base font-extrabold text-ink"><dt>Total</dt><dd>{total === null ? `${rm(subtotal)} + delivery` : rm(total)}</dd></div>
         </dl>
 
+        {unknown && refusal && <ProblemNotice className="mt-5" problem={refusal.problem} report />}
         {problem && (
           <ProblemNotice
             className="mt-5"
@@ -201,7 +234,7 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
               unknown ? (
                 <>
                   <ButtonLink to="/my-orders" size="sm" variant="secondary">Check My orders</ButtonLink>
-                  <Button size="sm" onClick={() => void send(unknown.attempt)} busy={busy} busyLabel="Sending…">Send the same order again</Button>
+                  {!old && <Button size="sm" onClick={() => resend(unknown.attempt)} busy={busy} busyLabel="Sending…">Send the same order again</Button>}
                 </>
               ) : undefined
             }
@@ -209,12 +242,14 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
         )}
         {unknown ? (
           <p className="mt-4 text-xs text-ink-3">
-            Sending the same order again is safe: Fetch places it at most once.{' '}
+            {old
+              ? 'You sent this order about a day ago, so sending it again could place it twice. Look in My orders first.'
+              : 'Sending the same order again is safe: Fetch places it at most once.'}{' '}
             <button type="button" onClick={startOver} disabled={busy} className="font-semibold text-brand underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-60">Change the order instead</button>{' '}
             (if the first one went through, this would place a second order).
           </p>
         ) : (
-          <Button type="submit" size="lg" block className="mt-5" busy={busy} busyLabel="Placing your order…" disabled={fee === null}>
+          <Button type="submit" size="lg" block className="mt-5" busy={busy} busyLabel="Placing your order…" disabled={total === null}>
             {total === null ? 'Place order' : `Place order · ${rm(total)}`}
           </Button>
         )}
