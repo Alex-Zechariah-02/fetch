@@ -45,17 +45,18 @@ test.describe.serial('Fetch app development server observation', () => {
     await expect(page.getByTitle(/^Full reference [0-9a-f]{32}$/).first()).toBeVisible({ timeout: 30_000 })
     const shown = await ref(page)
     // Each API read was answered by the gateway, which recorded it under its
-    // reference; the page shows one of them.
+    // reference; the page shows one of them. It writes a refusal to its log
+    // after the answer, so the record is awaited.
     expect(answers.map((a) => a.ref)).toContain(shown)
     for (const answer of answers) {
       expect(answer.ref, answer.path).toMatch(/^[0-9a-f]{32}$/)
-      expect(activeDemo.events(answer.ref).length, answer.path).toBeGreaterThan(0)
+      await expect.poll(() => activeDemo.events(answer.ref).length, { message: answer.path }).toBeGreaterThan(0)
     }
     // One path of each API: the gateway, not the development server, answers it.
     for (const path of ['/inventory/categories', '/orders/mine', '/reports/summary', '/accounts/me', '/support/mine']) {
       const id = (await page.request.get(developmentURL + path)).headers()['x-request-id']
       expect(id, path).toMatch(/^[0-9a-f]{32}$/)
-      expect(activeDemo.events(id).length, path).toBeGreaterThan(0)
+      await expect.poll(() => activeDemo.events(id).length, { message: path }).toBeGreaterThan(0)
     }
     for (const count of Object.values(await activeDemo.counts())) expect(count).toBe(0)
     await shot(page, 'client-dev-1440')
