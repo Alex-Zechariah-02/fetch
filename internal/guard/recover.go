@@ -137,6 +137,9 @@ func (l *securityLog) ready() bool {
 		fmt.Fprintf(os.Stderr, "security log writing again (%s)\n", l.reason)
 		l.reason, l.suspect, l.suspectEnd = "", "", 0
 		l.since = time.Time{}
+		// The replaced file waits to be archived. Not before the recovery: an
+		// eviction reopens the file too, and would wake its own archiver.
+		l.archive.signal()
 		return true
 	default:
 		return false
@@ -186,7 +189,6 @@ func (l *securityLog) reopen() error {
 	}
 	l.file, l.size, l.filled = file, 0, 0
 	l.written.Store(0)
-	l.archive.signal()
 	return nil
 }
 

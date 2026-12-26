@@ -18,20 +18,20 @@ import (
 func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 	t.Parallel()
 	live := t.TempDir()
-	archive := t.TempDir()
+	archive := filepath.Join(t.TempDir(), "archive")
 	src := filepath.Join(live, "orders-security-2026-01-01T00-00-00.000.log")
 	if err := os.WriteFile(src, []byte(`{"kind":"request.admitted","time":"2026-01-01T00:00:00Z"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A folder with a file in it holds the temporary name, so pack fails inside r.archive.
-	if err := os.MkdirAll(filepath.Join(archive, filepath.Base(src)+securitylog.PackedSuffix+".tmp", "held"), 0o700); err != nil {
+	// A file holds the archive folder's name, so the copy fails inside r.archive.
+	if err := os.WriteFile(archive, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	l := &securityLog{path: filepath.Join(live, "orders-security.log")}
 	r := newArchiver(l, Storage{Archive: archive})
 	f := securitylog.File{Name: filepath.Base(src), Dir: live}
 	if err := r.archive(t.Context(), f); err == nil {
-		t.Fatal("archive succeeded without its temporary file")
+		t.Fatal("archive succeeded without its folder")
 	}
 	if r.usable.Load() {
 		t.Fatal("usable stayed true after archive failed")

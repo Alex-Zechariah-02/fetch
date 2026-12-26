@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -37,7 +38,9 @@ type archiver struct {
 	spaceSeen             uint64               // the spaceFails count last answered by an eviction; archiver only
 	own                   *securitylog.Archive // whether dir is the log's archive; only the archiver claims it
 	away                  bool                 // the cause that note reported last was ErrAway; archiver only
-	recorded              recorded             // the file of the last receipt while it is not deleted; archiver only
+	recorded              map[string]*recorded // by name, the files of the log folder that a pass did not finish; archiver only
+	failed                error                // why copies into the archive fail, nil while they work; archiver only
+	missed                string               // the file whose copy failed last, "" after one that worked; archiver only
 	usable                atomic.Bool
 	stored, waiting, held atomic.Int64
 	free                  atomic.Pointer[freeSpace] // the last disk reading; nil before the first
@@ -45,7 +48,7 @@ type archiver struct {
 }
 
 func newArchiver(l *securityLog, s Storage) *archiver {
-	r := &archiver{log: l, own: archiveOf(l.path, s.Archive), live: filepath.Dir(l.path), dir: s.Archive, budget: s.ArchiveBytes, minFree: float64(s.MinFree) / 100,
+	r := &archiver{log: l, own: archiveOf(l.path, s.Archive), live: filepath.Dir(l.path), dir: s.Archive, budget: s.ArchiveBytes, recorded: map[string]*recorded{}, minFree: float64(s.MinFree) / 100,
 		wake: make(chan struct{}, 1), done: make(chan struct{})}
 	r.usable.Store(true)
 	return r
@@ -104,11 +107,15 @@ func (r *archiver) halt(limit time.Duration) bool {
 
 // pass archives what waits, then evicts and keeps the reserve.
 func (r *archiver) pass(ctx context.Context) {
-	r.note(r.probe())
+	r.check()
 	files, err := r.listed()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "security log files not listed yet: %v\n", err)
 		return
+	}
+	r.prune(files)
+	if !slices.ContainsFunc(files, func(f securitylog.File) bool { return f.Dir == r.live }) {
+		r.works() // no file is left whose copy failed
 	}
 	for _, f := range files {
 		if ctx.Err() != nil {
@@ -118,7 +125,7 @@ func (r *archiver) pass(ctx context.Context) {
 			continue
 		}
 		if err := r.archive(ctx, f); err != nil {
-			r.report(fmt.Errorf("security log file %s not archived yet: %w", f.Name, err))
+			r.report(fmt.Errorf("security log files not archived yet, stopped at %s: %w", f.Name, err))
 			break
 		}
 	}
@@ -166,49 +173,67 @@ func (r *archiver) listed() ([]securitylog.File, error) {
 	return live, nil
 }
 
-// archive compresses or moves one rotated file of the log folder, records
-// it and deletes the original.
+// archive gives f its turn and returns an error only when the pass must end.
 func (r *archiver) archive(ctx context.Context, f securitylog.File) error {
-	if r.recorded.of(f) && r.copied() {
-		return r.release(f)
+	p, rests, err := r.begin(f)
+	if rests {
+		return nil
 	}
-	original, err := os.Lstat(f.Path())
-	if err != nil {
-		return err
+	if err == nil {
+		err = r.attempt(ctx, f, p)
 	}
-	var e record
+	return r.decide(ctx, f, p, err)
+}
+
+// attempt takes f as far as it can go: a copy, its receipt, then the deletion of
+// f. No step reads or writes while f cannot be deleted, so a file that somebody
+// holds costs no receipt at any start.
+func (r *archiver) attempt(ctx context.Context, f securitylog.File, p *recorded) error {
+	if p.state == fileRecorded && r.copied(p) {
+		if done, err := r.retry(f, p); done || err != nil {
+			return err
+		}
+	}
+	var e placed
 	where := targetLive
-	if r.usable.Load() {
+	if r.takes(f.Packed) {
 		var copied bool
+		var err error
 		e, copied, err = r.deliver(f)
 		switch {
 		case copied:
 			where = targetArchive
-		case errors.Is(err, errNameTaken):
-			fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %v\n", f.Name, err)
-		case err != nil && !errors.Is(err, errArchiveFull):
-			r.note(err)
-			return err
+			r.works()
+		case err == nil, errors.Is(err, errArchiveFull), errors.Is(err, errNameTaken) && !f.Packed:
+		default:
+			return fmt.Errorf("%w: %w", errStore, err)
 		}
 	}
 	if where == targetLive {
 		if f.Packed {
 			return nil
 		}
+		if err := deletable(f); err != nil {
+			return err
+		}
+		var err error
 		e, err = pack(f.Path(), r.live, unboundedArchive)
 		if err != nil {
 			return err
 		}
 	}
+	// The file can have been opened while it was copied.
+	if err := securitylog.Deletable(f.Path()); err != nil {
+		return fmt.Errorf("%w: %w", errUndeleted, err)
+	}
 	e.Kind, e.API, e.File, e.Target = kindArchived, r.log.api(), f.Plain(), where
 	// Not cancelled by halt: a record the writer took must be followed by
 	// the deletion; commit bounds the wait itself.
-	if err := r.log.commitReceipt(context.WithoutCancel(ctx), e); err != nil {
-		return err
+	if err := r.log.commitReceipt(context.WithoutCancel(ctx), e.record); err != nil {
+		return fmt.Errorf("%w: %w", errReceipt, err)
 	}
-	r.recorded = recorded{name: f.Name, copy: f.Plain() + securitylog.PackedSuffix, bytes: e.Archived, archived: where == targetArchive,
-		size: original.Size(), changed: original.ModTime()}
-	return r.release(f)
+	p.state, p.copy, p.stored, p.archived, p.digest = fileRecorded, f.Plain()+securitylog.PackedSuffix, e.file, where == targetArchive, e.Digest
+	return r.release(f, p)
 }
 
 // room is the most bytes that a copy replacing occupied bytes may take in
@@ -220,32 +245,6 @@ func (r *archiver) room(occupied int64) int64 {
 		return unboundedArchive
 	}
 	return max(0, r.budget-r.stored.Load()) + occupied
-}
-
-// probe checks the archive folder is the log's own, takes a synced write and
-// can be listed: files that cannot be listed escape the archive budget.
-func (r *archiver) probe() (err error) {
-	if err := r.own.Claim(); err != nil {
-		return err
-	}
-	if err := r.measureArchive(); err != nil {
-		return err
-	}
-	root, err := r.own.Open()
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, root.Close()) }()
-	name := "." + filepath.Base(r.log.path) + ".probe"
-	file, err := root.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = file.Write([]byte{'\n'})
-	if err == nil {
-		err = file.Sync()
-	}
-	return errors.Join(err, file.Close(), root.Remove(name))
 }
 
 // note publishes the archive's health, usable without a cause, and reports

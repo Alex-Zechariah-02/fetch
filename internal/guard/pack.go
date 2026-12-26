@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -79,48 +78,59 @@ func lineTime(line []byte) (time.Time, bool) {
 }
 
 // pack is packInto for the folder dir.
-func pack(src, dir string, room int64) (r record, err error) {
+func pack(src, dir string, room int64) (e placed, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return record{}, err
+		return placed{}, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	return packInto(src, root, room)
 }
 
 // packInto publishes the file src compressed in root only when its stored size
-// fits room.
-func packInto(src string, root *os.Root, room int64) (record, error) {
+// fits room. It replaces a copy there only when the new one holds what its header
+// says: the second reading of src may differ from the first.
+func packInto(src string, root *os.Root, room int64) (placed, error) {
 	r, err := describe(src)
 	if err != nil {
-		return record{}, err
+		return placed{}, unreadable(err)
 	}
 	name := filepath.Base(src) + securitylog.PackedSuffix
-	if err := vacant(root, name, r.Digest); err != nil {
-		return record{}, err
+	old, err := vacant(root, name, r.Digest)
+	if err != nil {
+		return placed{}, err
 	}
-	temporary := name + ".tmp"
-	if err := root.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return record{}, err
+	out, err := securitylog.Temporary(root, name)
+	if err != nil {
+		return placed{}, err
 	}
-	if r.Archived, err = writePacked(src, root, temporary, r); err != nil {
-		return record{}, errors.Join(err, root.Remove(temporary))
+	temporary := filepath.Base(out.Name())
+	if r.Archived, err = writePacked(src, out, r); err != nil {
+		return placed{}, errors.Join(err, root.Remove(temporary))
 	}
 	if r.Archived > room {
 		if err := root.Remove(temporary); err != nil {
-			return record{}, err
+			return placed{}, err
 		}
-		return record{}, errArchiveFull
+		return placed{}, errArchiveFull
 	}
-	if err := securitylog.RenameIn(root, temporary, name); err != nil {
-		return record{}, errors.Join(err, root.Remove(temporary))
+	if old != nil {
+		err = intact(root, temporary, r)
 	}
-	return r, securitylog.SyncRoot(root)
+	var file os.FileInfo
+	if err == nil {
+		file, err = publish(root, temporary, name, old)
+	}
+	if err != nil {
+		return placed{}, errors.Join(err, root.Remove(temporary))
+	}
+	return placed{r, file}, securitylog.SyncRoot(root)
 }
 
-// writePacked writes the records of src compressed to temporary in root,
-// synced, and returns its size.
-func writePacked(src string, root *os.Root, temporary string, r record) (size int64, err error) {
+// writePacked writes the records of src compressed to out, syncs and closes out
+// and returns its size.
+func writePacked(src string, out *os.File, r record) (size int64, err error) {
+	defer func() { err = errors.Join(err, out.Close()) }()
 	// #nosec G304 -- a file in the configured security log folder
 	in, err := os.Open(src)
 	if err != nil {
@@ -133,14 +143,9 @@ func writePacked(src string, root *os.Root, temporary string, r record) (size in
 	if err != nil {
 		return 0, err
 	}
-	// 0600 keeps an archived file readable only by this user.
-	out, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return 0, err
-	}
 	zw, err := gzip.NewWriterLevel(out, gzip.DefaultCompression)
 	if err != nil {
-		return 0, errors.Join(err, out.Close())
+		return 0, err
 	}
 	zw.Name, zw.Comment, zw.ModTime = filepath.Base(src), securitylog.Header{First: r.First, Last: r.Last, Digest: r.Digest, Bytes: r.Bytes}.Comment(), r.Last
 	_, err = io.Copy(zw, io.NewSectionReader(in, 0, end))
@@ -150,27 +155,21 @@ func writePacked(src string, root *os.Root, temporary string, r record) (size in
 	if err == nil {
 		err = out.Sync()
 	}
-	if err == nil {
-		var info os.FileInfo
-		info, err = out.Stat()
-		if err == nil {
-			size = info.Size()
-		}
-	}
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
-	}
 	if err != nil {
 		return 0, err
 	}
-	return size, nil
+	info, err := out.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
 }
 
 // stored describes f in root, its folder, as it is stored: Bytes is its stored size and
 // Digest the SHA-256 of the stored bytes. The record times come from the
 // header of a compressed file, else from its records.
 func stored(root *os.Root, f securitylog.File) (r record, err error) {
-	file, err := root.Open(f.Name)
+	file, _, err := securitylog.OpenIn(root, f.Name)
 	if err != nil {
 		return record{}, err
 	}

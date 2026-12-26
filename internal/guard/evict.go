@@ -75,7 +75,7 @@ func evictionError(f securitylog.File, err error) error {
 	return evictError{name: f.Name, err: err}
 }
 
-// reportKept prints a file the pass keeps because it cannot describe it.
+// reportKept prints a file the pass keeps because it cannot read or delete it.
 func reportKept(f securitylog.File, err error) {
 	if errors.Is(err, securitylog.ErrUnreadable) {
 		fmt.Fprintf(os.Stderr, "security log file %s kept: %v\n", f.Name, err)
@@ -140,6 +140,14 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+	// A record of a deletion that cannot follow would come at each pass.
+	if err := deletable(f); err != nil {
+		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
+	}
+	before, err := root.Lstat(f.Name)
+	if err != nil {
+		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
+	}
 	e, err := stored(root, f)
 	if err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
@@ -163,6 +171,14 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 	// so the deletion it announces must follow.
 	if err := r.log.commitEviction(context.WithoutCancel(ctx), &e, answers); err != nil {
 		return err
+	}
+	now, err := root.Lstat(f.Name)
+	if err != nil {
+		return err
+	}
+	// The record names the file as it was read; another one stays.
+	if err := securitylog.Unchanged(before, now); err != nil {
+		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
 	if err := root.Remove(f.Name); err != nil {
 		return err

@@ -1,6 +1,6 @@
 // Moving a compressed file into the archive records the original file's
 // size and SHA-256 from its header, as compressing it does; a failed
-// rename leaves a "<name>.tmp" copy that place removes.
+// rename leaves a "<name>.<number>.tmp" copy that place removes.
 
 package guard
 
@@ -108,8 +108,8 @@ func TestPlaceRemovesTmpOnRenameFailure(t *testing.T) {
 	} else if !errors.Is(err, errNameTaken) {
 		t.Fatalf("place over a directory target = %v, want errNameTaken", err)
 	}
-	if _, err := os.Stat(target + ".tmp"); !os.IsNotExist(err) {
-		t.Fatalf("orphan temporary file remained beside the held name: %v", err)
+	if left := temporaries(t, target); len(left) != 0 {
+		t.Fatalf("orphan temporary files remained beside the held name: %v", left)
 	}
 }
 
@@ -144,7 +144,8 @@ func TestPlaceRemovesTmpAfterLateConflict(t *testing.T) {
 				case <-placed:
 					return
 				case <-tick.C:
-					if _, err := os.Stat(target + ".tmp"); err != nil {
+					// The pattern is valid, so an error means no match.
+					if found, err := filepath.Glob(target + ".*.tmp"); err != nil || len(found) == 0 {
 						continue
 					}
 					// The folder holds the name when the rename runs.
@@ -162,8 +163,8 @@ func TestPlaceRemovesTmpAfterLateConflict(t *testing.T) {
 		if _, ok := errors.AsType[*os.LinkError](err); !ok {
 			continue
 		}
-		if _, statErr := os.Stat(target + ".tmp"); !os.IsNotExist(statErr) {
-			t.Fatalf("attempt %d: temporary file remains after place = %v (stat: %v)", attempt, err, statErr)
+		if left := temporaries(t, target); len(left) != 0 {
+			t.Fatalf("attempt %d: temporary files %v remain after place = %v", attempt, left, err)
 		}
 		return
 	}

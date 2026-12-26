@@ -99,11 +99,7 @@ func TestCopyStaysOffAnotherDisk(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- r.archive(t.Context(), f) }()
-	temporary := filepath.Join(real, name+".tmp")
-	waitUntil(t, "the copy", func() bool {
-		_, err := os.Stat(temporary)
-		return err == nil
-	})
+	waitUntil(t, "the copy", func() bool { return len(temporaries(t, filepath.Join(real, name))) > 0 })
 	swap()
 	if err := <-done; !errors.Is(err, securitylog.ErrAway) {
 		t.Errorf("archiving: %v, want %v", err, securitylog.ErrAway)

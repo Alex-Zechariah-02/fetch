@@ -82,7 +82,7 @@ func TestCopyNeedsTheOwnArchive(t *testing.T) {
 				if err := os.WriteFile(f.Path(), bytes.Repeat(line, 64<<20/len(line)), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				temporary := filepath.Join(s.Archive, f.Name+securitylog.PackedSuffix+".tmp")
+				temporary := filepath.Join(s.Archive, f.Name+securitylog.PackedSuffix+".*.tmp")
 				go func() {
 					tick := time.NewTicker(time.Millisecond)
 					defer tick.Stop()
@@ -92,7 +92,7 @@ func TestCopyNeedsTheOwnArchive(t *testing.T) {
 							return
 						case <-tick.C:
 						}
-						if _, err := os.Stat(temporary); err == nil {
+						if found, err := filepath.Glob(temporary); err == nil && len(found) > 0 {
 							swapped <- swap()
 							return
 						}

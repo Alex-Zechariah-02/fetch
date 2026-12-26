@@ -33,11 +33,9 @@ func TestGuardEvictionReserveRecoversFullDisk(t *testing.T) {
 		}
 		_, err1 := os.Stat(filepath.Join(dir, "orders-security.reserve"))
 		_, err2 := os.Stat(filepath.Join(dir, "orders-security.evict.reserve"))
-		return len(archivedFiles) >= 1 && err1 == nil && err2 == nil
+		// The archiver reports the size after both files are there.
+		return len(archivedFiles) >= 1 && err1 == nil && err2 == nil && l.archive.held.Load() == 1<<20
 	})
-	if got := l.archive.held.Load(); got != 1<<20 {
-		t.Fatalf("log_reserve_bytes = %d, want %d", got, 1<<20)
-	}
 
 	// Simulate another writer taking the general reserve's space so noSpace is set.
 	if err := os.Remove(filepath.Join(dir, "orders-security.reserve")); err != nil && !os.IsNotExist(err) {
