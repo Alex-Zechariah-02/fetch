@@ -51,10 +51,16 @@ func fullLog(t *testing.T, path string) {
 	if writeErr != nil || closeErr != nil {
 		t.Fatalf("prepare active log: write %v, close %v", writeErr, closeErr)
 	}
-	// Seven packed rotations fill the folder budget without seven large files.
+	// Seven packed rotations fill the folder budget as distinct single-link files.
 	for i := 1; i <= 7; i++ {
-		if err := os.Link(path, fmt.Sprintf("%s.%d.gz", path, i)); err != nil {
+		rot, err := os.Create(fmt.Sprintf("%s.%d.gz", path, i))
+		if err != nil {
 			t.Fatal(err)
+		}
+		truncErr := rot.Truncate(2 * 64 << 20)
+		closeErr := rot.Close()
+		if truncErr != nil || closeErr != nil {
+			t.Fatalf("prepare rotated log %d: truncate %v, close %v", i, truncErr, closeErr)
 		}
 	}
 }
