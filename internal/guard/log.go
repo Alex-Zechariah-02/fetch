@@ -80,7 +80,7 @@ var (
 type securityLog struct {
 	path       string
 	file       *os.File
-	activeInfo os.FileInfo        // identity of the accepted active file
+	activeInfo os.FileInfo        // identity of the active file, nil while the log has none
 	owner      *securitylog.Owner // held from openLog until writer and archiver have returned
 	ownerOnce  sync.Once
 	ownerErr   error

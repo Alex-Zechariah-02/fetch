@@ -110,7 +110,7 @@ func (l *securityLog) rotate() error {
 	if _, err := l.setAside(); err != nil {
 		return err
 	}
-	if err := l.open(); err != nil {
+	if err := l.create(); err != nil {
 		return err
 	}
 	l.archive.signal()
@@ -137,7 +137,7 @@ func (l *securityLog) setAside() (string, error) {
 			if err != nil {
 				return "", err
 			}
-			if l.activeInfo != nil && !os.SameFile(l.activeInfo, info) {
+			if l.activeInfo == nil || !os.SameFile(l.activeInfo, info) {
 				return "", fmt.Errorf("%s changed before it could be rotated", l.path)
 			}
 			err = l.written.rotate(func() error {

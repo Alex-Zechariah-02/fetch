@@ -171,7 +171,7 @@ func (l *securityLog) reopen() error {
 	info, err := os.Lstat(l.path)
 	switch {
 	case err == nil && l.fresh:
-		if l.activeInfo != nil && !os.SameFile(l.activeInfo, info) {
+		if l.activeInfo == nil || !os.SameFile(l.activeInfo, info) {
 			return fmt.Errorf("%s changed before it could be removed", l.path)
 		}
 		if err := os.Remove(l.path); err != nil {
@@ -191,25 +191,32 @@ func (l *securityLog) reopen() error {
 	default:
 		return err
 	}
+	return l.create()
+}
+
+// create opens a new active file and refuses one that is already there. The
+// file is the log's own before anything else can fail, so a later attempt
+// deletes or renames no other file.
+func (l *securityLog) create() error {
 	file, err := l.openFile(l.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
+	created, err := file.Stat()
+	if err != nil {
+		return errors.Join(err, file.Close())
+	}
+	os.SameFile(created, created)
+	l.activeInfo, l.fresh = created, true
 	if l.owner != nil {
 		if err := l.owner.Accept(file); err != nil {
 			return errors.Join(err, file.Close())
 		}
 	}
-	opened, err := file.Stat()
-	if err != nil {
-		return errors.Join(err, file.Close())
-	}
-	os.SameFile(opened, opened)
-	l.fresh = true
 	if err := securitylog.SyncDir(filepath.Dir(l.path)); err != nil {
 		return errors.Join(err, file.Close())
 	}
-	l.file, l.activeInfo, l.size, l.filled = file, opened, 0, 0
+	l.file, l.size, l.filled = file, 0, 0
 	l.written.Store(0)
 	return nil
 }
