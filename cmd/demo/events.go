@@ -1,6 +1,9 @@
 // Demo events prints the gateway's request events from the active audit
 // file: the folder's entries are checked for links before the file is
-// opened, then matching records print oldest first.
+// opened, then matching records print oldest first. The gateway writes its
+// records in batches and ends each with an audit.chain record, so an event
+// counts once that record of its run follows. No digest is checked here:
+// "apiward audit verify" does that.
 
 package main
 
@@ -35,8 +38,16 @@ func auditLines(data []byte, atEOF bool) (int, []byte, error) {
 }
 
 // maxLast bounds the events demo events keeps in memory: about a day of
-// demo traffic, each kept as its eleven printed fields (well under 1 KiB).
+// demo traffic, each kept as its eleven printed fields (well under 1 KiB). A
+// batch without its end holds at most as many again.
 const maxLast = 10000
+
+const (
+	// chainKind ends each batch.
+	chainKind = "audit.chain"
+	// lastUnchained is the newest audit schema with logs without audit.chain records.
+	lastUnchained = 8
+)
 
 type lastError struct{ min, max int }
 
@@ -58,6 +69,77 @@ type event struct {
 	Operation  json.RawMessage `json:"operation"`
 	Generation json.RawMessage `json:"generation"`
 	RequestID  string          `json:"request_id"`
+}
+
+// auditRecord is an event with its place in the audit file's batches.
+type auditRecord struct {
+	Schema int    `json:"schema"`
+	ID     string `json:"event_id"` // the run, "-" and the record's number
+	event
+}
+
+// ring keeps the last limit events, or every one when limit is 0.
+type ring struct {
+	events      []event
+	limit, next int
+}
+
+func (r *ring) add(e event) {
+	if r.limit == 0 || len(r.events) < r.limit {
+		r.events = append(r.events, e)
+		return
+	}
+	r.events[r.next] = e
+	r.next = (r.next + 1) % r.limit
+}
+
+// all yields the events kept, oldest first.
+func (r *ring) all(yield func(event) bool) {
+	for i := range r.events {
+		if !yield(r.events[(r.next+i)%len(r.events)]) {
+			return
+		}
+	}
+}
+
+// history keeps the matching events of complete batches. Those of the batch being
+// read wait in open until its audit.chain record.
+type history struct {
+	shown, open ring
+	run         string // of the batch in open
+	waiting     int    // the events that open has taken, also those it no longer keeps
+	left        int    // the events whose batch has no end
+}
+
+// take adds the next record of the file, which counts as an event when matched.
+func (h *history) take(r auditRecord, matched bool) {
+	if run, _, _ := strings.Cut(r.ID, "-"); run != h.run {
+		h.abandon()
+		h.run = run
+	}
+	switch {
+	case r.Kind == chainKind:
+		for e := range h.open.all {
+			h.shown.add(e)
+		}
+		h.clear()
+	case !matched:
+	case r.Schema <= lastUnchained:
+		h.shown.add(r.event)
+	default:
+		h.open.add(r.event)
+		h.waiting++
+	}
+}
+
+// abandon leaves out the open batch: its run or the file ended before it did.
+func (h *history) abandon() {
+	h.left += h.waiting
+	h.clear()
+}
+
+func (h *history) clear() {
+	h.open.events, h.open.next, h.waiting = h.open.events[:0], 0, 0
 }
 
 // line is the event as name=value pairs, leaving out absent and empty fields.
@@ -112,45 +194,45 @@ func events(args []string, out, diagnostics io.Writer) (err error) {
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 
-	// Without -request only the last N matching events are kept, in a ring,
-	// so the memory used does not grow with the audit file.
-	var matched []event
-	next, malformed := 0, 0
+	// Without -request only the last N matching events are kept, so the memory
+	// used does not grow with the audit file.
+	limit := *last
+	if *requestID != "" {
+		limit = 0
+	}
+	found := history{shown: ring{limit: limit}, open: ring{limit: limit}}
+	malformed := 0
 	scanner := bufio.NewScanner(file)
 	// Audit records are small; the 1 MiB maximum bounds one record and a longer line ends the scan.
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
 	scanner.Split(auditLines)
 	for scanner.Scan() {
-		var record event
+		var record auditRecord
 		if json.Unmarshal(scanner.Bytes(), &record) != nil {
 			malformed++
 			continue // a malformed record or an incomplete tail
 		}
-		if !strings.HasPrefix(record.Kind, "request.") || *requestID != "" && record.RequestID != *requestID {
-			continue
-		}
-		if *requestID != "" || len(matched) < *last {
-			matched = append(matched, record)
-			continue
-		}
-		matched[next] = record
-		next = (next + 1) % *last
+		found.take(record, strings.HasPrefix(record.Kind, "request.") && (*requestID == "" || record.RequestID == *requestID))
 	}
 	if err := scanner.Err(); err != nil {
 		return err
 	}
+	found.abandon()
 	write := func(w io.Writer, s string) {
 		_, writeErr := fmt.Fprintln(w, s)
 		err = errors.Join(err, writeErr)
 	}
-	for i := range matched {
-		write(out, matched[(next+i)%len(matched)].line())
+	for e := range found.shown.all {
+		write(out, e.line())
 	}
 	write(diagnostics, "events: searched only the active audit file; retained rotated files were not searched")
 	if malformed > 0 {
 		write(diagnostics, fmt.Sprintf("events: skipped %d malformed or partial records", malformed))
 	}
-	if len(matched) == 0 {
+	if found.left > 0 {
+		write(diagnostics, fmt.Sprintf("events: left out %d events of batches without their audit.chain record: the gateway was still writing, or stopped before it", found.left))
+	}
+	if len(found.shown.events) == 0 {
 		write(diagnostics, "events: no matching records in the active file; this does not establish non-arrival")
 	}
 	return err

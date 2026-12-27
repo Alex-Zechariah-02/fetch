@@ -173,7 +173,8 @@ func openStored(ctx context.Context, path string, s Storage) (*securityLog, erro
 
 // openLog writes to path from its logical end, creating it private to this
 // user, and starts the archiver unless cfg names no archive folder; the
-// archiver runs until ctx ends or a stop.
+// archiver runs until ctx ends or a stop. It refuses a log that a later version
+// went on in (schema.go).
 func openLog(ctx context.Context, path string, cfg logConfig) (*securityLog, error) {
 	owner, err := securitylog.Own(path)
 	if err != nil {
@@ -181,6 +182,9 @@ func openLog(ctx context.Context, path string, cfg logConfig) (*securityLog, err
 	}
 	l := newLog(owner.Path(), cfg)
 	l.owner = owner
+	if err := checkSchema(ctx, l.path, cfg.storage.Archive); err != nil {
+		return nil, errors.Join(err, l.releaseOwner())
+	}
 	if err := l.open(); err != nil {
 		return nil, errors.Join(err, l.releaseOwner())
 	}

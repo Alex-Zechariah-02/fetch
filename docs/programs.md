@@ -108,7 +108,7 @@ The programs and folders of this repository, with their flags. Back to the [READ
 - `plan.ts` reads the durations and builds the class cycle for `run.js`; keep it beside `run.js`.
 - `stack.json` holds the service ports and account names that `run.js` uses in the `direct` and `local` modes; keep it beside `run.js`.
 - `reset` restores every service's seed and clears its receipts.
-- `events -dir <state> [-request <id>] [-last N]` prints request events from the gateway's active audit file: every event of the request that `-request` names, or else the last N (`-last` 1 to 10,000, default 20); retained rotated files are not searched.
+- `events -dir <state> [-request <id>] [-last N]` prints request events from the gateway's active audit file: every event of the request that `-request` names, or else the last N (`-last` 1 to 10,000, default 20); retained rotated files are not searched. The gateway writes records in batches that each end with an `audit.chain` record. An event is printed only when that record of its run follows; the diagnostics count the events left out. Batches of audit schema 8 and older have no such record, so their events are always printed. The command checks no digest: `apiward audit verify` does.
 - `run` takes `-direct` as `up` does: without it the APIs require the gateway's assertion and a state folder lacking `assertion-keys.json` is refused.
 
 ## cmd/measure
