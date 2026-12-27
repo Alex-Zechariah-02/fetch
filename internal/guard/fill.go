@@ -29,33 +29,96 @@ const prefill = runtime.GOOS == "linux"
 // stay the shared zero page.
 var zeros [fillStep]byte
 
-// persist advances the logical end only after sync. A partial write on a
-// full disk must leave no suffix that a shorter recovery record could expose;
-// WriteAt does not count its last partial write, so any space failure truncates.
+// activeFile is the part of *os.File that writing, zero-filling and rollback use.
+type activeFile interface {
+	WriteAt([]byte, int64) (int, error)
+	Truncate(int64) error
+	Sync() error
+	Stat() (os.FileInfo, error)
+}
+
+// persist writes data at the logical end and syncs it, without the general
+// reserve.
 func (l *securityLog) persist(data []byte) error {
 	if err := l.checkOwner(); err != nil {
 		return err
 	}
-	end := l.size + int64(len(data))
-	if err := l.reserve(end); err != nil {
+	return l.place(l.file, data, l.fills())
+}
+
+// save is persist for an ordinary record: it releases the general reserve once
+// the exact write has no space.
+func (l *securityLog) save(data []byte) error {
+	if err := l.checkOwner(); err != nil {
 		return err
 	}
-	_, err := l.file.WriteAt(data, l.size)
-	if err != nil {
+	return l.saveTo(l.file, data, l.fills())
+}
+
+// fills reports whether a write may zero-fill ahead: not on a full disk.
+func (l *securityLog) fills() bool {
+	return prefill && l.currentHealth() != healthNoSpace
+}
+
+func (l *securityLog) saveTo(file activeFile, data []byte, fill bool) error {
+	err := l.place(file, data, fill)
+	if err != nil && spaceError(err) && l.releaseReserve() {
+		return l.exact(file, data)
+	}
+	return err
+}
+
+// place writes data at the logical end. Without room for the zero-fill, or for
+// a write into an unused zero tail, it rolls back and writes the exact size.
+func (l *securityLog) place(file activeFile, data []byte, fill bool) error {
+	if fill {
+		err := l.zeroFill(file, l.size+int64(len(data)))
+		if err != nil && spaceError(err) {
+			err = l.rollback(file, err)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	tail := l.filled > l.size
+	err := l.exact(file, data)
+	if err != nil && spaceError(err) && tail {
+		return l.exact(file, data)
+	}
+	return err
+}
+
+// exact writes data without zero-fill and advances the logical end only after
+// sync. A partial write on a full disk must leave no suffix that a shorter
+// recovery record could expose, so a space failure rolls back.
+func (l *securityLog) exact(file activeFile, data []byte) error {
+	if _, err := file.WriteAt(data, l.size); err != nil {
 		if spaceError(err) {
-			if truncateErr := l.file.Truncate(l.size); truncateErr != nil {
-				return syncError{errors.Join(err, truncateErr)}
+			if failed := l.rollback(file, err); failed != nil {
+				return failed
 			}
-			l.filled = l.size
 		}
 		return err
 	}
 	if err := l.syncFile(l.file); err != nil {
 		return syncError{err}
 	}
-	l.size = end
-	l.filled = max(l.filled, end)
+	l.size += int64(len(data))
+	l.filled = max(l.filled, l.size)
 	l.fresh = false
+	return nil
+}
+
+// rollback cuts file back to its last committed byte and syncs the cut. Its
+// failure is a syncError, so the caller replaces the file.
+func (l *securityLog) rollback(file activeFile, cause error) error {
+	if err := file.Truncate(l.size); err != nil {
+		return syncError{errors.Join(cause, err)}
+	}
+	if err := file.Sync(); err != nil {
+		return syncError{errors.Join(cause, err)}
+	}
+	l.filled = l.size
 	return nil
 }
 
@@ -68,57 +131,33 @@ func syncActive(file *os.File) error {
 	return file.Sync()
 }
 
-// reserve zero-fills the file up to the fillStep boundary past need, but not
+// zeroFill fills file with zeros up to the fillStep boundary past need, but not
 // past the rotation size unless need is, and syncs the zeros.
-func (l *securityLog) reserve(need int64) error {
-	if !prefill || need <= l.filled {
+func (l *securityLog) zeroFill(file activeFile, need int64) error {
+	if need <= l.filled {
 		return nil
 	}
 	target := min((need+fillStep-1)/fillStep*fillStep, max(l.limit, need))
 	for at := l.filled; at < target; {
-		n, err := l.file.WriteAt(zeros[:min(int64(fillStep), target-at)], at)
+		n, err := file.WriteAt(zeros[:min(int64(fillStep), target-at)], at)
 		if err != nil {
-			return l.fillFailed(need, err)
+			return l.measured(file, err)
 		}
 		at += int64(n)
 	}
-	if err := l.file.Sync(); err != nil {
-		return l.measured(syncError{err})
+	if err := file.Sync(); err != nil {
+		return l.measured(file, syncError{err})
 	}
 	l.filled = target
 	return nil
 }
 
-// fillFailed answers a zero-fill that failed with err: a full disk may still
-// hold the record itself, so its extent alone is filled and synced.
-func (l *securityLog) fillFailed(need int64, err error) error {
-	if !spaceError(err) || need <= l.filled {
-		return l.measured(err)
-	}
-	for at := l.filled; at < need; {
-		n, err := l.file.WriteAt(zeros[:min(int64(fillStep), need-at)], at)
-		if err != nil {
-			return l.measured(err)
-		}
-		at += int64(n)
-	}
-	if err := l.file.Sync(); err != nil {
-		return l.measured(syncError{err})
-	}
-	if err := l.measured(nil); err != nil {
-		return err
-	}
-	l.filled = max(l.filled, need)
-	return nil
-}
-
 // measured raises l.filled to the file's size, so the trim cuts every byte a
-// failed write left (WriteAt does not count its last partial write), and
-// returns err joined with a failed Stat.
-func (l *securityLog) measured(err error) error {
-	info, statErr := l.file.Stat()
+// failed write left (WriteAt does not count its last partial write).
+func (l *securityLog) measured(file activeFile, err error) error {
+	info, statErr := file.Stat()
 	if statErr != nil {
-		return errors.Join(err, statErr)
+		return syncError{errors.Join(err, statErr)}
 	}
 	l.filled = max(l.filled, info.Size())
 	return err

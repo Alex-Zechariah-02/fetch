@@ -106,11 +106,7 @@ func (l *securityLog) writeReceipt(e entry) error {
 	if l.size+int64(len(e.line)) > overrun*l.limit+receiptRoom {
 		return errFolderFull
 	}
-	err := l.persist(e.line)
-	if err != nil && spaceError(err) && l.releaseReserve() {
-		err = l.persist(e.line)
-	}
-	if err != nil {
+	if err := l.save(e.line); err != nil {
 		// A failed write outranks the full folder, and full leads only to writing.
 		l.moveHealth(healthFull, healthWriting)
 		return l.fail(err)

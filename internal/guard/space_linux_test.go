@@ -43,8 +43,8 @@ func TestLogFullDiskReleasesReserve(t *testing.T) {
 }
 
 // A disk that cannot take the next 1 MiB zero-fill can still hold the
-// record itself: the fill shrinks to the record's extent and the admission
-// commits.
+// record itself: the writer rolls back the failed fill and writes the record
+// at its exact size without further fill.
 func TestRecordFitsWhenFillDoesNot(t *testing.T) {
 	t.Parallel()
 	if os.Getenv(childEnv) == "" {

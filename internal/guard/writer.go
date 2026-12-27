@@ -136,11 +136,7 @@ func (l *securityLog) write(batch []entry) error {
 		buffer = append(buffer, e.line...)
 	}
 	// Synced before the admission returns, so an acknowledged request is on disk.
-	err := l.persist(buffer)
-	if err != nil && spaceError(err) && l.releaseReserve() {
-		err = l.persist(buffer)
-	}
-	if err != nil {
+	if err := l.save(buffer); err != nil {
 		l.lose(batch)
 		return l.fail(err)
 	}
