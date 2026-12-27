@@ -204,7 +204,7 @@ func (m *logMachine) stop(t *rapid.T) {
 	m.read(t)
 	err := m.guard.log.result()
 	// An outcome lost earlier keeps the stop incomplete, also once its loss is recorded.
-	if end, ok := errors.AsType[*stopError](err); ok && !end.late && end.cause == nil && end.unsaved == 0 && len(end.refused) == 1 && end.refused[kindHandled] <= lost {
+	if end, ok := errors.AsType[*stopError](err); ok && onlyLostOutcomes(end, lost) {
 		err = nil
 	}
 	if err != nil {

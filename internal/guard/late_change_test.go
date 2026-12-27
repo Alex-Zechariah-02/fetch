@@ -122,3 +122,33 @@ func TestReopenRefusesAFileWithTwoNames(t *testing.T) {
 		t.Errorf("reopen = %v, want %v", err, securitylog.ErrUnsafe)
 	}
 }
+
+// The stop of a log that cannot save says so, and not that it ran out of time.
+func TestStopNamesTheFailedFlush(t *testing.T) {
+	t.Parallel()
+	var broken atomic.Bool
+	cfg := logSettings(Storage{})
+	cfg.syncFile = func(file *os.File) error {
+		if broken.Load() {
+			return errors.New("test: sync failed")
+		}
+		return syncActive(file)
+	}
+	cfg.openFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		if broken.Load() {
+			return nil, errors.New("test: open failed")
+		}
+		return os.OpenFile(name, flag, perm)
+	}
+	l, err := openLog(t.Context(), filepath.Join(t.TempDir(), LogFile("orders")), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken.Store(true)
+	l.note(&record{Kind: kindHandled})
+	l.close()
+	var end *stopError
+	if err := l.result(); !errors.As(err, &end) || !end.ended || end.late || !errors.Is(err, errLogFailed) {
+		t.Errorf("the stop: %v, want the failed flush as its cause", err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 )
@@ -35,8 +36,12 @@ func TestServiceRunReportsSecurityLogFlushFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+	started := time.Now()
 	if err := Run(ctx, s, bound, secrets.control); !errors.Is(err, guard.ErrIncomplete) {
 		t.Fatalf("Run after a failed security log flush returned %v, want %v", err, guard.ErrIncomplete)
+	}
+	if took := time.Since(started); took >= guard.CloseWait {
+		t.Errorf("Run took %v: the stop waited for its bound instead of the failed flush", took)
 	}
 }
 

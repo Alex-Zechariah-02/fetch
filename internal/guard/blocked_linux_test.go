@@ -41,4 +41,7 @@ func TestBlockedListInForceAfterRenameWhenFolderSyncFails(t *testing.T) {
 	if !(*g.blocked.Load())["cust-002"] {
 		t.Fatal("the list in force disagrees with the replaced file")
 	}
+	if n := count(fileRecords(t, g.log.path), kindBlocked); n != 1 {
+		t.Errorf("%d records of the list in force, want 1", n)
+	}
 }

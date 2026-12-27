@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -161,4 +162,84 @@ func TestStopNamesTheLostRefusalOfATimedOutAdmission(t *testing.T) {
 			t.Errorf("the stop = %v, want the lost refusal named and its loss saved", err)
 		}
 	})
+}
+
+// An admission can be saved and its request still be refused, when no file is left for
+// the next record. Of all the refusals lost then, only that one is owed.
+func TestStopNamesTheLostRefusalOfASavedAdmission(t *testing.T) {
+	t.Parallel()
+	var armed atomic.Bool
+	cfg := small(Storage{})
+	cfg.openFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		if armed.CompareAndSwap(true, false) {
+			if err := os.WriteFile(name, []byte("another program's file"), perm); err != nil {
+				return nil, err
+			}
+		}
+		return os.OpenFile(name, flag, perm)
+	}
+	l, err := openLog(t.Context(), filepath.Join(t.TempDir(), LogFile("orders")), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := newTable([]Operation{{ID: "ping", API: "orders", Method: http.MethodGet, Target: "/ping", Count: 100, Window: time.Minute}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &Guard{api: "orders", log: l, table: table, limiter: newLimiter()}
+	h := g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	get := func(path string) int {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w.Code
+	}
+	armed.Store(true)
+	for n := 0; get("/ping") == http.StatusOK; n++ {
+		if n > 20 {
+			t.Fatal("no request was refused")
+		}
+	}
+	for range 3 { // refused without an admission
+		if code := get("/ping"); code != http.StatusServiceUnavailable {
+			t.Errorf("a request without a log got %d", code)
+		}
+	}
+	var end *stopError
+	if err := g.Close(); !errors.As(err, &end) || end.refused[kindRejected] != 1 {
+		t.Errorf("the stop = %v, want one lost refusal named", err)
+	}
+}
+
+// onlyLostOutcomes reports a stop that did all its work, and is incomplete for
+// outcomes alone, at most as many as the run lost.
+func onlyLostOutcomes(end *stopError, lost uint64) bool {
+	var n uint64
+	for name, count := range end.refused {
+		// A refusal is an outcome when it ends a request whose admission is saved.
+		if name != kindHandled && name != kindRejected {
+			return false
+		}
+		n += count
+	}
+	return end.ended && !end.late && end.cause == nil && end.unsaved == 0 && n > 0 && n <= lost
+}
+
+func TestOnlyLostOutcomesExcuseAStop(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		end  stopError
+		want bool
+	}{
+		"lost outcomes":        {stopError{ended: true, refused: map[kind]uint64{kindHandled: 2}}, true},
+		"both outcomes":        {stopError{ended: true, refused: map[kind]uint64{kindHandled: 1, kindRejected: 1}}, true},
+		"more than were lost":  {stopError{ended: true, refused: map[kind]uint64{kindHandled: 2, kindRejected: 1}}, false},
+		"nothing named":        {stopError{ended: true}, false},
+		"another kind":         {stopError{ended: true, refused: map[kind]uint64{kindBlocked: 1}}, false},
+		"outcomes and another": {stopError{ended: true, refused: map[kind]uint64{kindHandled: 1, kindBlocked: 1}}, false},
+		"still at work":        {stopError{refused: map[kind]uint64{kindHandled: 1}}, false},
+	} {
+		if got := onlyLostOutcomes(&test.end, 2); got != test.want {
+			t.Errorf("%s: %t, want %t", name, got, test.want)
+		}
+	}
 }

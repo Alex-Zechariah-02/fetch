@@ -3,6 +3,7 @@
 package guard
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -51,5 +52,29 @@ func TestBlockedRecordNamesTheList(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] || got[0] == got[1] {
 		t.Errorf("the records name %v, want %v", got, want)
+	}
+}
+
+// A client that leaves cannot take back the list, so its record is saved.
+func TestBlockedRecordOutlivesItsClient(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	log, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(log.close)
+	g := &Guard{api: "orders", log: log, blockedFile: settingsFile{path: filepath.Join(dir, BlockedFile)}}
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	for range 20 { // a wait that has ended wins only sometimes
+		w := httptest.NewRecorder()
+		g.Blocked(w, httptest.NewRequestWithContext(gone, http.MethodPut, "/blocked", strings.NewReader("[]")))
+		if w.Code != http.StatusNoContent {
+			t.Errorf("replacing the list: %d", w.Code)
+		}
+	}
+	if n := count(fileRecords(t, log.path), kindBlocked); n != 20 {
+		t.Errorf("%d records, want one for each of the 20 lists", n)
 	}
 }

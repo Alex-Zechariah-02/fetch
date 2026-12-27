@@ -4,7 +4,6 @@
 package guard
 
 import (
-	"errors"
 	"maps"
 	"net/http"
 	"os"
@@ -16,7 +15,9 @@ import (
 
 // stop ends the run and compares its log with the answers that it gave.
 func (m *decisionMachine) stop(t *rapid.T) {
-	stopped := m.guard.Close()
+	if err := m.guard.Close(); err != nil {
+		t.Fatal(err)
+	}
 	active := filepath.Join(m.dir, LogFile("orders"))
 	file, err := readLogFile(active)
 	if err != nil {
@@ -43,11 +44,8 @@ func (m *decisionMachine) stop(t *rapid.T) {
 			m.recorded(t, r)
 		}
 	}
-	// Only a replaced list whose client left can lack its record, and the stop says so.
-	missing := uint64(len(m.replaced) - len(replaced)) // #nosec G115 -- recordedAll refuses more records than lists
-	var end *stopError
-	if named := errors.As(stopped, &end); named != (missing > 0) || named && (end.late || end.unsaved > 0 || end.cause != nil || len(end.refused) != 1 || end.refused[kindBlocked] != missing) {
-		t.Fatalf("the stop = %v, with %d lists that have no record", stopped, missing)
+	if len(replaced) != len(m.replaced) {
+		t.Fatalf("%d records of %d replaced lists", len(replaced), len(m.replaced))
 	}
 	for id, left := range m.records {
 		if len(left) > 0 {

@@ -247,7 +247,7 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	// unlogged. A timed-out admission was withdrawn, or is written and
 	// superseded by this refusal of the same request.
 	if err := c.log.commit(r.Context(), &c.record); err != nil {
-		c.admitted = errors.Is(err, errLogTaken)
+		c.admitted = errors.Is(err, errLogTaken) || errors.Is(err, errLogSaved)
 		reason := "log_unavailable"
 		if errors.Is(err, errLogTimeout) {
 			reason = "log_timeout"

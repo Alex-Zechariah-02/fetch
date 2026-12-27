@@ -28,14 +28,25 @@ const overrun = 2
 // be reopened, the file is replaced (recover.go).
 func (l *securityLog) keepActive(err error) error {
 	if l.size >= overrun*l.limit {
-		return l.fail(err)
+		l.recordFailure(err)
+		return errLogSaved
 	}
 	// A full folder (refuse) left the active file open; nothing to reopen.
 	if errors.Is(err, errFolderFull) {
 		return nil
 	}
-	if reopenErr := l.open(); reopenErr != nil {
-		return l.fail(errors.Join(err, reopenErr))
+	if _, statErr := os.Lstat(l.path); errors.Is(statErr, fs.ErrNotExist) {
+		l.activeInfo = nil
+	}
+	// Without a file of its own at the path, the log makes a new one there and
+	// never goes on in a file that is not its own.
+	goOn := l.open
+	if l.activeInfo == nil {
+		goOn = l.create
+	}
+	if openErr := goOn(); openErr != nil {
+		l.recordFailure(errors.Join(err, openErr))
+		return errLogSaved
 	}
 	if l.moveHealth(healthWriting, healthRotating) {
 		fmt.Fprintf(os.Stderr, "security log rotation failed; writing continues to %s and the rotation is retried: %v\n", l.path, err)
@@ -43,13 +54,18 @@ func (l *securityLog) keepActive(err error) error {
 	return nil
 }
 
-// open continues the active file at its logical end, creating it private to
-// this user; a zero tail a stopped process left is overwritten in place.
+// open continues the active file at its logical end; a zero tail a stopped
+// process left is overwritten in place. The first open takes the file it finds or
+// creates it private to this user, a later one only the file the log had open.
 func (l *securityLog) open() error {
 	if err := l.checkOwner(); err != nil {
 		return err
 	}
-	file, err := l.openFile(l.path, os.O_CREATE|os.O_RDWR, 0o600)
+	flag := os.O_RDWR
+	if l.activeInfo == nil {
+		flag |= os.O_CREATE
+	}
+	file, err := l.openFile(l.path, flag, 0o600)
 	if err != nil {
 		return err
 	}
@@ -61,6 +77,9 @@ func (l *securityLog) open() error {
 	info, err := file.Stat()
 	if err != nil {
 		return errors.Join(err, file.Close())
+	}
+	if l.activeInfo != nil && !os.SameFile(l.activeInfo, info) {
+		return errors.Join(fmt.Errorf("%s changed before it could be opened again", l.path), file.Close())
 	}
 	end, err := logicalEnd(file)
 	if err != nil {

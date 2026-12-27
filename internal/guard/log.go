@@ -74,6 +74,8 @@ var (
 	errLogTimeout = fmt.Errorf("%w: wait timed out", errLogFailed)
 	// errLogTaken is errLogTimeout for a record that the writer already had.
 	errLogTaken = fmt.Errorf("%w with the record in the writer", errLogTimeout)
+	// errLogSaved refuses a batch that is saved, because no file is left for the next.
+	errLogSaved = fmt.Errorf("%w after the record was saved", errLogFailed)
 	// errSettled refuses an eviction for a write failure that the log has
 	// recovered from since the file was picked.
 	errSettled = errors.New("the log recovered before the eviction")

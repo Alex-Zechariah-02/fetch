@@ -123,9 +123,10 @@ type settingsFile struct {
 }
 
 // replace puts data in the file, calls enforce, syncs the folder and calls
-// note, one replacement at a time, so the file and what is in force agree. It
-// stops at the first error. An error after enforce leaves the new data in the
-// file and in force, and the replacement can be repeated.
+// note, one replacement at a time, so the file and what is in force agree. What
+// is in force is noted whatever follows: the sync fails, or ctx ends. An error
+// after enforce leaves the new data in the file and in force, and the
+// replacement can be repeated.
 func (f *settingsFile) replace(ctx context.Context, data []byte, enforce func(), note func(context.Context) error) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -133,10 +134,8 @@ func (f *settingsFile) replace(ctx context.Context, data []byte, enforce func(),
 		return err
 	}
 	enforce()
-	if err := securitylog.SyncDir(filepath.Dir(f.path)); err != nil {
-		return err
-	}
-	return note(ctx)
+	synced := securitylog.SyncDir(filepath.Dir(f.path))
+	return errors.Join(synced, note(context.WithoutCancel(ctx)))
 }
 
 // write replaces the file with data: a private temporary file in the same

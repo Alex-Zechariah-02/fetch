@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -53,9 +54,9 @@ func TestCloseFinishesAnEviction(t *testing.T) {
 		}
 		rs := records(t, dir)
 		// A stop after the copy and before its receipt leaves a rotated file in both
-		// folders, so each record counts once, by its number.
+		// folders, so a record can be read twice, the same in every field.
 		slices.SortStableFunc(rs, func(a, b record) int { return cmp.Compare(a.Seq, b.Seq) })
-		rs = slices.CompactFunc(rs, func(a, b record) bool { return a.Seq == b.Seq })
+		rs = slices.CompactFunc(rs, func(a, b record) bool { return reflect.DeepEqual(a, b) })
 		names := map[string]bool{}
 		for _, r := range rs {
 			if r.Kind == kindArchived || r.Kind == kindEvicted {
