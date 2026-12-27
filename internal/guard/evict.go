@@ -180,10 +180,10 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 	if err := securitylog.Unchanged(before, now); err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
-	fails := r.log.spaceFails.Load()
 	if err := root.Remove(f.Name); err != nil {
 		return err
 	}
+	fails := r.log.spaceFails.Load()
 	r.spaceSeen = seen
 	if answers != 0 {
 		r.spaceSeen = max(r.spaceSeen, fails)

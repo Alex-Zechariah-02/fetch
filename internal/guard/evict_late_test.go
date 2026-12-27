@@ -104,3 +104,26 @@ func TestSpaceFailuresShareOneDeletion(t *testing.T) {
 		t.Fatalf("spaceSeen after second eviction = %d, want 4", r.spaceSeen)
 	}
 }
+
+func TestFailedEvictionSettlesNoSpaceFailures(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	l, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), logSettings(Storage{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.close)
+	if !l.archive.halt(haltWait) {
+		t.Fatal(errArchiverBusy)
+	}
+	missing := securitylog.RotatedName(l.path, time.Unix(100, 0))
+	l.spaceFails.Store(2)
+	r := &archiver{live: dir, log: l}
+	f := securitylog.File{Name: filepath.Base(missing), Dir: dir, Bytes: 3}
+	if err := r.evict(t.Context(), f, reasonPressure, 1); err == nil {
+		t.Fatal("evict on missing file succeeded, want error")
+	}
+	if r.spaceSeen != 0 {
+		t.Fatalf("spaceSeen after failed eviction = %d, want 0", r.spaceSeen)
+	}
+}
