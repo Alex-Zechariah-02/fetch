@@ -17,7 +17,7 @@ func TestArchiveFailureNamesItsCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newArchiver(newLog(filepath.Join(dir, LogFile("orders")), logSettings(Storage{})), Storage{Archive: blocked})
-	cause := r.probe()
+	cause := r.probe(t.Context())
 	if cause == nil {
 		t.Fatal("a file passed the probe of an archive folder")
 	}

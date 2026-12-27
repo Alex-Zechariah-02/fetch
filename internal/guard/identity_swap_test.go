@@ -116,7 +116,7 @@ func TestEvictionStaysOffAnotherDisk(t *testing.T) {
 	t.Parallel()
 	const name = "orders-security.log.2" + securitylog.PackedSuffix
 	r, real, swap, other := linked(t, name)
-	files, err := r.listed()
+	files, err := r.listed(t.Context())
 	if err != nil || len(files) != 1 || files[0].Name != name {
 		t.Fatalf("listed %v (%v), want %s", files, err, name)
 	}

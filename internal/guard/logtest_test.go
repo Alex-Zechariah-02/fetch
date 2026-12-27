@@ -84,6 +84,17 @@ func records(t *testing.T, dir string) []record {
 	return all
 }
 
+// halt ends l's own archiver, so the test alone drives one.
+func halt(t *testing.T, l *securityLog) {
+	t.Helper()
+	l.archive.stop()
+	select {
+	case <-l.archive.ended():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the archiver did not end")
+	}
+}
+
 func count(rs []record, want kind) int {
 	n := 0
 	for _, r := range rs {

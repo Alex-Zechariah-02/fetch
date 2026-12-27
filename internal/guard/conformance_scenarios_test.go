@@ -67,14 +67,18 @@ func evictedBeforeUnlink(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A stop can come between a copy and the deletion of its source, so a copy alone
+	// is not archived yet.
 	waitUntil(t, "two archived files", func() bool {
-		files, err := securitylog.Scan(filepath.Join(dir, "archive"), securitylogtest.Active)
-		return err == nil && len(files) >= 2
+		copied, err := securitylog.Scan(filepath.Join(dir, "archive"), securitylogtest.Active)
+		waiting, liveErr := securitylog.Scan(dir, securitylogtest.Active)
+		done := slices.DeleteFunc(copied, func(f securitylog.File) bool {
+			return slices.ContainsFunc(waiting, func(w securitylog.File) bool { return w.Plain() == f.Plain() })
+		})
+		return err == nil && liveErr == nil && len(done) >= 2
 	})
-	if !l.archive.halt(haltWait) {
-		t.Fatal(errArchiverBusy)
-	}
-	files, err := rotatedFiles(l.path, filepath.Join(dir, "archive"))
+	halt(t, l)
+	files, err := rotatedFiles(t.Context(), l.path, filepath.Join(dir, "archive"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -75,15 +74,10 @@ type Guard struct {
 	blockedFile settingsFile
 	log         *securityLog
 	ids         identifiers
-	// refusals counts the refusals no control decides; summarising writes
-	// them once a minute until stop closes.
-	refusals   summary
-	stop       chan struct{}
-	stopped    chan struct{}
-	closing    sync.Once
-	closeError error
-	requests   sync.RWMutex
-	inFlight   atomic.Int64
+	// refusals counts the refusals no control decides; summarise writes them
+	// once a minute, and the log's shutdown the rest.
+	refusals summary
+	inFlight atomic.Int64
 	// overloads and capacity count refusals past maxInFlight and past a
 	// full rate table, for the control listener.
 	overloads, capacity atomic.Uint64
@@ -116,24 +110,22 @@ func New(ctx context.Context, cfg Config) (*Guard, error) {
 	if g.log, err = openStored(ctx, filepath.Join(cfg.Dir, LogFile(cfg.API)), cfg.Storage.withDefaults(cfg.Dir)); err != nil {
 		return nil, err
 	}
-	g.stop, g.stopped = make(chan struct{}), make(chan struct{})
-	go g.summarise(g.stop, g.stopped)
+	g.start()
 	return g, nil
 }
 
-// Close waits for guarded requests to finish, then closes the log and
-// returns the error of the final flush.
+// Close stops the guard: a new request is refused, those inside end and their
+// records are saved, then the log closes and its lock is released. It waits at most
+// CloseWait from the first call. After that it returns what is outstanding, and
+// the shutdown goes on. A later call returns the state of the same shutdown: nil
+// only when it ended completely and in time.
 func (g *Guard) Close() error {
-	g.closing.Do(func() {
-		g.requests.Lock()
-		close(g.stop)
-		g.requests.Unlock()
-		<-g.stopped
-		g.log.close()
-		g.closeError = g.log.closeError
-	})
-	return g.closeError
+	g.log.close()
+	return g.log.result()
 }
+
+// Idle is closed when Close was called and every guarded request has ended.
+func (g *Guard) Idle() <-chan struct{} { return g.log.producers.idle }
 
 // InternalPrefix is the path prefix of the calls between services.
 const InternalPrefix = "/internal/"
@@ -153,14 +145,11 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		g.requests.RLock()
-		defer g.requests.RUnlock()
-		select {
-		case <-g.stop:
+		if !g.log.producers.enter() {
 			answer(w, http.StatusServiceUnavailable, codeUnavailable)
 			return
-		default:
 		}
+		defer g.log.producers.leave()
 		g.serve(w, r, next)
 	})
 }
@@ -172,13 +161,15 @@ type check struct {
 	started time.Time
 	client  netip.Addr // invalid when the peer address did not parse
 	record  record
+	// admitted: the log can hold an admission of this request, so it is owed the refusal.
+	admitted bool
 }
 
 func (c *check) refuse(at stage, status int, reply code, reason string) {
 	c.record.Kind, c.record.Stage, c.record.Decision = kindRejected, at, decisionReject
 	c.record.Status, c.record.Error, c.record.Reason = status, reply.name, reason
 	c.record.DurationMS = float64(time.Since(c.started)) / float64(time.Millisecond)
-	c.log.note(&c.record)
+	c.log.hand(&c.record, c.admitted)
 	answer(c.w, status, reply)
 }
 
@@ -256,6 +247,7 @@ func (g *Guard) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	// unlogged. A timed-out admission was withdrawn, or is written and
 	// superseded by this refusal of the same request.
 	if err := c.log.commit(r.Context(), &c.record); err != nil {
+		c.admitted = errors.Is(err, errLogTaken)
 		reason := "log_unavailable"
 		if errors.Is(err, errLogTimeout) {
 			reason = "log_timeout"

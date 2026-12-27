@@ -127,7 +127,7 @@ func (r *archiver) decide(ctx context.Context, f securitylog.File, p *recorded, 
 			p.state = fileUnread
 		}
 	default:
-		if cause := r.fault(f, err); cause != nil {
+		if cause := r.fault(ctx, f, err); cause != nil {
 			return cause
 		}
 	}
@@ -143,7 +143,7 @@ func (p *recorded) report(f securitylog.File, cause error) {
 // fault returns the fault of a folder or a disk behind err, for which the pass must
 // end, or nil when it can go on without f: the folders list and take a write, or
 // only copies into the archive fail.
-func (r *archiver) fault(f securitylog.File, err error) error {
+func (r *archiver) fault(ctx context.Context, f securitylog.File, err error) error {
 	storing := errors.Is(err, errStore)
 	if errors.Is(err, securitylog.ErrAway) {
 		r.note(err)
@@ -157,7 +157,11 @@ func (r *archiver) fault(f securitylog.File, err error) error {
 		return nil
 	}
 	if r.usable.Load() {
-		if cause := r.probe(); cause != nil {
+		cause := r.probe(ctx)
+		if stop := ctx.Err(); stop != nil {
+			return stop
+		}
+		if cause != nil {
 			r.note(cause)
 			return cause
 		}

@@ -16,7 +16,7 @@ func TestReleaseStampsPauseBeforeReserveGoes(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orders-security.reserve")
 	for round := range 50 {
-		if err := securitylog.MakeReserve(path, 4096); err != nil {
+		if err := securitylog.MakeReserve(t.Context(), path, 4096); err != nil {
 			t.Fatal(err)
 		}
 		f := &reserveFile{path: path, label: "reserve"}

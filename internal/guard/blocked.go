@@ -77,8 +77,13 @@ func decodeBlocked(data []byte) ([]string, error) {
 // secret): the body is the new list, a JSON array of account IDs. The list
 // is written to the settings folder, then put in force, then recorded; a
 // replacement whose record cannot be written answers 503 with the list in
-// force, and repeating the PUT is safe.
+// force, and repeating the PUT is safe. A guard that stops changes nothing.
 func (g *Guard) Blocked(w http.ResponseWriter, r *http.Request) {
+	if !g.log.producers.enter() {
+		answer(w, http.StatusServiceUnavailable, codeUnavailable)
+		return
+	}
+	defer g.log.producers.leave()
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBlockedBytes))
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 		answer(w, http.StatusRequestEntityTooLarge, codeTooLarge)

@@ -37,6 +37,7 @@ func TestEvictionErrorNamesFile(t *testing.T) {
 // eviction record the closed log refuses, each on one line.
 func TestPassPrintsEachFailedEviction(t *testing.T) {
 	l, dir := archived(t, logSettings(Storage{ArchiveBytes: 1 << 30}))
+	waitUntil(t, "the first pass, which makes the archive folder", func() bool { return l.archive.free.Load() != nil })
 	l.close()
 	// Re-acquire ownership for the synthetic post-close pass() call so the test
 	// exercises the closed-writer eviction refusal rather than the released-owner guard.
@@ -51,17 +52,17 @@ func TestPassPrintsEachFailedEviction(t *testing.T) {
 	if err := os.WriteFile(src, []byte(securitylogtest.Packed().Content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pack(src, archive, 1<<30); err != nil {
+	if _, err := pack(t.Context(), src, archive, 1<<30); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(archive, "orders-security-2026-01-01T00-00-00.000.log.gz"), []byte("not gzip"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	files, err := rotatedFiles(l.path, archive)
+	files, err := rotatedFiles(t.Context(), l.path, archive)
 	if err != nil || len(files) != 2 {
 		t.Fatalf("rotated files %v, error %v; want 2", files, err)
 	}
-	_, unreadable := stored(opened(t, archive), files[0])
+	_, unreadable := stored(t.Context(), opened(t, archive), files[0])
 	refused := l.archive.evict(t.Context(), files[1], "archive_budget", 0)
 	if unreadable == nil || refused == nil {
 		t.Fatalf("unreadable file: %v, refused record: %v; want two errors", unreadable, refused)

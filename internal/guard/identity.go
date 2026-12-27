@@ -5,6 +5,7 @@
 package guard
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 
@@ -24,13 +25,14 @@ func archiveOf(active, dir string) *securitylog.Archive {
 	return &securitylog.Archive{Dir: dir, Link: stem + identitySuffix, Mark: identityFile}
 }
 
-// lister lists a log's rotated files, those of archive ("" for none) included.
-type lister func(active, archive string) ([]securitylog.File, error)
+// lister lists a log's rotated files, those of archive ("" for none) included, until
+// ctx ends.
+type lister func(ctx context.Context, active, archive string) ([]securitylog.File, error)
 
 // whole lists the log's files with list, or fails unless the archive is the
 // log's own before and after the listing: its disk can go, or come back,
 // meanwhile.
-func (r *archiver) whole(list lister) ([]securitylog.File, error) {
+func (r *archiver) whole(ctx context.Context, list lister) ([]securitylog.File, error) {
 	if err := r.own.Check(); err != nil {
 		return nil, err
 	}
@@ -42,7 +44,7 @@ func (r *archiver) whole(list lister) ([]securitylog.File, error) {
 	if same {
 		archive = ""
 	}
-	files, err := list(r.log.path, archive)
+	files, err := list(ctx, r.log.path, archive)
 	if err != nil {
 		return nil, err
 	}

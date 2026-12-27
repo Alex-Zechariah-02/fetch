@@ -49,8 +49,7 @@ func takeSummary(g *Guard) (record, bool) {
 // A second Close neither panics nor blocks; the first writes the last summary.
 func TestGuardCloseIsIdempotent(t *testing.T) {
 	g, path := testGuard(t)
-	g.stop, g.stopped = make(chan struct{}), make(chan struct{})
-	go g.summarise(g.stop, g.stopped)
+	g.start()
 	g.refusals.count("ingress", "192.0.2.7")
 	g.Close()
 	g.Close()

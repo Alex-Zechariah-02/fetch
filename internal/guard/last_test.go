@@ -98,7 +98,7 @@ func TestCopySparesALateFile(t *testing.T) {
 			src := filepath.Join(live, "orders-security.log.1")
 			root, target := opened(t, archive), "orders-security.log.1"+securitylog.PackedSuffix
 			if held {
-				if _, err := packInto(src, root, unboundedArchive); err != nil {
+				if _, err := packInto(t.Context(), src, root, unboundedArchive); err != nil {
 					t.Fatal(err)
 				}
 			}

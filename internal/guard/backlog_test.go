@@ -18,7 +18,7 @@ func TestMeasureCountsPackedBacklogAndArchivedBytes(t *testing.T) {
 	writeRotation(t, live, plain)
 	src := filepath.Join(live, plain)
 	for _, dir := range []string{live, archive} {
-		if _, err := pack(src, dir, unboundedArchive); err != nil {
+		if _, err := pack(t.Context(), src, dir, unboundedArchive); err != nil {
 			t.Fatal(err)
 		}
 	}

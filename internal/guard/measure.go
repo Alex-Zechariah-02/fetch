@@ -57,7 +57,7 @@ func (r *archiver) measure(readDisk func(string) (securitylog.Space, error)) err
 	if r.live == r.dir {
 		return r.measureArchive()
 	}
-	files, err := rotatedFiles(r.log.path, "")
+	files, err := liveFiles(r.log.path)
 	if err != nil {
 		return err
 	}

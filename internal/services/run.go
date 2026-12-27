@@ -108,15 +108,42 @@ func Bind(s *Service, listen, control string, ingress Ingress) (*Bound, error) {
 	return b, nil
 }
 
-// close stops s's background work and closes its security log; later calls
-// do nothing.
+var errWorkers = fmt.Errorf("the background work did not end within %v", guard.CloseWait)
+
+// close closes s's security log and stops its background work, both within
+// guard.CloseWait; later calls do nothing. The work goes on until the last guarded
+// request has ended: a request can still leave it a release to retry.
 func (s *Service) close() {
 	s.closing.Do(func() {
-		if closer, ok := s.data.(interface{ close() }); ok {
-			closer.close()
+		limit := time.NewTimer(guard.CloseWait)
+		defer limit.Stop()
+		logged, stopped := make(chan error, 1), make(chan struct{})
+		go func() {
+			if s.guard == nil {
+				logged <- nil
+				return
+			}
+			logged <- s.guard.Close()
+		}()
+		go func() {
+			defer close(stopped)
+			if s.guard != nil {
+				<-s.guard.Idle()
+			}
+			if closer, ok := s.data.(interface{ close() }); ok {
+				closer.close()
+			}
+		}()
+		s.closeError = <-logged
+		select {
+		case <-stopped:
+			return
+		default:
 		}
-		if s.guard != nil {
-			s.closeError = s.guard.Close()
+		select {
+		case <-stopped:
+		case <-limit.C:
+			s.closeError = errors.Join(s.closeError, errWorkers)
 		}
 	})
 }
@@ -146,7 +173,7 @@ func NewServer(handler http.Handler, write time.Duration) *http.Server {
 }
 
 // Run serves s on the listeners of b until ctx ends, then shuts them down
-// together. It closes b in every case and reports any security log flush error.
+// together. It closes b in every case and reports an incomplete stop.
 func Run(ctx context.Context, s *Service, b *Bound, secret []byte) (result error) {
 	defer func() {
 		s.close()

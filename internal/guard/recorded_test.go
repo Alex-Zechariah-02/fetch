@@ -52,11 +52,11 @@ func pin(t *testing.T, path string) (free func()) {
 func pinned(t *testing.T) (r *archiver, first securitylog.File, free func()) {
 	t.Helper()
 	l, r := fullLog(t)
-	files, err := rotatedFiles(l.path, "")
+	files, err := rotatedFiles(t.Context(), l.path, "")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("the full log's rotated files: %v (%v), want some", files, err)
 	}
-	if err := r.probe(); err != nil {
+	if err := r.probe(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	first = files[0]
@@ -129,7 +129,7 @@ func TestUndeletableFileGetsOneReceipt(t *testing.T) {
 // receipts counts the receipts of f in every file of the log but f itself.
 func (r *archiver) receipts(t *testing.T, f securitylog.File) (n int) {
 	t.Helper()
-	files, err := rotatedFiles(r.log.path, r.dir)
+	files, err := rotatedFiles(t.Context(), r.log.path, r.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestDeletionOfAMovedFileNeedsItsBytes(t *testing.T) {
 			r, s := owned(t)
 			writeRotation(t, r.live, "orders-security.log.1")
 			plain := filepath.Join(r.live, "orders-security.log.1")
-			e, err := pack(plain, r.live, unboundedArchive)
+			e, err := pack(t.Context(), plain, r.live, unboundedArchive)
 			if err != nil {
 				t.Fatal(err)
 			}

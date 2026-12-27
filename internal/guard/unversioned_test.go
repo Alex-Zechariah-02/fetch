@@ -137,7 +137,7 @@ func TestUnversionedLogStaysReadable(t *testing.T) {
 				if got := kindsOf(lines); !slices.Equal(got, tc.active) || (rest != "") != tc.torn {
 					t.Errorf("the active file has %q and ends with %q, want %q and a cut record %t", got, rest, tc.active, tc.torn)
 				}
-				got, err := describe(path)
+				got, err := describe(t.Context(), path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -153,8 +153,8 @@ func TestUnversionedLogStaysReadable(t *testing.T) {
 				}
 				admitErr := admit(l, "GET")
 				l.close()
-				if admitErr != nil || l.closeError != nil {
-					t.Fatalf("admission %v, close %v", admitErr, l.closeError)
+				if admitErr != nil || l.result() != nil {
+					t.Fatalf("admission %v, close %v", admitErr, l.result())
 				}
 				if tc.torn {
 					old += "\n"
@@ -172,7 +172,7 @@ func TestUnversionedLogStaysReadable(t *testing.T) {
 // when want is empty.
 func checkRotated(t *testing.T, dir string, want []kind) {
 	t.Helper()
-	files, err := rotatedFiles(filepath.Join(dir, LogFile("orders")), filepath.Join(dir, "archive"))
+	files, err := rotatedFiles(t.Context(), filepath.Join(dir, LogFile("orders")), filepath.Join(dir, "archive"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,8 @@ func checkRotated(t *testing.T, dir string, want []kind) {
 		t.Fatalf("the rotated files are %+v, want one: %t", files, len(want) > 0)
 	}
 	for _, f := range files {
-		read, data := describe, []byte(readText(t, f.Path()))
+		read := func(path string) (record, error) { return describe(t.Context(), path) }
+		data := []byte(readText(t, f.Path()))
 		if f.Packed {
 			read = header
 			zr, err := gzip.NewReader(bytes.NewReader(data))

@@ -44,7 +44,7 @@ func TestRotatedFilesPrefersLivePackedCopies(t *testing.T) {
 		writeRotation(t, live, name)
 		writeRotation(t, archive, name)
 	}
-	files, err := rotatedFiles(filepath.Join(live, LogFile("orders")), archive)
+	files, err := rotatedFiles(t.Context(), filepath.Join(live, LogFile("orders")), archive)
 	if err != nil || len(files) != 24 {
 		t.Fatalf("listed %d distinct rotations, want 24: %v", len(files), err)
 	}

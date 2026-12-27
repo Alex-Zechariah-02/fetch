@@ -25,7 +25,7 @@ type faulty struct {
 // pack compresses the file in the log folder, as while the archive was away.
 func (f *faulty) pack() {
 	f.Helper()
-	e, err := pack(f.file.Path(), f.r.live, unboundedArchive)
+	e, err := pack(f.Context(), f.file.Path(), f.r.live, unboundedArchive)
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func (f *faulty) pack() {
 // store gives the archive a copy of the file and no receipt, as before a crash.
 func (f *faulty) store() {
 	f.Helper()
-	if _, copied, err := f.r.deliver(f.file); err != nil || !copied {
+	if _, copied, err := f.r.deliver(f.Context(), f.file); err != nil || !copied {
 		f.Fatalf("storing the copy: %t (%v)", copied, err)
 	}
 }
@@ -214,8 +214,9 @@ func TestRefusedReceiptEndsThePass(t *testing.T) {
 	for _, name := range names {
 		writeRotation(t, r.live, name)
 	}
-	log := r.log
-	r.log = &securityLog{path: log.path, limit: log.limit, closed: true}
+	log, ended := r.log, make(chan struct{})
+	close(ended)
+	r.log = &securityLog{path: log.path, limit: log.limit, done: ended}
 	for _, f := range []securitylog.File{{Name: names[0], Dir: r.live}} {
 		if err := r.archive(t.Context(), f); !errors.Is(err, errReceipt) {
 			t.Errorf("archiving into a closed log: %v, want %v", err, errReceipt)

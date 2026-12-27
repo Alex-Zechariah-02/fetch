@@ -104,7 +104,7 @@ func TestDamagedOriginalKeepsTheCopy(t *testing.T) {
 			r, s := owned(t)
 			plain := securitylog.File{Name: "orders-security.log.1", Dir: r.live}
 			writeRotation(t, r.live, plain.Name)
-			if _, err := pack(plain.Path(), r.live, unboundedArchive); err != nil {
+			if _, err := pack(t.Context(), plain.Path(), r.live, unboundedArchive); err != nil {
 				t.Fatal(err)
 			}
 			remove(t, plain.Path())

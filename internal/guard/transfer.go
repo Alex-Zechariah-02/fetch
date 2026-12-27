@@ -3,6 +3,7 @@
 package guard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -26,7 +27,7 @@ var errDamaged = errors.New("the file is damaged")
 // deliver copies f into the archive folder, which stays open meanwhile: another
 // disk at its path gets nothing. copied is false without an error when the
 // archive folder is the log folder, which holds f already.
-func (r *archiver) deliver(f securitylog.File) (e placed, copied bool, err error) {
+func (r *archiver) deliver(ctx context.Context, f securitylog.File) (e placed, copied bool, err error) {
 	root, err := r.own.Open()
 	if err != nil {
 		return placed{}, false, err
@@ -39,7 +40,7 @@ func (r *archiver) deliver(f securitylog.File) (e placed, copied bool, err error
 	if err != nil || same {
 		return placed{}, false, err
 	}
-	e, err = r.store(f, root)
+	e, err = r.store(ctx, f, root)
 	if err == nil {
 		// A copy in a folder that is no longer the archive does not count.
 		err = r.own.Check()
@@ -53,7 +54,7 @@ type placed struct {
 	file os.FileInfo
 }
 
-func (r *archiver) store(f securitylog.File, root *os.Root) (placed, error) {
+func (r *archiver) store(ctx context.Context, f securitylog.File, root *os.Root) (placed, error) {
 	if err := deletable(f); err != nil {
 		return placed{}, err
 	}
@@ -66,9 +67,9 @@ func (r *archiver) store(f securitylog.File, root *os.Root) (placed, error) {
 	var e placed
 	switch {
 	case f.Packed && f.Bytes <= room:
-		e, err = place(f, root)
+		e, err = place(ctx, f, root)
 	case !f.Packed && room > 0:
-		e, err = packInto(f.Path(), root, room)
+		e, err = packInto(ctx, f.Path(), root, room)
 	default:
 		return placed{}, errArchiveFull
 	}
@@ -122,7 +123,8 @@ func archiveSize(root *os.Root, name string) (int64, error) {
 
 // place copies a compressed file into root and returns the description in its
 // header, which the copy must match: the bytes under a good header may be damaged.
-func place(f securitylog.File, root *os.Root) (placed, error) {
+// When ctx ends before the copy has its name, it leaves none.
+func place(ctx context.Context, f securitylog.File, root *os.Root) (placed, error) {
 	e, err := header(f.Path())
 	if err != nil {
 		return placed{}, unreadable(err)
@@ -136,9 +138,12 @@ func place(f securitylog.File, root *os.Root) (placed, error) {
 		return placed{}, err
 	}
 	temporary := filepath.Base(out.Name())
-	err = copyFile(f.Path(), out)
+	err = copyFile(ctx, f.Path(), out)
 	if err == nil {
 		err = intact(root, temporary, e)
+	}
+	if err == nil {
+		err = ctx.Err()
 	}
 	var file os.FileInfo
 	if err == nil {
@@ -178,7 +183,7 @@ func intact(root *os.Root, name string, r record) error {
 }
 
 // copyFile writes the content of src to out, synced, and closes out.
-func copyFile(src string, out *os.File) (err error) {
+func copyFile(ctx context.Context, src string, out *os.File) (err error) {
 	defer func() { err = errors.Join(err, out.Close()) }()
 	// #nosec G304 -- a file in the configured security log folder
 	in, err := os.Open(src)
@@ -186,8 +191,8 @@ func copyFile(src string, out *os.File) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, in.Close()) }()
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := io.Copy(out, stoppable{ctx, in}); err != nil {
 		return err
 	}
-	return out.Sync()
+	return errors.Join(out.Sync(), ctx.Err())
 }

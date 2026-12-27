@@ -49,12 +49,12 @@ func TestCloseReportsWhatAStalledDiskHolds(t *testing.T) {
 		}
 		started := time.Now()
 		l.close()
-		if took := time.Since(started); took != flushWait {
-			t.Errorf("close took %v, want %v", took, flushWait)
+		if took := time.Since(started); took != CloseWait {
+			t.Errorf("close took %v, want %v", took, CloseWait)
 		}
-		var unsaved *unsavedError
-		if !errors.As(l.closeError, &unsaved) || unsaved.records != 3 {
-			t.Errorf("close reported %v, want 3 records not confirmed saved", l.closeError)
+		var left *stopError
+		if !errors.As(l.result(), &left) || left.unsaved != 3 || left.waiting != stepRecords {
+			t.Errorf("close reported %v, want 3 records not confirmed saved", l.result())
 		}
 		if other, ownErr := securitylog.Own(l.path); !errors.Is(ownErr, securitylog.ErrHeld) {
 			if other != nil {
@@ -65,8 +65,7 @@ func TestCloseReportsWhatAStalledDiskHolds(t *testing.T) {
 			t.Errorf("Own while writer stalled = %v, want ErrHeld", ownErr)
 		}
 		close(stalled)
-		<-l.done
-		<-l.releasedDone()
+		<-l.ended
 		owner, ownErr := securitylog.Own(l.path)
 		if ownErr != nil {
 			t.Fatalf("Own after stalled writer finished = %v, want nil", ownErr)
@@ -91,11 +90,16 @@ func TestCloseSavesRecordsBesideAStalledArchiver(t *testing.T) {
 		l.note(&record{Kind: kindHandled})
 		started := time.Now()
 		l.close()
-		if took := time.Since(started); took != haltWait {
-			t.Errorf("close took %v, want %v", took, haltWait)
+		if took := time.Since(started); took != CloseWait {
+			t.Errorf("close took %v, want %v", took, CloseWait)
 		}
-		if !errors.Is(l.closeError, errArchiverBusy) {
-			t.Errorf("close reported %v, want %v", l.closeError, errArchiverBusy)
+		var left *stopError
+		if !errors.As(l.result(), &left) || left.waiting != stepArchiver || !left.archiving || left.unsaved != 0 {
+			t.Errorf("close reported %v, want the archiver at work and every record saved", l.result())
+		}
+		// The writer still takes the record that the archiver's deletion waits for.
+		if err := l.commitReceipt(t.Context(), record{Kind: kindArchived}); err != nil {
+			t.Errorf("a receipt during the stop: %v", err)
 		}
 		if other, err := securitylog.Own(l.path); !errors.Is(err, securitylog.ErrHeld) {
 			if other != nil {
@@ -109,7 +113,7 @@ func TestCloseSavesRecordsBesideAStalledArchiver(t *testing.T) {
 			t.Errorf("%d records saved, want 1", saved)
 		}
 		close(l.archive.done)
-		<-l.releasedDone()
+		<-l.ended
 		owner, ownErr := securitylog.Own(l.path)
 		if ownErr != nil {
 			t.Fatalf("Own after stalled archiver finished = %v, want nil", ownErr)

@@ -127,7 +127,7 @@ func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 	if err := os.WriteFile(path, []byte("invalid archive metadata"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	files, err := rotatedFiles(l.path, "")
+	files, err := rotatedFiles(t.Context(), l.path, "")
 	if err != nil || len(files) != 1 || !files[0].Packed {
 		t.Fatalf("rotated files %v, error %v", files, err)
 	}
@@ -155,7 +155,7 @@ func TestMakeReserveNeverTruncatesInPlace(t *testing.T) {
 	if err := os.Link(victim, reserve+".tmp"); err != nil {
 		t.Fatal(err)
 	}
-	if err := securitylog.MakeReserve(reserve, 4096); err != nil {
+	if err := securitylog.MakeReserve(t.Context(), reserve, 4096); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(victim)

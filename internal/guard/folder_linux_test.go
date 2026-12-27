@@ -48,9 +48,7 @@ func TestRefuseModeKeepsActiveFileWhenFolderUnlisted(t *testing.T) {
 func TestArchivePassReportsUnlistedFolder(t *testing.T) {
 	l, dir := archived(t, small(Storage{ArchiveBytes: 1 << 30}))
 	defer l.close()
-	if !l.archive.halt(haltWait) {
-		t.Fatal(errArchiverBusy)
-	}
+	halt(t, l)
 	if err := os.Chmod(dir, 0o300); err != nil {
 		t.Fatal(err)
 	}

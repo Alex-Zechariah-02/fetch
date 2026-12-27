@@ -25,7 +25,7 @@ func (r *archiver) trim(ctx context.Context) error {
 	var files []securitylog.File
 	var listErr error
 	active, ok := r.log.written.steady(func() {
-		files, listErr = r.listed()
+		files, listErr = r.listed(ctx)
 	})
 	if listErr != nil {
 		return fmt.Errorf("security log files not listed for eviction yet: %w", listErr)
@@ -151,7 +151,10 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 	if err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
-	e, err := stored(root, f)
+	e, err := stored(ctx, root, f)
+	if stop := ctx.Err(); stop != nil {
+		return stop
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
@@ -163,6 +166,9 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 			return err
 		}
 		where = targetArchive
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	e.Kind, e.API, e.File, e.Bytes, e.Reason, e.Target = kindEvicted, r.log.api(), f.Plain(), f.Bytes, reason, where
 	// Only a pick that answers a refused write raises the count.
@@ -170,7 +176,7 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 	if seen > r.spaceSeen {
 		answers = seen
 	}
-	// Not cancelled by halt: a record the writer already took is written,
+	// Not cancelled by a stop: a record the writer already took is written,
 	// so the deletion it announces must follow.
 	if err := r.log.commitEviction(context.WithoutCancel(ctx), &e, answers); err != nil {
 		return err

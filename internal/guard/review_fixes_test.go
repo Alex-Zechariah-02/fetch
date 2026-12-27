@@ -82,9 +82,7 @@ func TestArchiveReleaseChecksOwnerBeforeRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.close)
-	if !l.archive.halt(haltWait) {
-		t.Fatal(errArchiverBusy)
-	}
+	halt(t, l)
 	rot := securitylog.RotatedName(l.path, time.Now().UTC().Add(-time.Minute))
 	content := []byte("{\"seq\":1,\"time\":\"2026-12-27T00:00:00Z\",\"kind\":\"request.handled\"}\n")
 	if err := os.WriteFile(rot, content, 0o600); err != nil {
@@ -93,7 +91,7 @@ func TestArchiveReleaseChecksOwnerBeforeRemove(t *testing.T) {
 	if err := os.MkdirAll(archive, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	placedCopy, err := pack(rot, archive, unboundedArchive)
+	placedCopy, err := pack(t.Context(), rot, archive, unboundedArchive)
 	if err != nil {
 		t.Fatal(err)
 	}

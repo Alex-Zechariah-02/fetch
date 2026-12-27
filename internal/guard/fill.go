@@ -50,7 +50,7 @@ func (l *securityLog) persist(data []byte) error {
 		}
 		return err
 	}
-	if err := l.sync(); err != nil {
+	if err := l.syncFile(l.file); err != nil {
 		return syncError{err}
 	}
 	l.size = end
@@ -59,13 +59,13 @@ func (l *securityLog) persist(data []byte) error {
 	return nil
 }
 
-// sync flushes the active file: fdatasync for a zero-filled file, whose
+// syncActive flushes the active file: fdatasync for a zero-filled file, whose
 // record writes change no size, else fsync, as an append needs.
-func (l *securityLog) sync() error {
+func syncActive(file *os.File) error {
 	if prefill {
-		return securitylog.SyncData(l.file)
+		return securitylog.SyncData(file)
 	}
-	return l.file.Sync()
+	return file.Sync()
 }
 
 // reserve zero-fills the file up to the fillStep boundary past need, but not
@@ -125,10 +125,14 @@ func (l *securityLog) measured(err error) error {
 }
 
 // trim truncates the active file to its logical end and syncs the new size,
-// so a rotated or closed file holds no zero tail.
+// so a rotated or closed file holds no zero tail. Past that end of a log that
+// lost its lock the next owner has its records.
 func (l *securityLog) trim() error {
 	if l.filled <= l.size {
 		return nil
+	}
+	if err := l.checkOwner(); err != nil {
+		return err
 	}
 	if err := l.file.Truncate(l.size); err != nil {
 		return err

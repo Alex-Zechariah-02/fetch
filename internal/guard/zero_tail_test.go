@@ -43,7 +43,7 @@ func TestPackStopsAtLastRecord(t *testing.T) {
 	if err := os.WriteFile(src, append([]byte(line), make([]byte, 4096)...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r, err := pack(src, archive, unboundedArchive)
+	r, err := pack(t.Context(), src, archive, unboundedArchive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestPackedTimesFollowRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := t.TempDir()
-	if _, err := pack(src, archive, unboundedArchive); err != nil {
+	if _, err := pack(t.Context(), src, archive, unboundedArchive); err != nil {
 		t.Fatal(err)
 	}
 	h, err := header(filepath.Join(archive, filepath.Base(src)+securitylog.PackedSuffix))

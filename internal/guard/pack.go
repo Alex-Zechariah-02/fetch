@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -23,10 +24,23 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
+// stoppable reads from its reader until ctx ends.
+type stoppable struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (s stoppable) Read(p []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.Reader.Read(p)
+}
+
 // describe reads the records of a plain file once: their size, SHA-256 and
 // the times of the first and last. A zero tail that a failed write left in a
 // replaced file is no part of them.
-func describe(path string) (r record, err error) {
+func describe(ctx context.Context, path string) (r record, err error) {
 	// #nosec G304 -- a file in the configured security log folder
 	file, err := os.Open(path)
 	if err != nil {
@@ -35,17 +49,17 @@ func describe(path string) (r record, err error) {
 	defer func() {
 		err = errors.Join(err, file.Close())
 	}()
-	return describeRecords(file)
+	return describeRecords(ctx, file)
 }
 
 // describeRecords is describe for the open file.
-func describeRecords(file *os.File) (r record, err error) {
+func describeRecords(ctx context.Context, file *os.File) (r record, err error) {
 	end, err := logicalEnd(file)
 	if err != nil {
 		return record{}, err
 	}
 	sum := sha256.New()
-	reader := bufio.NewReaderSize(io.TeeReader(io.NewSectionReader(file, 0, end), sum), 64<<10)
+	reader := bufio.NewReaderSize(io.TeeReader(stoppable{ctx, io.NewSectionReader(file, 0, end)}, sum), 64<<10)
 	for {
 		line, err := reader.ReadSlice('\n')
 		r.Bytes += int64(len(line))
@@ -78,20 +92,24 @@ func lineTime(line []byte) (time.Time, bool) {
 }
 
 // pack is packInto for the folder dir.
-func pack(src, dir string, room int64) (e placed, err error) {
+func pack(ctx context.Context, src, dir string, room int64) (e placed, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return placed{}, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	return packInto(src, root, room)
+	return packInto(ctx, src, root, room)
 }
 
 // packInto publishes the file src compressed in root only when its stored size
 // fits room. It replaces a copy there only when the new one holds what its header
-// says: the second reading of src may differ from the first.
-func packInto(src string, root *os.Root, room int64) (placed, error) {
-	r, err := describe(src)
+// says: the second reading of src may differ from the first. When ctx ends before
+// the copy has its name, it leaves none.
+func packInto(ctx context.Context, src string, root *os.Root, room int64) (placed, error) {
+	r, err := describe(ctx, src)
+	if stop := ctx.Err(); stop != nil {
+		return placed{}, stop
+	}
 	if err != nil {
 		return placed{}, unreadable(err)
 	}
@@ -105,7 +123,7 @@ func packInto(src string, root *os.Root, room int64) (placed, error) {
 		return placed{}, err
 	}
 	temporary := filepath.Base(out.Name())
-	if r.Archived, err = writePacked(src, out, r); err != nil {
+	if r.Archived, err = writePacked(ctx, src, out, r); err != nil {
 		return placed{}, errors.Join(err, root.Remove(temporary))
 	}
 	if r.Archived > room {
@@ -116,6 +134,9 @@ func packInto(src string, root *os.Root, room int64) (placed, error) {
 	}
 	if old != nil {
 		err = intact(root, temporary, r)
+	}
+	if err == nil {
+		err = ctx.Err()
 	}
 	var file os.FileInfo
 	if err == nil {
@@ -129,7 +150,7 @@ func packInto(src string, root *os.Root, room int64) (placed, error) {
 
 // writePacked writes the records of src compressed to out, syncs and closes out
 // and returns its size.
-func writePacked(src string, out *os.File, r record) (size int64, err error) {
+func writePacked(ctx context.Context, src string, out *os.File, r record) (size int64, err error) {
 	defer func() { err = errors.Join(err, out.Close()) }()
 	// #nosec G304 -- a file in the configured security log folder
 	in, err := os.Open(src)
@@ -148,12 +169,18 @@ func writePacked(src string, out *os.File, r record) (size int64, err error) {
 		return 0, err
 	}
 	zw.Name, zw.Comment, zw.ModTime = filepath.Base(src), securitylog.Header{First: r.First, Last: r.Last, Digest: r.Digest, Bytes: r.Bytes}.Comment(), r.Last
-	_, err = io.Copy(zw, io.NewSectionReader(in, 0, end))
+	_, err = io.Copy(zw, stoppable{ctx, io.NewSectionReader(in, 0, end)})
 	if err == nil {
 		err = zw.Close()
 	}
 	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil {
 		err = out.Sync()
+	}
+	if err == nil {
+		err = ctx.Err()
 	}
 	if err != nil {
 		return 0, err
@@ -168,7 +195,7 @@ func writePacked(src string, out *os.File, r record) (size int64, err error) {
 // stored describes f in root, its folder, as it is stored: Bytes is its stored size and
 // Digest the SHA-256 of the stored bytes. The record times come from the
 // header of a compressed file, else from its records.
-func stored(root *os.Root, f securitylog.File) (r record, err error) {
+func stored(ctx context.Context, root *os.Root, f securitylog.File) (r record, err error) {
 	file, _, err := securitylog.OpenIn(root, f.Name)
 	if err != nil {
 		return record{}, err
@@ -176,16 +203,16 @@ func stored(root *os.Root, f securitylog.File) (r record, err error) {
 	defer func() {
 		err = errors.Join(err, file.Close())
 	}()
-	read := describeRecords
 	if f.Packed {
-		read = readHeader
+		r, err = readHeader(file)
+	} else {
+		r, err = describeRecords(ctx, file)
 	}
-	r, err = read(file)
 	if err != nil {
 		return record{}, err
 	}
 	r.Bytes = f.Bytes
-	if r.Digest, err = sumOf(io.NewSectionReader(file, 0, math.MaxInt64)); err != nil {
+	if r.Digest, err = sumOf(stoppable{ctx, io.NewSectionReader(file, 0, math.MaxInt64)}); err != nil {
 		return record{}, err
 	}
 	return r, nil

@@ -53,7 +53,7 @@ func TestFullLogTakesReceiptsWithinTheirRoom(t *testing.T) {
 func TestFullLogResumesOnceTheArchiveTakesFiles(t *testing.T) {
 	t.Parallel()
 	l, r := fullLog(t)
-	waiting, err := rotatedFiles(l.path, "")
+	waiting, err := rotatedFiles(t.Context(), l.path, "")
 	if err != nil || len(waiting) == 0 {
 		t.Fatalf("the full log's rotated files: %v (%v), want some", waiting, err)
 	}

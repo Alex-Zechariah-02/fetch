@@ -1,6 +1,8 @@
 // The security log's writer goroutine: it takes everything queued into one
 // batch, writes the pending loss count and the batch at the logical end,
-// syncs, answers each waiting admission, and rotates past the size bound.
+// syncs, answers each waiting admission, and rotates past the size bound. At a
+// stop it goes on with the archiver's records until that has ended, then closes
+// the file.
 
 package guard
 
@@ -9,23 +11,18 @@ import (
 	"time"
 )
 
-// run writes batches in queue order until close empties the queue.
+// run writes batches in queue order until the closed queue is empty.
 func (l *securityLog) run() {
 	defer close(l.done)
 	batch := make([]entry, 0, queueSize)
 	for {
 		select {
 		case e := <-l.evictCh:
-			if e.state.CompareAndSwap(entryQueued, entryTaken) {
-				if e.receipt {
-					e.done <- l.writeReceipt(e)
-				} else {
-					e.done <- l.writeEviction(e)
-				}
-			}
+			l.receive(e)
 		case first, open := <-l.queue:
 			if !open {
-				goto finish
+				l.flushError = l.finish()
+				return
 			}
 			batch = l.take(batch[:0], first)
 		fill:
@@ -52,16 +49,61 @@ func (l *securityLog) run() {
 			}
 		}
 	}
-finish:
-	var err error
-	if l.lost.Load() > 0 {
-		err = l.write(nil)
+}
+
+// receive writes a record of the archiver unless its wait ended first.
+func (l *securityLog) receive(e entry) {
+	if !e.state.CompareAndSwap(entryQueued, entryTaken) {
+		return
 	}
+	if e.receipt {
+		e.done <- l.writeReceipt(e)
+	} else {
+		e.done <- l.writeEviction(e)
+	}
+}
+
+// finish ends the writer once no request can send a record: it saves the loss
+// count, takes the archiver's records until the archiver has ended, and closes
+// the file.
+func (l *securityLog) finish() error {
+	err := l.saveLoss()
+	l.reach(stepArchiver)
+	for ended := l.archive.ended(); ended != nil; {
+		select {
+		case e := <-l.evictCh:
+			l.receive(e)
+		case <-ended:
+			ended = nil
+		}
+	}
+	l.reach(stepRecords)
+	if err != nil || l.unsettled() {
+		err = l.saveLoss()
+	}
+	l.reach(stepFile)
 	if l.file != nil {
-		err = errors.Join(err, l.trim(), l.file.Close())
+		err = errors.Join(err, l.trim(), l.closeFile(l.file))
 		l.file = nil
 	}
-	l.flushError = err
+	return err
+}
+
+// saveLoss writes the pending loss count, and brings a log back that failed. It
+// does not wait for the pause between two tries: no later write follows.
+func (l *securityLog) saveLoss() error {
+	if !l.unsettled() {
+		return nil
+	}
+	l.tried = time.Time{}
+	return l.write(nil)
+}
+
+// unsettled reports a loss count that is not saved or a storage failure that lasts.
+// A folder that is full under refuse is no failure: the operator chose that bound.
+func (l *securityLog) unsettled() bool {
+	state := l.currentHealth()
+	return l.lost.Load() > 0 || state == healthDown || state == healthNoSpace
 }
 
 // take adds e to batch unless its commit withdrew it, and releases the slot

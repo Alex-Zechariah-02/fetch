@@ -40,7 +40,7 @@ func TestTransferSparesOtherFiles(t *testing.T) {
 			writeRotation(t, live, f.Name)
 			target := f.Name + securitylog.PackedSuffix
 			if move {
-				e, err := pack(f.Path(), live, unboundedArchive)
+				e, err := pack(t.Context(), f.Path(), live, unboundedArchive)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -58,9 +58,9 @@ func TestTransferSparesOtherFiles(t *testing.T) {
 			plantFile(t, other, "mine")
 			var err error
 			if move {
-				_, err = place(f, opened(t, archive))
+				_, err = place(t.Context(), f, opened(t, archive))
 			} else {
-				_, err = packInto(f.Path(), opened(t, archive), unboundedArchive)
+				_, err = packInto(t.Context(), f.Path(), opened(t, archive), unboundedArchive)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -100,7 +100,7 @@ func TestProbeSparesOtherFiles(t *testing.T) {
 			if err := os.Chtimes(left, old, old); err != nil {
 				t.Fatal(err)
 			}
-			if err := r.probe(); err != nil {
+			if err := r.probe(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			if got := readText(t, outside); got != tc.text {

@@ -4,6 +4,7 @@
 package guard
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -19,8 +20,11 @@ const oldProbe = "\n"
 
 // check asks whether the archive works, at the start of a pass. The write test is
 // small, so while copies fail it alone does not make the archive usable again.
-func (r *archiver) check() {
-	cause := r.probe()
+func (r *archiver) check(ctx context.Context) {
+	cause := r.probe(ctx)
+	if ctx.Err() != nil {
+		return // A test cut short says nothing about the archive.
+	}
 	if cause == nil {
 		cause = r.failed
 	} else {
@@ -69,11 +73,8 @@ func (r *archiver) takes(moves bool) bool {
 
 // probe checks the archive folder is the log's own, takes a synced write and
 // can be listed: files that cannot be listed escape the archive budget.
-func (r *archiver) probe() (err error) {
-	if err := r.own.Claim(); err != nil {
-		return err
-	}
-	if err := r.measureArchive(); err != nil {
+func (r *archiver) probe(ctx context.Context) (err error) {
+	if err := steps(ctx, r.own.Claim, r.measureArchive); err != nil {
 		return err
 	}
 	root, err := r.own.Open()
@@ -81,10 +82,20 @@ func (r *archiver) probe() (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	if err := r.clearProbe(root); err != nil {
-		return err
+	return steps(ctx, func() error { return r.clearProbe(root) }, func() error { return securitylog.Probe(root) })
+}
+
+// steps runs each step in turn until one fails or ctx ends.
+func steps(ctx context.Context, all ...func() error) error {
+	for _, run := range all {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := run(); err != nil {
+			return err
+		}
 	}
-	return securitylog.Probe(root)
+	return ctx.Err()
 }
 
 // clearProbe deletes the write test that a crash of an earlier version left under

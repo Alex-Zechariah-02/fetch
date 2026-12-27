@@ -89,6 +89,13 @@ const (
 	decisionFailed  decision = "failed"
 )
 
+// owed reports whether the loss of a record of kind k makes the stop incomplete. The
+// loss count answers for refusals, and an admission that is not saved refuses its
+// request.
+func (k kind) owed() bool {
+	return k != kindRejected && k != kindSummary && k != kindAdmitted
+}
+
 func appendRecord(buffer []byte, r *record) []byte {
 	line, err := json.Marshal(r)
 	if err != nil {

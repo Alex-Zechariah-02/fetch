@@ -64,7 +64,7 @@ func TestEvictionOfADownLogWaitsForThePass(t *testing.T) {
 			t.Fatalf("the log did not recover: %v", err)
 		}
 		synctest.Wait()
-		waiting, err := rotatedFiles(filepath.Join(dir, "orders-security.log"), "")
+		waiting, err := rotatedFiles(t.Context(), filepath.Join(dir, "orders-security.log"), "")
 		if err != nil {
 			t.Fatal(err)
 		}

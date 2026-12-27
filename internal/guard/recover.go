@@ -237,11 +237,15 @@ func (l *securityLog) replace() error {
 	return err
 }
 
-// lose counts the records of a refused batch nobody waits for as lost.
+// lose counts the records of a refused batch that nobody waits for as lost, and
+// names each one that the log owed.
 func (l *securityLog) lose(batch []entry) {
 	var n uint64
 	for _, e := range batch {
 		n += e.loss
+		if e.owed != "" {
+			l.miss(e.owed)
+		}
 	}
 	l.loseNotes(n)
 }

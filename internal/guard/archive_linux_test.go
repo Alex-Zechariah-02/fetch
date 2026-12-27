@@ -24,7 +24,7 @@ func TestArchiveProbeRefusesUnlistableFolder(t *testing.T) {
 	live, archive := t.TempDir(), t.TempDir()
 	l := &securityLog{path: filepath.Join(live, "orders-security.log")}
 	r := newArchiver(l, Storage{Archive: archive})
-	if err := r.probe(); err != nil {
+	if err := r.probe(t.Context()); err != nil {
 		t.Fatalf("a writable, listable archive folder failed the probe: %v", err)
 	}
 	// Write and search, no read: a file can be created and removed, not listed.
@@ -36,7 +36,7 @@ func TestArchiveProbeRefusesUnlistableFolder(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := r.probe(); !errors.Is(err, os.ErrPermission) {
+	if err := r.probe(t.Context()); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("the probe of an archive folder that cannot be listed: %v, want %v", err, os.ErrPermission)
 	}
 }
@@ -93,7 +93,7 @@ func TestListingSkipsSpecialFiles(t *testing.T) {
 	}
 	listed := make(chan result, 1)
 	go func() {
-		files, err := rotatedFiles(filepath.Join(live, "orders-security.log"), archive)
+		files, err := rotatedFiles(t.Context(), filepath.Join(live, "orders-security.log"), archive)
 		listed <- result{files, err}
 	}()
 	select {

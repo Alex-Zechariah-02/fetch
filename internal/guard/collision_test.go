@@ -24,7 +24,7 @@ func TestArchivedCollisionCountsInBudget(t *testing.T) {
 		if err := os.WriteFile(src, []byte(refused), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pack(src, live, unboundedArchive); err != nil {
+		if _, err := pack(t.Context(), src, live, unboundedArchive); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Remove(src); err != nil {
@@ -33,10 +33,10 @@ func TestArchivedCollisionCountsInBudget(t *testing.T) {
 		if err := os.WriteFile(src, []byte(admitted), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pack(src, archive, unboundedArchive); err != nil {
+		if _, err := pack(t.Context(), src, archive, unboundedArchive); err != nil {
 			t.Fatal(err)
 		}
-		files, err := rotatedFiles(filepath.Join(live, active), archive)
+		files, err := rotatedFiles(t.Context(), filepath.Join(live, active), archive)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,13 +58,13 @@ func TestArchivedCollisionCountsInBudget(t *testing.T) {
 		if err := os.WriteFile(src, []byte(admitted), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pack(src, live, unboundedArchive); err != nil {
+		if _, err := pack(t.Context(), src, live, unboundedArchive); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pack(src, archive, unboundedArchive); err != nil {
+		if _, err := pack(t.Context(), src, archive, unboundedArchive); err != nil {
 			t.Fatal(err)
 		}
-		files, err := rotatedFiles(filepath.Join(live, active), archive)
+		files, err := rotatedFiles(t.Context(), filepath.Join(live, active), archive)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,13 +80,13 @@ func TestArchivedCollisionCountsInBudget(t *testing.T) {
 		if err := os.WriteFile(src, []byte(admitted), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pack(src, archive, unboundedArchive); err != nil {
+		if _, err := pack(t.Context(), src, archive, unboundedArchive); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Rename(src, filepath.Join(live, name)); err != nil {
 			t.Fatal(err)
 		}
-		files, err := rotatedFiles(filepath.Join(live, active), archive)
+		files, err := rotatedFiles(t.Context(), filepath.Join(live, active), archive)
 		if err != nil {
 			t.Fatal(err)
 		}

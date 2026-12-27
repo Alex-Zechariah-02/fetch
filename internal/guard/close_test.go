@@ -4,9 +4,11 @@
 package guard
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,17 +48,21 @@ func TestCloseFinishesAnEviction(t *testing.T) {
 			}
 		}
 		l.close()
-		if l.closeError != nil {
-			t.Fatalf("log %d: %v", i, l.closeError)
+		if err := l.result(); err != nil {
+			t.Fatalf("log %d: %v", i, err)
 		}
 		rs := records(t, dir)
+		// A stop after the copy and before its receipt leaves a rotated file in both
+		// folders, so each record counts once, by its number.
+		slices.SortStableFunc(rs, func(a, b record) int { return cmp.Compare(a.Seq, b.Seq) })
+		rs = slices.CompactFunc(rs, func(a, b record) bool { return a.Seq == b.Seq })
 		names := map[string]bool{}
 		for _, r := range rs {
 			if r.Kind == kindArchived || r.Kind == kindEvicted {
 				names[r.File] = true
 			}
 		}
-		rotated, err := rotatedFiles(l.path, filepath.Join(dir, "archive"))
+		rotated, err := rotatedFiles(t.Context(), l.path, filepath.Join(dir, "archive"))
 		if err != nil {
 			t.Fatal(err)
 		}

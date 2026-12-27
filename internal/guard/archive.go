@@ -65,7 +65,7 @@ func (r *archiver) signal() {
 	}
 }
 
-// start runs the archiver until ctx ends or halt cancels it.
+// start runs the archiver until ctx ends or stop cancels it.
 func (r *archiver) start(ctx context.Context) {
 	life, cancel := context.WithCancel(ctx)
 	r.cancel = cancel
@@ -87,43 +87,35 @@ func (r *archiver) run(ctx context.Context) {
 	}
 }
 
-// halt stops the archiver, waits up to limit for its pass and reports whether
-// it ended; nil has none. A file half done stays as it was and is done at the
-// next start.
-func (r *archiver) halt(limit time.Duration) bool {
-	if r == nil {
-		return true
-	}
-	r.cancel()
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
-	select {
-	case <-r.done:
-		return true
-	case <-timer.C:
-		return false
+// stop lets the archiver begin no other operation; nil has none. A file half done
+// stays as it was and is done at the next start.
+func (r *archiver) stop() {
+	if r != nil {
+		r.cancel()
 	}
 }
 
-func (r *archiver) closed() bool {
+// ended is closed once the archiver changes no more files.
+func (r *archiver) ended() <-chan struct{} {
 	if r == nil {
-		return true
+		none := make(chan struct{})
+		close(none)
+		return none
 	}
-	select {
-	case <-r.done:
-		return true
-	default:
-		return false
-	}
+	return r.done
 }
 
-// pass archives what waits, then evicts and keeps the reserve.
+// pass archives what waits, then evicts and keeps the reserve. Once ctx ends it
+// finishes the file operation under way and begins no other.
 func (r *archiver) pass(ctx context.Context) {
 	if r.log.checkOwner() != nil {
 		return
 	}
-	r.check()
-	files, err := r.listed()
+	r.check(ctx)
+	files, err := r.listed(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "security log files not listed yet: %v\n", err)
 		return
@@ -140,16 +132,22 @@ func (r *archiver) pass(ctx context.Context) {
 			continue
 		}
 		if err := r.archive(ctx, f); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			r.report(fmt.Errorf("security log files not archived yet, stopped at %s: %w", f.Name, err))
 			break
 		}
 	}
 	if !r.log.refuse {
-		if err := r.trim(ctx); err != nil {
+		if err := r.trim(ctx); err != nil && !errors.Is(err, ctx.Err()) {
 			r.report(err)
 		}
 	}
-	r.keepReserve()
+	r.keepReserve(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 	if err := r.measure(securitylog.DiskOf); err != nil {
 		fmt.Fprintf(os.Stderr, "security log backlog not listed yet: %v\n", err)
 		return
@@ -171,12 +169,18 @@ func (r *archiver) report(err error) {
 // probes fail on a full disk, so eviction can still free space). Any other
 // archive falls back to live files without stopping local compression,
 // eviction or reserve.
-func (r *archiver) listed() ([]securitylog.File, error) {
-	files, err := r.whole(rotatedFiles)
+func (r *archiver) listed(ctx context.Context) ([]securitylog.File, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	files, err := r.whole(ctx, rotatedFiles)
+	if stop := ctx.Err(); stop != nil {
+		return nil, stop
+	}
 	if err == nil {
 		return files, nil
 	}
-	live, liveErr := rotatedFiles(r.log.path, "")
+	live, liveErr := liveFiles(r.log.path)
 	if liveErr != nil {
 		return nil, liveErr
 	}
@@ -208,16 +212,19 @@ func (r *archiver) attempt(ctx context.Context, f securitylog.File, p *recorded)
 		return err
 	}
 	if p.state == fileRecorded && r.copied(p) {
-		if done, err := r.retry(f, p); done || err != nil {
+		if done, err := r.retry(ctx, f, p); done || err != nil {
 			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	var e placed
 	where := targetLive
 	if r.takes(f.Packed) {
 		var copied bool
 		var err error
-		e, copied, err = r.deliver(f)
+		e, copied, err = r.deliver(ctx, f)
 		switch {
 		case copied:
 			where = targetArchive
@@ -235,7 +242,7 @@ func (r *archiver) attempt(ctx context.Context, f securitylog.File, p *recorded)
 			return err
 		}
 		var err error
-		e, err = pack(f.Path(), r.live, unboundedArchive)
+		e, err = pack(ctx, f.Path(), r.live, unboundedArchive)
 		if err != nil {
 			return err
 		}
@@ -244,8 +251,11 @@ func (r *archiver) attempt(ctx context.Context, f securitylog.File, p *recorded)
 	if err := securitylog.Deletable(f.Path()); err != nil {
 		return fmt.Errorf("%w: %w", errUndeleted, err)
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	e.Kind, e.API, e.File, e.Target = kindArchived, r.log.api(), f.Plain(), where
-	// Not cancelled by halt: a record the writer took must be followed by
+	// Not cancelled by a stop: a record the writer took must be followed by
 	// the deletion; commit bounds the wait itself.
 	if err := r.log.commitReceipt(context.WithoutCancel(ctx), e.record); err != nil {
 		return fmt.Errorf("%w: %w", errReceipt, err)

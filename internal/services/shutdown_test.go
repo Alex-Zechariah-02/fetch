@@ -4,6 +4,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -34,8 +35,8 @@ func TestServiceRunReportsSecurityLogFlushFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := Run(ctx, s, bound, secrets.control); err == nil || err.Error() != "security log unavailable" {
-		t.Fatalf("Run after a failed security log flush returned %v, want security log unavailable", err)
+	if err := Run(ctx, s, bound, secrets.control); !errors.Is(err, guard.ErrIncomplete) {
+		t.Fatalf("Run after a failed security log flush returned %v, want %v", err, guard.ErrIncomplete)
 	}
 }
 

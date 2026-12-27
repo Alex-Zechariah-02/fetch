@@ -71,23 +71,38 @@ func (s *summary) flush(api string, accept func(*record) bool) {
 	}
 }
 
-// summarise writes a summary record every interval until stop closes, then
-// writes the last one; done closes when it has.
-func (g *Guard) summarise(stop <-chan struct{}, done chan<- struct{}) {
-	defer close(done)
+// total is the refusals counted since the last accepted summary.
+func (s *summary) total() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n uint64
+	for _, count := range s.reasons {
+		n += count
+	}
+	return n
+}
+
+// start hands the refusals to the log, whose shutdown writes the last summary, and
+// begins the summaries before it.
+func (g *Guard) start() {
+	g.log.gathered = &g.refusals
+	if g.log.producers.enter() {
+		g.log.background.Go(g.summarise)
+	}
+}
+
+// summarise writes a summary record every interval until the log stops.
+func (g *Guard) summarise() {
+	defer g.log.producers.leave()
 	ticker := time.NewTicker(summaryInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
 			g.refusals.flush(g.api, func(r *record) bool {
-				return g.log.enqueue(r, nil, nil)
+				return g.log.enqueue(r, false, nil, nil)
 			})
-		case <-stop:
-			g.refusals.flush(g.api, func(r *record) bool {
-				g.log.note(r)
-				return true
-			})
+		case <-g.log.producers.closed:
 			return
 		}
 	}

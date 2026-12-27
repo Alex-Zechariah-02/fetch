@@ -46,7 +46,7 @@ func TestConformanceRotatedNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	listed, err := rotatedFiles(filepath.Join(parsed, securitylogtest.Active), "")
+	listed, err := rotatedFiles(t.Context(), filepath.Join(parsed, securitylogtest.Active), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestConformanceRotatedNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	files, err := rotatedFiles(filepath.Join(dir, securitylogtest.Active), "")
+	files, err := rotatedFiles(t.Context(), filepath.Join(dir, securitylogtest.Active), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestConformancePackHeader(t *testing.T) {
 		if err := os.Mkdir(archive, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pack(src, archive, 1<<30); err != nil {
+		if _, err := pack(t.Context(), src, archive, 1<<30); err != nil {
 			t.Fatal(err)
 		}
 		gz, err := os.Open(filepath.Join(archive, packed.Name+securitylog.PackedSuffix))

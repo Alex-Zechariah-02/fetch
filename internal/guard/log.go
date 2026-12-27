@@ -54,6 +54,7 @@ type entry struct {
 	// whose wait ended withdraws it first, so it is never written.
 	state *atomic.Int32
 	loss  uint64
+	owed  kind // the kind of a record whose loss makes the stop incomplete, else empty
 	// answers is the refused write an eviction answers, counted as
 	// spaceFails; 0 for an eviction over a budget or for free space.
 	answers uint64
@@ -71,6 +72,8 @@ var (
 	// errLogTimeout is commit's error when its wait ended first; the
 	// admission was withdrawn, or is written and superseded by the refusal.
 	errLogTimeout = fmt.Errorf("%w: wait timed out", errLogFailed)
+	// errLogTaken is errLogTimeout for a record that the writer already had.
+	errLogTaken = fmt.Errorf("%w with the record in the writer", errLogTimeout)
 	// errSettled refuses an eviction for a write failure that the log has
 	// recovered from since the file was picked.
 	errSettled = errors.New("the log recovered before the eviction")
@@ -82,16 +85,16 @@ type securityLog struct {
 	file       *os.File
 	activeInfo os.FileInfo        // identity of the active file, nil while the log has none
 	owner      *securitylog.Owner // held from openLog until writer and archiver have returned
-	ownerOnce  sync.Once
-	ownerErr   error
-	releasedCh chan struct{}
-	lateOnce   sync.Once
-	lateDone   chan struct{}
-	size       int64 // bytes of records in the active file: its logical end
+	producers  *gate              // every producer of records enters it first
+	background sync.WaitGroup     // the goroutines among the producers
+	gathered   *summary           // the refusals that the shutdown puts in a last summary; nil without a guard
+	size       int64              // bytes of records in the active file: its logical end
 	// filled is the file's size on disk: past size it is a synced zero tail.
 	filled     int64
 	limit      int64 // rotation size, maxLogBytes
 	openFile   func(string, int, os.FileMode) (*os.File, error)
+	syncFile   func(*os.File) error
+	closeFile  func(*os.File) error
 	queue      chan entry
 	evictCh    chan entry
 	buffer     []byte // the last batch's memory, reused; only run uses it
@@ -110,10 +113,9 @@ type securityLog struct {
 	mu         sync.RWMutex // orders queueing against close
 	closed     bool
 	done       chan struct{}
-	// flushError is the final flush's error, set before done closes.
+	// flushError is what the writer could not save or close, set before done closes.
 	flushError error
-	// closeError is what close could not finish or save; only close sets it.
-	closeError error
+	stopping
 	// pending counts the records queued and not yet answered by a write.
 	pending atomic.Int64
 
@@ -131,28 +133,32 @@ type securityLog struct {
 // logConfig is what a securityLog is built from. Production opens a log with
 // openStored, which takes only the storage; tests alone vary the other fields.
 type logConfig struct {
-	storage  Storage
-	limit    int64         // the rotation size
-	pause    time.Duration // the archiver's reserve pause
-	openFile func(string, int, os.FileMode) (*os.File, error)
+	storage   Storage
+	limit     int64         // the rotation size
+	pause     time.Duration // the archiver's reserve pause
+	openFile  func(string, int, os.FileMode) (*os.File, error)
+	syncFile  func(*os.File) error // after each batch
+	closeFile func(*os.File) error // at the end of a stop
 }
 
 func logSettings(s Storage) logConfig {
-	return logConfig{storage: s, limit: maxLogBytes, pause: defaultReservePause, openFile: os.OpenFile}
+	return logConfig{storage: s, limit: maxLogBytes, pause: defaultReservePause, openFile: os.OpenFile, syncFile: syncActive, closeFile: (*os.File).Close}
 }
 
 // newLog builds the log for path from cfg, not yet opened or started.
 func newLog(path string, cfg logConfig) *securityLog {
 	l := &securityLog{
-		path:       path,
-		limit:      cfg.limit,
-		openFile:   cfg.openFile,
-		queue:      make(chan entry, queueSize),
-		evictCh:    make(chan entry, 1),
-		done:       make(chan struct{}),
-		releasedCh: make(chan struct{}),
-		lateDone:   make(chan struct{}),
+		path:      path,
+		limit:     cfg.limit,
+		openFile:  cfg.openFile,
+		syncFile:  cfg.syncFile,
+		closeFile: cfg.closeFile,
+		producers: newGate(),
+		queue:     make(chan entry, queueSize),
+		evictCh:   make(chan entry, 1),
+		done:      make(chan struct{}),
 	}
+	l.ended = make(chan struct{})
 	l.refuse = cfg.storage.Refuse
 	l.reserves = newReserves(path, cfg.storage.Reserve, cfg.pause)
 	return l
@@ -165,7 +171,7 @@ func openStored(ctx context.Context, path string, s Storage) (*securityLog, erro
 
 // openLog writes to path from its logical end, creating it private to this
 // user, and starts the archiver unless cfg names no archive folder; the
-// archiver runs until ctx ends or halt.
+// archiver runs until ctx ends or a stop.
 func openLog(ctx context.Context, path string, cfg logConfig) (*securityLog, error) {
 	owner, err := securitylog.Own(path)
 	if err != nil {
@@ -188,7 +194,7 @@ func openLog(ctx context.Context, path string, cfg logConfig) (*securityLog, err
 // wait longer than commitWait, refuses it.
 func (l *securityLog) commit(ctx context.Context, r *record) error {
 	done, state := make(chan error, 1), new(atomic.Int32)
-	if !l.enqueue(r, done, state) {
+	if !l.enqueue(r, r.Kind.owed(), done, state) {
 		return errLogFailed
 	}
 	ctx, cancel := context.WithTimeout(ctx, commitWait)
@@ -201,14 +207,22 @@ func (l *securityLog) commit(ctx context.Context, r *record) error {
 		}
 		return err
 	case <-ctx.Done():
-		state.CompareAndSwap(entryQueued, entryWithdrawn)
+		if !state.CompareAndSwap(entryQueued, entryWithdrawn) {
+			return errLogTaken
+		}
+		if r.Kind.owed() {
+			l.miss(r.Kind)
+		}
 		return errLogTimeout
 	}
 }
 
 // note queues r without waiting, counting it as lost when it cannot be.
-func (l *securityLog) note(r *record) {
-	if !l.enqueue(r, nil, nil) {
+func (l *securityLog) note(r *record) { l.hand(r, r.Kind.owed()) }
+
+// hand is note for a record whose loss makes the stop incomplete when it is owed.
+func (l *securityLog) hand(r *record, owed bool) {
+	if !l.enqueue(r, owed, nil, nil) {
 		l.loseNotes(lossOf(r))
 	}
 }
@@ -231,16 +245,21 @@ func (l *securityLog) loseNotes(n uint64) {
 
 // enqueue stamps and queues r. The last quarter of the queue is kept for
 // admissions, so a flood of refusals never refuses a request that passed.
-func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) bool {
+func (l *securityLog) enqueue(r *record, owed bool, done chan error, state *atomic.Int32) bool {
 	if r == nil {
 		return false
 	}
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.closed {
+		// The last producer has returned, so nobody has a right to this record.
+		l.miss(r.Kind)
 		return false
 	}
 	if done == nil && !take(&l.notes, noteRoom) {
+		if owed {
+			l.miss(r.Kind)
+		}
 		return false
 	}
 	r.Seq, r.Time = l.seq.Add(1), time.Now().UTC()
@@ -254,6 +273,9 @@ func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) b
 	if done == nil {
 		e.loss = lossOf(r)
 	}
+	if owed {
+		e.owed = r.Kind
+	}
 	select {
 	case l.queue <- e:
 		l.pending.Add(1)
@@ -261,6 +283,9 @@ func (l *securityLog) enqueue(r *record, done chan error, state *atomic.Int32) b
 	default:
 		if done == nil {
 			l.notes.Add(-1)
+		}
+		if owed {
+			l.miss(r.Kind)
 		}
 		return false
 	}

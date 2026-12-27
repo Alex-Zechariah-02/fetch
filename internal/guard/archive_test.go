@@ -124,7 +124,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(other, name), []byte(`{"kind":"request.admitted","time":"2026-01-01T00:00:00Z"}`+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := pack(filepath.Join(other, name), archive, unboundedArchive); err != nil {
+			if _, err := pack(t.Context(), filepath.Join(other, name), archive, unboundedArchive); err != nil {
 				t.Fatal(err)
 			}
 			before, err := os.ReadFile(filepath.Join(archive, name+securitylog.PackedSuffix))
@@ -137,7 +137,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 			}
 			file := name
 			if packed {
-				if _, err := pack(local, live, unboundedArchive); err != nil {
+				if _, err := pack(t.Context(), local, live, unboundedArchive); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Remove(local); err != nil {
@@ -151,7 +151,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 			}
 			f := securitylog.File{Name: file, Dir: live, Bytes: info.Size(), Packed: packed}
 			r := newArchiver(&securityLog{path: filepath.Join(live, "orders-security.log")}, Storage{Archive: archive})
-			if _, err := r.store(f, opened(t, r.dir)); err == nil {
+			if _, err := r.store(t.Context(), f, opened(t, r.dir)); err == nil {
 				t.Fatal("store replaced a different archived file of the same name")
 			}
 			after, err := os.ReadFile(filepath.Join(archive, name+securitylog.PackedSuffix))

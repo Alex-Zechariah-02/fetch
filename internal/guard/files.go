@@ -6,6 +6,7 @@ package guard
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -23,7 +24,7 @@ import (
 // another file: its rotated files and two files' room past logFiles ×
 // maxLogBytes. A folder it cannot list is returned as an error.
 func (l *securityLog) folderFull() (bool, error) {
-	files, err := rotatedFiles(l.path, "")
+	files, err := liveFiles(l.path)
 	if err != nil {
 		return false, err
 	}
@@ -40,22 +41,42 @@ func (l *securityLog) api() string {
 	return name
 }
 
-// rotatedFiles lists the rotated files of active in its folder and in
-// archive ("" for none), oldest first, one per plain name as merge
-// decides. Live copies come first so an interrupted move can finish. A
-// missing archive adds nothing.
-func rotatedFiles(active, archive string) ([]securitylog.File, error) {
+// liveFiles lists the rotated files of active in its folder, oldest first, one per
+// plain name.
+func liveFiles(active string) ([]securitylog.File, error) {
 	files, err := securitylog.Scan(filepath.Dir(active), active)
 	if err != nil {
 		return nil, err
 	}
-	if archive != "" {
-		archived, err := listArchived(archive, filepath.Base(active))
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, archived...)
+	sortFiles(files)
+	return merge(files, func(securitylog.File, securitylog.File) bool { return false }), nil
+}
+
+// rotatedFiles lists the rotated files of active in its folder and in
+// archive ("" for none), oldest first, one per plain name as merge
+// decides. Live copies come first so an interrupted move can finish. A
+// missing archive adds nothing. It reads files to compare them until ctx ends,
+// and then lists none.
+func rotatedFiles(ctx context.Context, active, archive string) ([]securitylog.File, error) {
+	files, err := liveFiles(active)
+	if err != nil || archive == "" {
+		return files, err
 	}
+	archived, err := listArchived(archive, filepath.Base(active))
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, archived...)
+	sortFiles(files)
+	files = merge(files, func(kept, f securitylog.File) bool { return sameContent(ctx, kept, f) })
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+// sortFiles orders files oldest first, a plain file before its compressed copy.
+func sortFiles(files []securitylog.File) {
 	slices.SortStableFunc(files, func(a, b securitylog.File) int {
 		packed := func(f securitylog.File) int {
 			if f.Packed {
@@ -65,14 +86,13 @@ func rotatedFiles(active, archive string) ([]securitylog.File, error) {
 		}
 		return cmp.Or(securitylog.HighFirst.Compare(a, b), cmp.Compare(packed(a), packed(b)))
 	})
-	return merge(files), nil
 }
 
 // merge keeps one entry per plain name within a folder, and one across
-// folders only for copies of the same content (an interrupted move): a
-// different archived file of that name still counts toward the archive's
-// bound.
-func merge(files []securitylog.File) []securitylog.File {
+// folders only for copies that same finds to hold the same content (an
+// interrupted move): a different archived file of that name still counts toward
+// the archive's bound.
+func merge(files []securitylog.File, same func(kept, f securitylog.File) bool) []securitylog.File {
 	kept := map[string]securitylog.File{}
 	return slices.DeleteFunc(files, func(f securitylog.File) bool {
 		k, found := kept[f.Plain()]
@@ -80,7 +100,7 @@ func merge(files []securitylog.File) []securitylog.File {
 			kept[f.Plain()] = f
 			return false
 		}
-		return f.Dir == k.Dir || sameContent(k, f)
+		return f.Dir == k.Dir || same(k, f)
 	})
 }
 
@@ -88,19 +108,19 @@ func merge(files []securitylog.File) []securitylog.File {
 // files by their stored bytes, a packed file against a plain kept by the
 // original's digest in its header. An unreadable file answers false, so
 // both copies count toward their folders' bounds.
-func sameContent(kept, f securitylog.File) bool {
+func sameContent(ctx context.Context, kept, f securitylog.File) bool {
 	if !f.Packed {
 		return false
 	}
 	if kept.Packed {
-		sum, err := digest(kept.Path())
+		sum, err := digest(ctx, kept.Path())
 		if err != nil {
 			return false
 		}
-		other, err := digest(f.Path())
+		other, err := digest(ctx, f.Path())
 		return err == nil && sum == other
 	}
-	original, err := describe(kept.Path())
+	original, err := describe(ctx, kept.Path())
 	if err != nil {
 		return false
 	}
@@ -110,7 +130,7 @@ func sameContent(kept, f securitylog.File) bool {
 
 // digest is the hex SHA-256 of the file's stored bytes: for a packed
 // file, of the compressed file itself, not of the original it holds.
-func digest(path string) (sum string, err error) {
+func digest(ctx context.Context, path string) (sum string, err error) {
 	// #nosec G304 -- a file listed in the configured security log folders
 	file, err := os.Open(path)
 	if err != nil {
@@ -119,7 +139,7 @@ func digest(path string) (sum string, err error) {
 	defer func() {
 		err = errors.Join(err, file.Close())
 	}()
-	return sumOf(file)
+	return sumOf(stoppable{ctx, file})
 }
 
 // sumOf is the hex SHA-256 of what r reads.

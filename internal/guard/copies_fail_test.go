@@ -40,7 +40,7 @@ func TestCopiesThatFailMakeTheArchiveUnusable(t *testing.T) {
 					t.Fatalf("the pass ends: %v", err)
 				}
 			}
-			r.check() // the small write works
+			r.check(t.Context()) // the small write works
 			if r.usable.Load() != tc.usable {
 				t.Fatalf("the archive is usable %t, want %t", r.usable.Load(), tc.usable)
 			}
@@ -51,7 +51,7 @@ func TestCopiesThatFailMakeTheArchiveUnusable(t *testing.T) {
 			for range 3 {
 				r.pass(t.Context())
 			}
-			if left, err := rotatedFiles(r.log.path, ""); err != nil || !r.usable.Load() || len(left) != 0 {
+			if left, err := rotatedFiles(t.Context(), r.log.path, ""); err != nil || !r.usable.Load() || len(left) != 0 {
 				t.Errorf("once copies work: usable %t, %v left in the log folder (%v); want it usable and none", r.usable.Load(), left, err)
 			}
 		})
@@ -74,7 +74,7 @@ func TestReadErrorIsNoDamage(t *testing.T) {
 			if err := tc.put(f.Path()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := place(f, opened(t, t.TempDir())); !errors.Is(err, tc.want) {
+			if _, err := place(t.Context(), f, opened(t, t.TempDir())); !errors.Is(err, tc.want) {
 				t.Errorf("reading the file: %v, want %v", err, tc.want)
 			}
 		})

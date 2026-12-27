@@ -7,6 +7,7 @@
 package guard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -74,8 +75,9 @@ func evictReserveName(active string) string {
 }
 
 // keepReserve makes each reserve file when it is missing and the disk has
-// room for it above the threshold, reporting the sum of both in r.held.
-func (r *archiver) keepReserve() {
+// room for it above the threshold, reporting the sum of both in r.held. When ctx
+// ends it leaves an unfinished reserve out.
+func (r *archiver) keepReserve(ctx context.Context) {
 	s := r.log.reserves
 	if s == nil {
 		return
@@ -84,6 +86,9 @@ func (r *archiver) keepReserve() {
 	for _, f := range []*reserveFile{&s.general, &s.evict} {
 		if f.path == "" || f.size <= 0 {
 			continue
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		if info, err := os.Stat(f.path); err == nil {
 			held += info.Size()
@@ -102,7 +107,11 @@ func (r *archiver) keepReserve() {
 		if r.log.checkOwner() != nil {
 			return
 		}
-		if err := securitylog.MakeReserve(f.path, f.size); err != nil {
+		err = securitylog.MakeReserve(ctx, f.path, f.size)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
 			reportReserve(err)
 			continue
 		}

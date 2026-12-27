@@ -24,9 +24,7 @@ func TestRecoveryStopsALateEviction(t *testing.T) {
 	}
 	t.Cleanup(l.close)
 	// evict belongs to one goroutine
-	if !l.archive.halt(haltWait) {
-		t.Fatal(errArchiverBusy)
-	}
+	halt(t, l)
 	name := securitylog.RotatedName(l.path, time.Unix(0, 0))
 	if err := os.WriteFile(name, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -59,9 +57,7 @@ func TestSpaceFailuresShareOneDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.close)
-	if !l.archive.halt(haltWait) {
-		t.Fatal(errArchiverBusy)
-	}
+	halt(t, l)
 	f1 := securitylog.RotatedName(l.path, time.Unix(100, 0))
 	f2 := securitylog.RotatedName(l.path, time.Unix(200, 0))
 	for _, p := range []string{f1, f2} {
@@ -113,9 +109,7 @@ func TestFailedEvictionSettlesNoSpaceFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.close)
-	if !l.archive.halt(haltWait) {
-		t.Fatal(errArchiverBusy)
-	}
+	halt(t, l)
 	missing := securitylog.RotatedName(l.path, time.Unix(100, 0))
 	l.spaceFails.Store(2)
 	r := &archiver{live: dir, log: l}

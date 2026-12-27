@@ -31,16 +31,16 @@ func (l *securityLog) commitReceipt(ctx context.Context, r record) error {
 }
 
 // submit hands a record of the archiver to the writer, past the queue of the
-// requests, and waits until it is synced.
+// requests, and waits until it is synced. The writer takes such records until the
+// archiver has ended, also during a stop.
 func (l *securityLog) submit(ctx context.Context, r record, answers uint64) error {
-	done := make(chan error, 1)
-	l.mu.RLock()
-	if l.closed {
-		l.mu.RUnlock()
+	select {
+	case <-l.done:
 		return errLogFailed
+	default:
 	}
+	done := make(chan error, 1)
 	r.Seq, r.Time = l.seq.Add(1), time.Now().UTC()
-	l.mu.RUnlock()
 	e := entry{line: appendRecord(nil, &r), done: done, state: new(atomic.Int32), answers: answers, receipt: r.Kind == kindArchived}
 	ctx, cancel := context.WithTimeout(ctx, commitWait)
 	defer cancel()

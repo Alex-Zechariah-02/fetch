@@ -5,6 +5,7 @@ package guard
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -26,9 +27,9 @@ func TestListingStraddlesADisconnect(t *testing.T) {
 			if !goes {
 				change = unplug(t, s.Archive)
 			}
-			files, err := r.whole(func(active, archive string) ([]securitylog.File, error) {
+			files, err := r.whole(t.Context(), func(ctx context.Context, active, archive string) ([]securitylog.File, error) {
 				change()
-				return rotatedFiles(active, archive)
+				return rotatedFiles(ctx, active, archive)
 			})
 			if !errors.Is(err, securitylog.ErrAway) {
 				t.Errorf("listed %v (%v), want %v", files, err, securitylog.ErrAway)
@@ -42,7 +43,7 @@ func TestListingStraddlesADisconnect(t *testing.T) {
 func TestEvictionNeedsTheOwnArchive(t *testing.T) {
 	t.Parallel()
 	r, s := owned(t)
-	files, err := r.listed()
+	files, err := r.listed(t.Context())
 	if err != nil || len(files) != 1 || !files[0].Archived {
 		t.Fatalf("listed %v (%v), want the archived file", files, err)
 	}

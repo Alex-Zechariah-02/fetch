@@ -26,7 +26,7 @@ func TestArchiveDestinations(t *testing.T) {
 		if err := os.WriteFile(src, content, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pack(src, archive, unboundedArchive); err != nil {
+		if _, err := pack(t.Context(), src, archive, unboundedArchive); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -80,7 +80,7 @@ func TestArchiveDestinations(t *testing.T) {
 
 func originalDigest(t *testing.T, path string) string {
 	t.Helper()
-	r, err := describe(path)
+	r, err := describe(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

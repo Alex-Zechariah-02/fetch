@@ -44,7 +44,7 @@ func unreadableEviction(t *testing.T, counted bool) {
 	if err := os.WriteFile(src, []byte(securitylogtest.Packed().Content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pack(src, archive, 1<<30); err != nil {
+	if _, err := pack(t.Context(), src, archive, 1<<30); err != nil {
 		t.Fatal(err)
 	}
 	gz := filepath.Join(archive, securitylogtest.Packed().Name+securitylog.PackedSuffix)

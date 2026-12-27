@@ -40,8 +40,7 @@ func TestEvictionWithdrawsQueuedRecordOnTimeout(t *testing.T) {
 func TestGuardCloseRecordsOutcomeOfActiveHandler(t *testing.T) {
 	t.Parallel()
 	g, path := testGuard(t)
-	g.stop, g.stopped = make(chan struct{}), make(chan struct{})
-	go g.summarise(g.stop, g.stopped)
+	g.start()
 	entered, release, answered := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	handler := g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(entered)
@@ -56,31 +55,21 @@ func TestGuardCloseRecordsOutcomeOfActiveHandler(t *testing.T) {
 	select {
 	case <-entered:
 	case <-answered:
-		g.Close()
 		t.Fatalf("guard refused the test request before the handler: %d", response.Code)
 	}
-	closed := make(chan struct{})
-	go func() {
-		g.Close()
-		close(closed)
-	}()
-	// Close's requests.Lock waits behind the handler's read lock: a read
-	// lock stops succeeding while it does.
-	waitUntil(t, "Close to wait for the handler", func() bool {
-		if g.requests.TryRLock() {
-			g.requests.RUnlock()
-			return false
-		}
-		return true
-	})
+	closed := make(chan error, 1)
+	go func() { closed <- g.Close() }()
+	<-g.log.producers.closed
 	select {
-	case <-closed:
-		t.Error("Guard.Close returned while an admitted handler still owed its outcome")
+	case err := <-closed:
+		t.Errorf("Guard.Close returned %v while an admitted handler still owed its outcome", err)
 	default:
 	}
 	close(release)
 	<-answered
-	<-closed
+	if err := <-closed; err != nil {
+		t.Error(err)
+	}
 	if n := count(records(t, filepath.Dir(path)), kindHandled); n != 1 {
 		t.Errorf("persisted outcomes = %d, want 1 from the draining handler", n)
 	}
@@ -96,15 +85,18 @@ func TestShutdownAccountsForEveryRefusalWhenSummaryQueueIsFull(t *testing.T) {
 	for range noteRoom {
 		l.note(&record{Kind: kindHandled})
 	}
-	g := &Guard{api: "orders", log: l, stop: make(chan struct{}), stopped: make(chan struct{})}
+	g := &Guard{api: "orders", log: l}
 	for range 5 {
 		g.refusals.count("ingress", "192.0.2.7")
 	}
-	go g.summarise(g.stop, g.stopped)
-	close(g.stop)
-	<-g.stopped
+	g.start()
+	closed := make(chan error, 1)
+	go func() { closed <- g.Close() }()
+	waitUntil(t, "the last summary to meet the full queue", func() bool { return g.refusals.total() == 0 })
 	go l.run()
-	l.close()
+	if err := <-closed; err != nil {
+		t.Error(err)
+	}
 	var lost uint64
 	for _, r := range records(t, dir) {
 		if r.Kind == kindLoss {

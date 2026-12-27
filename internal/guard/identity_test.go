@@ -30,9 +30,7 @@ func owned(t *testing.T) (r *archiver, s Storage) {
 	}
 	t.Cleanup(l.close)
 	// An open log has its own archiver, in the default folder.
-	if !l.archive.halt(haltWait) {
-		t.Fatal(errArchiverBusy)
-	}
+	halt(t, l)
 	s = cfg.storage
 	s.Archive = filepath.Join(t.TempDir(), "archive")
 	writeRotation(t, dir, "orders-security.log.2")
@@ -237,7 +235,7 @@ func TestLogFolderNeedsNoIdentity(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	r := newArchiver(&securityLog{path: filepath.Join(dir, "orders-security.log")}, Storage{Archive: dir})
-	if err := r.probe(); err != nil {
+	if err := r.probe(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if names := folderNames(t, dir); len(names) != 0 {

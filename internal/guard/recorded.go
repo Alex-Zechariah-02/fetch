@@ -8,6 +8,7 @@
 package guard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -130,11 +131,11 @@ func (r *archiver) holder(p *recorded) (*os.Root, error) {
 // retry deletes the recorded file f once its copy is proved, and reports whether
 // it was. Without a proof and an error, f must be archived again. While f
 // cannot be deleted it reads neither file.
-func (r *archiver) retry(f securitylog.File, p *recorded) (proved bool, err error) {
+func (r *archiver) retry(ctx context.Context, f securitylog.File, p *recorded) (proved bool, err error) {
 	if err := deletable(f); err != nil {
 		return false, err
 	}
-	proved, err = r.proved(f, p)
+	proved, err = r.proved(ctx, f, p)
 	if err != nil {
 		return false, err
 	}
@@ -148,10 +149,13 @@ func (r *archiver) retry(f securitylog.File, p *recorded) (proved bool, err erro
 // proved reports whether the recorded copy holds what f holds, and f what its
 // receipt says. It reads each of the two once. A copy that cannot be read counts
 // as gone.
-func (r *archiver) proved(f securitylog.File, p *recorded) (bool, error) {
+func (r *archiver) proved(ctx context.Context, f securitylog.File, p *recorded) (bool, error) {
 	// A copy of a compressed file has its bytes.
 	packed := !f.Packed
-	want, err := r.content(f, packed, p.size)
+	want, err := r.content(ctx, f, packed, p.size)
+	if stop := ctx.Err(); stop != nil {
+		return false, stop
+	}
 	if err != nil {
 		return false, err
 	}
@@ -163,13 +167,16 @@ func (r *archiver) proved(f securitylog.File, p *recorded) (bool, error) {
 		return false, err
 	}
 	got, err := securitylog.Sum(root, p.copy, packed, p.size)
+	if stop := ctx.Err(); stop != nil {
+		return false, errors.Join(stop, root.Close())
+	}
 	return err == nil && got == want, root.Close()
 }
 
 // content is the SHA-256 of the records of f, or of its bytes, at most limit.
-func (r *archiver) content(f securitylog.File, records bool, limit int64) (sum string, err error) {
+func (r *archiver) content(ctx context.Context, f securitylog.File, records bool, limit int64) (sum string, err error) {
 	if records {
-		e, err := describe(f.Path())
+		e, err := describe(ctx, f.Path())
 		return e.Digest, err
 	}
 	root, err := os.OpenRoot(r.live)
