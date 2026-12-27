@@ -240,11 +240,12 @@ func captureStderr(t *testing.T, run func()) string {
 		out = data
 		read <- err
 	}()
-	old := os.Stderr
-	os.Stderr = writer
-	defer func() { os.Stderr = old }()
+	old, lines := os.Stderr, stderr
+	os.Stderr, stderr = writer, &printer{out: writer}
+	defer func() { os.Stderr, stderr = old, lines }()
 	run()
-	os.Stderr = old
+	Flush(10 * time.Second)
+	os.Stderr, stderr = old, lines
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}

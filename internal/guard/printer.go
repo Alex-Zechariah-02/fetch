@@ -1,0 +1,166 @@
+// The package's own printer: line puts a report on a ring of 64 lines and
+// returns at once, and a goroutine that lives only while lines wait writes
+// them to os.Stderr, so a caller never waits on a reader that is not there. A
+// line equal to the last is counted; the count goes out with the next
+// different line, with Flush or with the first repeat after a minute. A full
+// ring drops the new line and counts it, and that count is a line of its own,
+// forgotten only once its output succeeded.
+
+package guard
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	lineLimit   = 1024
+	repeatPause = time.Minute
+)
+
+// stderr is the one package printer.
+var stderr = &printer{out: os.Stderr}
+
+// Report formats one line for stderr and returns at once.
+func Report(format string, args ...any) {
+	stderr.line(format, args...)
+}
+
+// Flush returns when all lines are out or after d has passed.
+func Flush(d time.Duration) {
+	stderr.flush(d)
+}
+
+// printer writes lines to out on a goroutine of its own, so out may block
+// forever without a caller waiting.
+type printer struct {
+	mu    sync.Mutex
+	out   io.Writer
+	ring  [64]string
+	head  int             // the slot of the oldest line
+	size  int             // lines in the ring
+	lost  int             // lines dropped from a full ring, not reported yet
+	last  string          // the line last taken; equals of it are counted
+	again int             // equals of last, not reported yet
+	due   time.Time       // the first equal of last after it reports the count
+	busy  bool            // drain runs
+	idle  []chan struct{} // closed when drain ends
+}
+
+// line formats the text, cuts it to lineLimit bytes at a rune border and puts
+// it on the ring.
+func (p *printer) line(format string, args ...any) {
+	text := fmt.Sprintf(format, args...)
+	if len(text) > lineLimit {
+		end := lineLimit
+		for end > 0 && !utf8.RuneStart(text[end]) {
+			end--
+		}
+		text = text[:end]
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := time.Now()
+	if text == p.last && text != "" {
+		p.again++
+		if now.Before(p.due) {
+			return
+		}
+		p.repeats()
+	} else {
+		p.repeats()
+		if p.push(text) {
+			p.last = text
+		}
+	}
+	p.due = now.Add(repeatPause)
+	p.start()
+}
+
+// repeats puts the count of the equal lines on the ring; it stays owed while
+// the ring is full. The caller holds mu.
+func (p *printer) repeats() {
+	if p.again > 0 && p.size < len(p.ring) {
+		p.push(fmt.Sprintf("last line repeated %d times", p.again))
+		p.again = 0
+	}
+}
+
+// push appends text to the ring, or counts it as lost when the ring is full.
+// The caller holds mu.
+func (p *printer) push(text string) bool {
+	if p.size == len(p.ring) {
+		p.lost++
+		return false
+	}
+	p.ring[(p.head+p.size)%len(p.ring)] = text
+	p.size++
+	return true
+}
+
+// start runs drain unless it runs already; the caller holds mu.
+func (p *printer) start() {
+	if !p.busy {
+		p.busy = true
+		go p.drain()
+	}
+}
+
+// drain writes the lines, oldest first, then the number of lost lines, and
+// ends once nothing is left. A failed report of the lost lines waits for the
+// next line.
+func (p *printer) drain() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	failed := false
+	for {
+		lost := 0
+		var text string
+		switch {
+		case p.size > 0:
+			text = p.ring[p.head]
+			p.ring[p.head] = ""
+			p.head = (p.head + 1) % len(p.ring)
+			p.size--
+		case p.lost > 0 && !failed:
+			lost = p.lost
+			text = fmt.Sprintf("%d lines lost", lost)
+		default:
+			p.busy = false
+			for _, done := range p.idle {
+				close(done)
+			}
+			p.idle = nil
+			return
+		}
+		p.mu.Unlock()
+		_, err := io.WriteString(p.out, text+"\n")
+		p.mu.Lock()
+		if err == nil {
+			p.lost -= lost
+		} else if lost > 0 {
+			failed = true
+		}
+	}
+}
+
+// flush lets a repeat count out and returns once drain has ended, or once d
+// has passed.
+func (p *printer) flush(d time.Duration) {
+	done := make(chan struct{})
+	p.mu.Lock()
+	p.repeats()
+	p.start()
+	p.idle = append(p.idle, done)
+	p.mu.Unlock()
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
+}

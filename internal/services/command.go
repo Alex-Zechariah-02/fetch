@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/Alex-Zechariah-02/fetch/internal/guard"
 	"github.com/Alex-Zechariah-02/fetch/internal/ports"
@@ -90,10 +91,16 @@ func calleeURL(name, given string, offset uint16) (string, error) {
 // Main is the whole program of a service command: Command with the process's
 // arguments until an interrupt or SIGTERM. An error exits with status 1.
 func Main(fixedName string) {
+	// Ignored so a closed reader of stderr gives an error, not SIGPIPE's kill.
+	signal.Ignore(syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := Command(ctx, fixedName, os.Args[1:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, cmp.Or(fixedName, "services")+":", err)
+	err := Command(ctx, fixedName, os.Args[1:], os.Stdout)
+	if err != nil {
+		guard.Report("%s: %v", cmp.Or(fixedName, "services"), err)
+	}
+	guard.Flush(20 * time.Millisecond)
+	if err != nil {
 		os.Exit(1)
 	}
 }

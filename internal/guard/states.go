@@ -137,7 +137,7 @@ func (r *archiver) decide(ctx context.Context, f securitylog.File, p *recorded, 
 }
 
 func (p *recorded) report(f securitylog.File, cause error) {
-	fmt.Fprintf(os.Stderr, "security log file %s stays in the log folder: %s (next try after %v): %v\n", f.Path(), p.state.advice(), p.wait, cause)
+	Report("security log file %s stays in the log folder: %s (next try after %v): %v", f.Path(), p.state.advice(), p.wait, cause)
 }
 
 // fault returns the fault of a folder or a disk behind err, for which the pass must

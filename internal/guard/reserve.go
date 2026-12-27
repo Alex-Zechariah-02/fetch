@@ -9,7 +9,6 @@ package guard
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -94,7 +93,7 @@ func (r *archiver) keepReserve(ctx context.Context) {
 			held += info.Size()
 			continue
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "security log reserve %s not checked: %v\n", f.path, err)
+			Report("security log reserve %s not checked: %v", f.path, err)
 			continue
 		}
 		if at := f.released.Load(); at != nil && time.Since(*at) < s.pause {
@@ -122,20 +121,20 @@ func (r *archiver) keepReserve(ctx context.Context) {
 
 // reportReserve prints a reserve file that was not made; the pass retries.
 func reportReserve(err error) {
-	fmt.Fprintf(os.Stderr, "security log reserve not made yet: %v\n", err)
+	Report("security log reserve not made yet: %v", err)
 }
 
 // reportSync prints a reserve's folder sync error, which a release tolerates:
 // the file is gone and its refill pause has started.
 func reportSync(label string, err error) {
-	fmt.Fprintf(os.Stderr, "security log %s folder sync failed: %v\n", label, err)
+	Report("security log %s folder sync failed: %v", label, err)
 }
 
 // release starts the refill pause before unlink makes the reserve absent.
 func (f *reserveFile) release() bool {
 	removed, err := securitylog.RemoveReserve(f.path, &f.released)
 	if err != nil && !removed {
-		fmt.Fprintf(os.Stderr, "security log %s not released yet: %v\n", f.label, err)
+		Report("security log %s not released yet: %v", f.label, err)
 		return false
 	}
 	if err != nil {
@@ -153,7 +152,7 @@ func (l *securityLog) releaseReserve() bool {
 	if !l.reserves.general.release() {
 		return false
 	}
-	fmt.Fprintf(os.Stderr, "security log reserve released: the disk is full; the oldest files are evicted to make room\n")
+	Report("security log reserve released: the disk is full; the oldest files are evicted to make room")
 	l.archive.signal()
 	return true
 }

@@ -81,7 +81,7 @@ func evictionError(f securitylog.File, err error) error {
 // reportKept prints a file the pass keeps because it cannot read or delete it.
 func reportKept(f securitylog.File, err error) {
 	if errors.Is(err, securitylog.ErrUnreadable) {
-		fmt.Fprintf(os.Stderr, "security log file %s kept: %v\n", f.Name, err)
+		Report("security log file %s kept: %v", f.Name, err)
 	}
 }
 

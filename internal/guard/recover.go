@@ -56,7 +56,7 @@ func (l *securityLog) recordFailure(err error) {
 	from := l.currentHealth()
 	if errors.Is(err, errFolderFull) {
 		if l.moveHealth(from, healthFull) {
-			fmt.Fprintf(os.Stderr, "security log folder full; admission refused until rotated files are moved away: %v\n", err)
+			Report("security log folder full; admission refused until rotated files are moved away: %v", err)
 		}
 		return
 	}
@@ -71,7 +71,7 @@ func (l *securityLog) recordFailure(err error) {
 		l.suspectEnd = l.size
 	}
 	if l.moveHealth(from, to) && from != to {
-		fmt.Fprintf(os.Stderr, "security log cannot write (%s); admission refused until it can: %v\n", l.reason, err)
+		Report("security log cannot write (%s); admission refused until it can: %v", l.reason, err)
 	}
 	if to == healthNoSpace {
 		l.spaceFails.Add(1)
@@ -113,14 +113,14 @@ func (l *securityLog) ready() bool {
 		}
 		if state == healthDown {
 			if err := l.replace(); err != nil {
-				fmt.Fprintf(os.Stderr, "security log file not replaced yet: %v\n", err)
+				Report("security log file not replaced yet: %v", err)
 				return false
 			}
 		}
 		// A rotation that could not open its replacement left no file to write to.
 		if state == healthNoSpace && l.file == nil {
 			if err := l.reopen(); err != nil {
-				fmt.Fprintf(os.Stderr, "security log file not replaced yet: %v\n", err)
+				Report("security log file not replaced yet: %v", err)
 				return false
 			}
 		}
@@ -137,7 +137,7 @@ func (l *securityLog) ready() bool {
 		if l.moveHealth(state, healthWriting) && l.reason == "sync_failed" {
 			l.recoveries.Add(1)
 		}
-		fmt.Fprintf(os.Stderr, "security log writing again (%s)\n", l.reason)
+		Report("security log writing again (%s)", l.reason)
 		l.reason, l.suspect, l.suspectEnd = "", "", 0
 		l.since = time.Time{}
 		// The replaced file waits to be archived. Not before the recovery: an
@@ -152,7 +152,7 @@ func (l *securityLog) ready() bool {
 // noteUnlisted reports why a full folder cannot be listed, once until it can.
 func (l *securityLog) noteUnlisted(cause error) {
 	if !l.unlisted {
-		fmt.Fprintf(os.Stderr, "security log folder not listed; admission refused until it can be: %v\n", cause)
+		Report("security log folder not listed; admission refused until it can be: %v", cause)
 	}
 	l.unlisted = true
 }

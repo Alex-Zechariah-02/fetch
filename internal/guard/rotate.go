@@ -49,7 +49,7 @@ func (l *securityLog) keepActive(err error) error {
 		return errLogSaved
 	}
 	if l.moveHealth(healthWriting, healthRotating) {
-		fmt.Fprintf(os.Stderr, "security log rotation failed; writing continues to %s and the rotation is retried: %v\n", l.path, err)
+		Report("security log rotation failed; writing continues to %s and the rotation is retried: %v", l.path, err)
 	}
 	return nil
 }
@@ -97,7 +97,7 @@ func (l *securityLog) open() error {
 	// A crash can keep part of an unsynced record; ending its line keeps the
 	// fragment as evidence and the next record on a line of its own.
 	if torn {
-		fmt.Fprintf(os.Stderr, "security log %s ends inside a record; its line is ended at offset %d\n", l.path, end)
+		Report("security log %s ends inside a record; its line is ended at offset %d", l.path, end)
 		if err := l.persist([]byte("\n")); err != nil {
 			l.file = nil
 			return errors.Join(err, file.Close())

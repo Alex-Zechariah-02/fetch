@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -117,7 +116,7 @@ func (r *archiver) pass(ctx context.Context) {
 		return
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "security log files not listed yet: %v\n", err)
+		Report("security log files not listed yet: %v", err)
 		return
 	}
 	r.prune(files)
@@ -149,7 +148,7 @@ func (r *archiver) pass(ctx context.Context) {
 		return
 	}
 	if err := r.measure(securitylog.DiskOf); err != nil {
-		fmt.Fprintf(os.Stderr, "security log backlog not listed yet: %v\n", err)
+		Report("security log backlog not listed yet: %v", err)
 		return
 	}
 }
@@ -161,7 +160,7 @@ func (r *archiver) report(err error) {
 		r.note(err)
 		return
 	}
-	fmt.Fprintln(os.Stderr, err)
+	Report("%v", err)
 }
 
 // listed returns rotated files from the live folder and, whenever the archive
@@ -187,7 +186,7 @@ func (r *archiver) listed(ctx context.Context) ([]securitylog.File, error) {
 	r.note(err)
 	// An archive that is away stays so until the operator acts: note says it once.
 	if !errors.Is(err, securitylog.ErrAway) {
-		fmt.Fprintf(os.Stderr, "security log archive %s not listed yet: %v\n", r.dir, err)
+		Report("security log archive %s not listed yet: %v", r.dir, err)
 	}
 	return live, nil
 }
@@ -285,9 +284,9 @@ func (r *archiver) note(cause error) bool {
 	}
 	r.away = away
 	if usable {
-		fmt.Fprintf(os.Stderr, "security log archive folder %s available again\n", r.dir)
+		Report("security log archive folder %s available again", r.dir)
 	} else {
-		fmt.Fprintf(os.Stderr, "security log archive folder %s unavailable; rotated files are compressed in the log folder: %v\n", r.dir, cause)
+		Report("security log archive folder %s unavailable; rotated files are compressed in the log folder: %v", r.dir, cause)
 	}
 	return true
 }
