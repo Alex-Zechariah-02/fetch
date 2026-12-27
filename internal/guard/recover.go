@@ -198,6 +198,9 @@ func (l *securityLog) reopen() error {
 // file is the log's own before anything else can fail, so a later attempt
 // deletes or renames no other file.
 func (l *securityLog) create() error {
+	if err := l.checkOwner(); err != nil {
+		return err
+	}
 	file, err := l.openFile(l.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return err

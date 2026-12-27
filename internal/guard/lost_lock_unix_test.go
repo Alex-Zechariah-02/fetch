@@ -49,3 +49,39 @@ func TestStopAfterLostLockLeavesTheFile(t *testing.T) {
 		t.Errorf("the stop left %d of %d bytes of the next owner's file: %v", len(after), len(saved), err)
 	}
 }
+
+// Another folder takes the place of the log's own between a save and the rotation
+// after it: the log leaves nothing there.
+func TestRotationLeavesAnotherFolderEmpty(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "log")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := small(Storage{})
+	swapped := false
+	cfg.syncFile = func(file *os.File) error {
+		info, err := file.Stat()
+		if err != nil || info.Size() == 0 || swapped {
+			return errors.Join(err, syncActive(file))
+		}
+		if end, err := logicalEnd(file); err == nil && end >= cfg.limit {
+			swapped = true
+			return errors.Join(syncActive(file), os.Rename(dir, dir+".old"), os.Mkdir(dir, 0o700))
+		}
+		return syncActive(file)
+	}
+	l, err := openLog(t.Context(), filepath.Join(dir, LogFile("orders")), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.close)
+	for n := 0; admit(l, "GET") == nil; n++ {
+		if n > 20 {
+			t.Fatal("the log goes on without its folder")
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("the other folder holds %v: %v", entries, err)
+	}
+}
