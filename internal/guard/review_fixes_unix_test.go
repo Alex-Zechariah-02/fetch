@@ -1,4 +1,4 @@
-// Regression test for Fetch Step 1 review finding R04 on Unix.
+// A replaced lock file refuses the next ordinary commit.
 
 //go:build !windows
 

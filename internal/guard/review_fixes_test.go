@@ -1,4 +1,4 @@
-// Regression tests for Fetch Step 1 review findings R05 and R06.
+// A replaced active file stays, and an archived original stays without ownership.
 
 package guard
 
