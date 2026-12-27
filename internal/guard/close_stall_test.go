@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestCloseReportsWhatAStalledDiskHolds(t *testing.T) {
@@ -54,8 +56,24 @@ func TestCloseReportsWhatAStalledDiskHolds(t *testing.T) {
 		if !errors.As(l.closeError, &unsaved) || unsaved.records != 3 {
 			t.Errorf("close reported %v, want 3 records not confirmed saved", l.closeError)
 		}
+		if other, ownErr := securitylog.Own(l.path); !errors.Is(ownErr, securitylog.ErrHeld) {
+			if other != nil {
+				if closeErr := other.Close(); closeErr != nil {
+					t.Logf("close competing owner: %v", closeErr)
+				}
+			}
+			t.Errorf("Own while writer stalled = %v, want ErrHeld", ownErr)
+		}
 		close(stalled)
 		<-l.done
+		<-l.releasedDone()
+		owner, ownErr := securitylog.Own(l.path)
+		if ownErr != nil {
+			t.Fatalf("Own after stalled writer finished = %v, want nil", ownErr)
+		}
+		if err := owner.Close(); err != nil {
+			t.Fatal(err)
+		}
 	})
 }
 
@@ -79,8 +97,25 @@ func TestCloseSavesRecordsBesideAStalledArchiver(t *testing.T) {
 		if !errors.Is(l.closeError, errArchiverBusy) {
 			t.Errorf("close reported %v, want %v", l.closeError, errArchiverBusy)
 		}
+		if other, err := securitylog.Own(l.path); !errors.Is(err, securitylog.ErrHeld) {
+			if other != nil {
+				if closeErr := other.Close(); closeErr != nil {
+					t.Logf("close competing owner: %v", closeErr)
+				}
+			}
+			t.Errorf("Own while stalled archiver still running = %v, want ErrHeld", err)
+		}
 		if saved := count(records(t, dir), kindHandled); saved != 1 {
 			t.Errorf("%d records saved, want 1", saved)
+		}
+		close(l.archive.done)
+		<-l.releasedDone()
+		owner, ownErr := securitylog.Own(l.path)
+		if ownErr != nil {
+			t.Fatalf("Own after stalled archiver finished = %v, want nil", ownErr)
+		}
+		if err := owner.Close(); err != nil {
+			t.Fatal(err)
 		}
 	})
 }

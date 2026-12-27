@@ -183,6 +183,9 @@ func (r *archiver) content(f securitylog.File, records bool, limit int64) (sum s
 // release deletes the recorded file f from the log folder. It stays when it or its
 // copy changed since the two were proven.
 func (r *archiver) release(f securitylog.File, p *recorded) error {
+	if err := r.log.checkOwner(); err != nil {
+		return fmt.Errorf("%w: %w", errUndeleted, err)
+	}
 	// Looked at last, so only a change in this instant is missed.
 	if err := r.unchanged(f, p); err != nil {
 		return fmt.Errorf("%w: %w", errUndeleted, err)

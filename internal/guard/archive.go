@@ -105,8 +105,23 @@ func (r *archiver) halt(limit time.Duration) bool {
 	}
 }
 
+func (r *archiver) closed() bool {
+	if r == nil {
+		return true
+	}
+	select {
+	case <-r.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // pass archives what waits, then evicts and keeps the reserve.
 func (r *archiver) pass(ctx context.Context) {
+	if r.log.checkOwner() != nil {
+		return
+	}
 	r.check()
 	files, err := r.listed()
 	if err != nil {
@@ -118,7 +133,7 @@ func (r *archiver) pass(ctx context.Context) {
 		r.works() // no file is left whose copy failed
 	}
 	for _, f := range files {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || r.log.checkOwner() != nil {
 			return
 		}
 		if f.Dir != r.live {
@@ -189,6 +204,9 @@ func (r *archiver) archive(ctx context.Context, f securitylog.File) error {
 // f. No step reads or writes while f cannot be deleted, so a file that somebody
 // holds costs no receipt at any start.
 func (r *archiver) attempt(ctx context.Context, f securitylog.File, p *recorded) error {
+	if err := r.log.checkOwner(); err != nil {
+		return err
+	}
 	if p.state == fileRecorded && r.copied(p) {
 		if done, err := r.retry(f, p); done || err != nil {
 			return err

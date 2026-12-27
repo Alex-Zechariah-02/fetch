@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const (
@@ -76,10 +78,16 @@ var (
 
 // securityLog owns its file: only run writes, rotates or closes it.
 type securityLog struct {
-	path string
-	file *os.File
-	lock *os.File // held from openLog until the final close in run (hold)
-	size int64    // bytes of records in the active file: its logical end
+	path       string
+	file       *os.File
+	activeInfo os.FileInfo        // identity of the accepted active file
+	owner      *securitylog.Owner // held from openLog until writer and archiver have returned
+	ownerOnce  sync.Once
+	ownerErr   error
+	releasedCh chan struct{}
+	lateOnce   sync.Once
+	lateDone   chan struct{}
+	size       int64 // bytes of records in the active file: its logical end
 	// filled is the file's size on disk: past size it is a synced zero tail.
 	filled     int64
 	limit      int64 // rotation size, maxLogBytes
@@ -135,23 +143,19 @@ func logSettings(s Storage) logConfig {
 
 // newLog builds the log for path from cfg, not yet opened or started.
 func newLog(path string, cfg logConfig) *securityLog {
-	l := &securityLog{path: path, limit: cfg.limit, openFile: cfg.openFile, queue: make(chan entry, queueSize), evictCh: make(chan entry, 1), done: make(chan struct{})}
+	l := &securityLog{
+		path:       path,
+		limit:      cfg.limit,
+		openFile:   cfg.openFile,
+		queue:      make(chan entry, queueSize),
+		evictCh:    make(chan entry, 1),
+		done:       make(chan struct{}),
+		releasedCh: make(chan struct{}),
+		lateDone:   make(chan struct{}),
+	}
 	l.refuse = cfg.storage.Refuse
 	l.reserves = newReserves(path, cfg.storage.Reserve, cfg.pause)
 	return l
-}
-
-// hold locks the file path + ".lock", opened through the log's own open, so
-// that one process owns the log.
-func hold(path string, open func(string, int, os.FileMode) (*os.File, error)) (*os.File, error) {
-	file, err := open(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := lockFile(file); err != nil {
-		return nil, errors.Join(fmt.Errorf("security log %s is held by another process: %w", path, err), file.Close())
-	}
-	return file, nil
 }
 
 // openStored opens the log at path with s and the production values.
@@ -163,14 +167,14 @@ func openStored(ctx context.Context, path string, s Storage) (*securityLog, erro
 // user, and starts the archiver unless cfg names no archive folder; the
 // archiver runs until ctx ends or halt.
 func openLog(ctx context.Context, path string, cfg logConfig) (*securityLog, error) {
-	lock, err := hold(path, cfg.openFile)
+	owner, err := securitylog.Own(path)
 	if err != nil {
 		return nil, err
 	}
-	l := newLog(path, cfg)
-	l.lock = lock
+	l := newLog(owner.Path(), cfg)
+	l.owner = owner
 	if err := l.open(); err != nil {
-		return nil, errors.Join(err, l.lock.Close())
+		return nil, errors.Join(err, l.releaseOwner())
 	}
 	if cfg.storage.Archive != "" {
 		l.archive = newArchiver(l, cfg.storage)

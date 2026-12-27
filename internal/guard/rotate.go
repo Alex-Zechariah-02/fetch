@@ -46,9 +46,17 @@ func (l *securityLog) keepActive(err error) error {
 // open continues the active file at its logical end, creating it private to
 // this user; a zero tail a stopped process left is overwritten in place.
 func (l *securityLog) open() error {
+	if err := l.checkOwner(); err != nil {
+		return err
+	}
 	file, err := l.openFile(l.path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
+	}
+	if l.owner != nil {
+		if err := l.owner.Accept(file); err != nil {
+			return errors.Join(err, file.Close())
+		}
 	}
 	info, err := file.Stat()
 	if err != nil {
@@ -65,7 +73,8 @@ func (l *securityLog) open() error {
 	if err := securitylog.SyncDir(filepath.Dir(l.path)); err != nil {
 		return errors.Join(err, file.Close())
 	}
-	l.file, l.size, l.filled = file, end, info.Size()
+	os.SameFile(info, info)
+	l.file, l.activeInfo, l.size, l.filled = file, info, end, info.Size()
 	// A crash can keep part of an unsynced record; ending its line keeps the
 	// fragment as evidence and the next record on a line of its own.
 	if torn {
@@ -83,6 +92,9 @@ func (l *securityLog) open() error {
 // one, then wakes the archiver. Under refuse it first checks the log folder
 // has room for another file.
 func (l *securityLog) rotate() error {
+	if err := l.checkOwner(); err != nil {
+		return err
+	}
 	if l.refuse {
 		// A folder that cannot be listed cannot show the bound holds.
 		if full, err := l.folderFull(); err != nil || full {
@@ -121,10 +133,18 @@ func (l *securityLog) setAside() (string, error) {
 			return "", err
 		}
 		if !taken {
-			err := l.written.rotate(func() error {
+			info, err := os.Lstat(l.path)
+			if err != nil {
+				return "", err
+			}
+			if l.activeInfo != nil && !os.SameFile(l.activeInfo, info) {
+				return "", fmt.Errorf("%s changed before it could be rotated", l.path)
+			}
+			err = l.written.rotate(func() error {
 				if err := securitylog.Rename(l.path, name); err != nil {
 					return err
 				}
+				l.activeInfo = nil
 				l.size, l.filled = 0, 0
 				return nil
 			})

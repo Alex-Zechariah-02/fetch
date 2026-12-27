@@ -19,6 +19,9 @@ import (
 // failure, or the eviction failure that ends the pass, is returned so the pass
 // prints it; the next pass retries.
 func (r *archiver) trim(ctx context.Context) error {
+	if err := r.log.checkOwner(); err != nil {
+		return err
+	}
 	var files []securitylog.File
 	var listErr error
 	active, ok := r.log.written.steady(func() {
@@ -179,6 +182,9 @@ func (r *archiver) evict(ctx context.Context, f securitylog.File, reason string,
 	// The record names the file as it was read; another one stays.
 	if err := securitylog.Unchanged(before, now); err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
+	}
+	if err := r.log.checkOwner(); err != nil {
+		return err
 	}
 	if err := root.Remove(f.Name); err != nil {
 		return err

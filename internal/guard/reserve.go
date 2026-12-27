@@ -99,6 +99,9 @@ func (r *archiver) keepReserve() {
 		if err != nil || !s.roomFor(d, f.size, r.minFree) {
 			continue
 		}
+		if r.log.checkOwner() != nil {
+			return
+		}
 		if err := securitylog.MakeReserve(f.path, f.size); err != nil {
 			reportReserve(err)
 			continue
@@ -135,7 +138,7 @@ func (f *reserveFile) release() bool {
 // releaseReserve deletes the reserve file so a write that met no space can
 // be tried again; only the writer calls it.
 func (l *securityLog) releaseReserve() bool {
-	if l.reserves == nil {
+	if l.reserves == nil || l.checkOwner() != nil {
 		return false
 	}
 	if !l.reserves.general.release() {
@@ -149,7 +152,7 @@ func (l *securityLog) releaseReserve() bool {
 // releaseEvictReserve deletes the eviction reserve file and syncs its folder
 // so an eviction record can be written while the log is in noSpace.
 func (l *securityLog) releaseEvictReserve() bool {
-	if l.reserves == nil {
+	if l.reserves == nil || l.checkOwner() != nil {
 		return false
 	}
 	return l.reserves.evict.release()

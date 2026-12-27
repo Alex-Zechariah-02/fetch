@@ -50,8 +50,18 @@ func (l *securityLog) close() {
 	defer cancel()
 	select {
 	case <-l.done:
-		l.closeError = errors.Join(busy, l.flushError)
+		var ownerErr error
+		if l.archive.closed() {
+			ownerErr = l.releaseOwner()
+		} else {
+			if busy == nil {
+				busy = errArchiverBusy
+			}
+			l.scheduleRelease()
+		}
+		l.closeError = errors.Join(busy, l.flushError, ownerErr)
 	case <-flush.Done():
+		l.scheduleRelease()
 		l.closeError = errors.Join(busy, &unsavedError{path: l.path, records: l.unsaved()})
 	}
 }

@@ -1,8 +1,7 @@
-// A full disk on Linux, where /dev/full refuses every write for want of
-// space: the writer releases the reserve file and tries once more.
-// A seccomp bound answering ENOSPC and a file-size limit ending a write in
-// SIGXFSZ play a fuller disk; both bind the process for good, so the tests
-// that set them re-run themselves in a child process.
+// A full disk on Linux: a seccomp bound answering ENOSPC and a file-size
+// limit ending a write in SIGXFSZ play a full disk without a mount or
+// privilege; both bind the process for good, so the tests that set them
+// re-run themselves in a child process.
 
 //go:build linux
 
@@ -16,8 +15,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"unsafe"
 
@@ -28,23 +25,15 @@ import (
 // tried again, and is refused when the retry fails too.
 func TestLogFullDiskReleasesReserve(t *testing.T) {
 	t.Parallel()
-	var opens atomic.Int32
-	// The log's lock file opens through the same seam; only the active file's later opens land on /dev/full.
-	opener := func(name string, flag int, perm os.FileMode) (*os.File, error) {
-		if strings.HasSuffix(name, ".lock") || opens.Add(1) == 1 {
-			return os.OpenFile(name, flag, perm)
-		}
-		return os.OpenFile("/dev/full", os.O_RDWR, 0)
+	if os.Getenv(childEnv) == "" {
+		runChild(t)
+		return
 	}
 	cfg := small(Storage{ArchiveBytes: 1 << 30, Reserve: 64 << 10})
-	cfg.limit, cfg.openFile = 1, opener
 	l, _ := archived(t, cfg)
 	defer l.close()
 	waitUntil(t, "the reserve", func() bool { _, err := os.Stat(l.reserves.general.path); return err == nil })
-	// The first admission exceeds the 1-byte limit and rotates onto /dev/full.
-	if err := admit(l, "GET"); err != nil {
-		t.Fatal(err)
-	}
+	boundWrite(t, l.file.Fd(), 0)
 	if err := admit(l, "GET"); err == nil {
 		t.Fatal("a record admitted on a full disk")
 	}

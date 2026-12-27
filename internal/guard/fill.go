@@ -33,6 +33,9 @@ var zeros [fillStep]byte
 // full disk must leave no suffix that a shorter recovery record could expose;
 // WriteAt does not count its last partial write, so any space failure truncates.
 func (l *securityLog) persist(data []byte) error {
+	if err := l.checkOwner(); err != nil {
+		return err
+	}
 	end := l.size + int64(len(data))
 	if err := l.reserve(end); err != nil {
 		return err

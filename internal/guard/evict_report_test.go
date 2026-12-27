@@ -38,6 +38,14 @@ func TestEvictionErrorNamesFile(t *testing.T) {
 func TestPassPrintsEachFailedEviction(t *testing.T) {
 	l, dir := archived(t, logSettings(Storage{ArchiveBytes: 1 << 30}))
 	l.close()
+	// Re-acquire ownership for the synthetic post-close pass() call so the test
+	// exercises the closed-writer eviction refusal rather than the released-owner guard.
+	owner, err := securitylog.Own(l.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.owner = owner
+	t.Cleanup(func() { _ = owner.Close() })
 	archive := filepath.Join(dir, "archive")
 	src := filepath.Join(t.TempDir(), securitylogtest.Packed().Name)
 	if err := os.WriteFile(src, []byte(securitylogtest.Packed().Content), 0o600); err != nil {

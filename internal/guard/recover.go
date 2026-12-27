@@ -108,6 +108,9 @@ func (l *securityLog) ready() bool {
 			return false
 		}
 		l.tried = time.Now()
+		if err := l.checkOwner(); err != nil {
+			return false
+		}
 		if state == healthDown {
 			if err := l.replace(); err != nil {
 				fmt.Fprintf(os.Stderr, "security log file not replaced yet: %v\n", err)
@@ -157,17 +160,24 @@ func (l *securityLog) noteUnlisted(cause error) {
 // reopen closes the suspect file and moves it aside (deleting one this
 // recovery opened that holds nothing), then opens a new active file.
 func (l *securityLog) reopen() error {
+	if err := l.checkOwner(); err != nil {
+		return err
+	}
 	if l.file != nil {
 		// The file is already suspect; its close error adds nothing.
 		_ = l.file.Close()
 		l.file = nil
 	}
-	_, err := os.Lstat(l.path)
+	info, err := os.Lstat(l.path)
 	switch {
 	case err == nil && l.fresh:
+		if l.activeInfo != nil && !os.SameFile(l.activeInfo, info) {
+			return fmt.Errorf("%s changed before it could be removed", l.path)
+		}
 		if err := os.Remove(l.path); err != nil {
 			return err
 		}
+		l.activeInfo = nil
 	case err == nil:
 		name, err := l.setAside()
 		if name != "" && l.suspect == "" {
@@ -176,18 +186,30 @@ func (l *securityLog) reopen() error {
 		if err != nil {
 			return err
 		}
-	case !errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist):
+		l.activeInfo = nil
+	default:
 		return err
 	}
 	file, err := l.openFile(l.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
+	if l.owner != nil {
+		if err := l.owner.Accept(file); err != nil {
+			return errors.Join(err, file.Close())
+		}
+	}
+	opened, err := file.Stat()
+	if err != nil {
+		return errors.Join(err, file.Close())
+	}
+	os.SameFile(opened, opened)
 	l.fresh = true
 	if err := securitylog.SyncDir(filepath.Dir(l.path)); err != nil {
 		return errors.Join(err, file.Close())
 	}
-	l.file, l.size, l.filled = file, 0, 0
+	l.file, l.activeInfo, l.size, l.filled = file, opened, 0, 0
 	l.written.Store(0)
 	return nil
 }
