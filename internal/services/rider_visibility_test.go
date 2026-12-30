@@ -6,6 +6,8 @@ package services
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -17,21 +19,16 @@ func TestRiderOrderDetailVisibility(t *testing.T) {
 
 	w := serviceRequest(s, fixture{method: "GET", path: "/orders/jobs", subject: "rider-01", roles: "RIDER"})
 	var board struct {
-		Available []Order `json:"available"`
+		Available []Job `json:"available"`
 	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &board) != nil {
 		t.Fatalf("jobs: %d %s", w.Code, w.Body)
 	}
-	listed := false
-	for _, order := range board.Available {
-		if order.ID == id {
-			listed = true
-			break
-		}
-	}
-	if !listed {
+	at := slices.IndexFunc(board.Available, func(job Job) bool { return job.ID == id })
+	if at < 0 {
 		t.Fatalf("jobs do not list %s: %s", id, w.Body)
 	}
+	waiting, text := board.Available[at], w.Body.String()
 
 	w = serviceRequest(s, fixture{method: "GET", path: "/orders/detail/" + id, subject: "rider-01", roles: "RIDER"})
 	if w.Code != http.StatusNotFound {
@@ -48,6 +45,11 @@ func TestRiderOrderDetailVisibility(t *testing.T) {
 	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &detail) != nil || detail.Order.ID != id {
 		t.Fatalf("own detail: %d %s", w.Code, w.Body)
+	}
+	// The board gave the area of the order and neither its street nor its customer.
+	order := detail.Order
+	if waiting.Address != (Area{order.Address.Postcode, order.Address.City}) || strings.Contains(text, order.Address.Line1) || strings.Contains(text, order.Customer) {
+		t.Errorf("the board showed %+v of %+v: %s", waiting.Address, order.Address, text)
 	}
 	w = serviceRequest(s, fixture{method: "GET", path: "/orders/detail/" + id, subject: "rider-02", roles: "RIDER"})
 	if w.Code != http.StatusNotFound {
