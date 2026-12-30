@@ -110,6 +110,18 @@ type container struct {
 	Command []string `yaml:"command"`
 	Tmpfs   []string `yaml:"tmpfs"`
 	Volumes []string `yaml:"volumes"`
+	Memory  string   `yaml:"mem_limit"`
+	Pids    int      `yaml:"pids_limit"`
+}
+
+// writable returns the folders of c in memory, without their options.
+func (c container) writable() []string {
+	var folders []string
+	for _, mount := range c.Tmpfs {
+		folder, _, _ := strings.Cut(mount, ":")
+		folders = append(folders, folder)
+	}
+	return folders
 }
 
 // target reports whether a volume of c is mounted at folder.
@@ -157,6 +169,22 @@ func TestComposeNeverPulls(t *testing.T) {
 	}
 }
 
+// Without a limit, one container can take all memory or all process IDs of the
+// host, and the other one stops with it.
+func TestComposeLimitsEachContainer(t *testing.T) {
+	t.Parallel()
+	for name, service := range readCompose(t) {
+		if service.Memory == "" || service.Pids <= 0 {
+			t.Errorf("%s: mem_limit %q and pids_limit %d, want both", name, service.Memory, service.Pids)
+		}
+		for _, mount := range service.Tmpfs {
+			if !strings.Contains(mount, "size=") {
+				t.Errorf("%s: the folder in memory %q has no size", name, mount)
+			}
+		}
+	}
+}
+
 // An image copied to another host carries the licence texts with it.
 func TestImageHoldsTheLicences(t *testing.T) {
 	t.Parallel()
@@ -184,7 +212,7 @@ func TestLauncherAcceptsComposeUp(t *testing.T) {
 	args := service.Command[1:]
 	// The refusal of this address comes after every flag and the mode were accepted.
 	replaceValue(t, args, "-bind", "127.0.0.1")
-	if home := replaceValue(t, args, "-home", t.TempDir()); !slices.Contains(service.Tmpfs, home) {
+	if home := replaceValue(t, args, "-home", t.TempDir()); !slices.Contains(service.writable(), home) {
 		t.Errorf("-home %s is not a writable folder of the container", home)
 	}
 	if programs, held := replaceValue(t, args, "-programs", t.TempDir()), readImage(t).folder; programs != held {

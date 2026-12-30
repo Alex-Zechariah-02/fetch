@@ -9,6 +9,12 @@ x-hardened: &hardened
   network_mode: host
   # Seed-only runs need no writable root, no capability and no privilege gain.
   read_only: true
+  # With 512 clients at once and 64 sign-ins to the Dashboard the gateway used
+  # 174 MiB and 27 threads, Fetch 199 MiB and 68. A container that needs far
+  # more is at fault and must not take the memory or the process IDs of the
+  # other one.
+  mem_limit: 1g
+  pids_limit: 512
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   environment:
@@ -23,7 +29,7 @@ services:
     # Built or loaded on this host, never looked up in a registry.
     pull_policy: never
     command: [up, -role, fetch, -bind, "${FETCH_IP:?set FETCH_IP to the -fetch address given to demo certs}", -certs, /certs, -programs, /opt/fetch, -home, /tmp]
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=256m"]
     volumes:
       - ${CERTS:?set CERTS to the folder demo certs wrote, outside this checkout}/fetch:/certs:ro
     # demo up ends its children within 12 s, then its server in 5 s, so 20 s covers it.

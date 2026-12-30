@@ -40,7 +40,7 @@ go run ./cmd/demo up -role gateway -fetch <fetch-ip> -certs <folder>/gateway    
 - `Dockerfile` builds an image of the shop's build and the `demo`, `services` and `accounts` programs, in `/opt/fetch`, and the licence texts in `/licenses`, running as the non-root user 65531 on the distroless static Debian 13 image (the APIWard image runs as 65532, so on one host neither user can read the other's files).
 - It runs `demo up -role fetch -programs /opt/fetch` with the fetch folder of `demo certs` mounted read-only and a temporary `/tmp`, so every start begins from seed; its health check is `demo health`.
 - `compose.yaml` runs it beside the APIWard image, built from the APIWard checkout beside this one (`APIWARD=<folder>` names another), on one Linux host with Docker Engine and its Compose plugin.
-- Both containers use the host's network, so the Dashboard and metrics stay on the host's loopback and no address translation sits in the request path; both run with a read-only root file system, no capabilities and `no-new-privileges`, and pass `EAT_PORT_OFFSET` through.
+- Both containers use the host's network, so the Dashboard and metrics stay on the host's loopback and no address translation sits in the request path; both run with a read-only root file system, no capabilities, `no-new-privileges` and at most 1 GiB of memory and 512 processes (Fetch writes at most 256 MiB to `/tmp`), and pass `EAT_PORT_OFFSET` through.
 - The gateway keeps its database and security log in the named volume `gateway`.
 - The images are built inside Docker, and `demo certs` also runs from the Fetch image, so a host with only Docker needs no Go (see First run on one host).
 
