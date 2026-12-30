@@ -1,10 +1,13 @@
 // The private demonstration directory on Windows: its access list is its own,
-// and neither the directory nor a file in it opens to a broad group.
+// and neither the directory nor a file in it opens to a broad group. And the
+// interrupt of a child, which goes to a process ID.
 
 package main
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"testing"
@@ -14,6 +17,20 @@ import (
 
 // broadAccess matches an access entry for authenticated users, users or everyone.
 var broadAccess = regexp.MustCompile(`;;;(AU|BU|WD)\)`)
+
+// Windows gives the ID of an ended process to a later one, which the demonstration
+// did not start.
+func TestEndedChildIsNotInterrupted(t *testing.T) {
+	t.Parallel()
+	child := exec.Command("cmd", "/c", "exit 0")
+	newProcessGroup(child)
+	if err := child.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := interruptProcess(child); !errors.Is(err, os.ErrProcessDone) {
+		t.Errorf("the interrupt of an ended child: %v, want %v", err, os.ErrProcessDone)
+	}
+}
 
 func TestPrivateDirectoryDACL(t *testing.T) {
 	t.Parallel()

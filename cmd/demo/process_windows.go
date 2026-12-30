@@ -43,6 +43,11 @@ func interruptProcess(cmd *exec.Cmd) error {
 	if pid <= 0 || uint64(pid) > math.MaxUint32 {
 		return fmt.Errorf("process id %d out of range", pid)
 	}
+	// Windows gives the ID of an ended child to a later process. Signal 0 ends nothing
+	// and asks the handle, which Wait releases.
+	if err := cmd.Process.Signal(syscall.Signal(0)); errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.EINVAL) {
+		return os.ErrProcessDone
+	}
 	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(pid))
 }
 
