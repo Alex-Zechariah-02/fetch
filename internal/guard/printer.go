@@ -42,14 +42,14 @@ type printer struct {
 	mu    sync.Mutex
 	out   io.Writer
 	ring  [64]string
-	head  int             // the slot of the oldest line
-	size  int             // lines in the ring
-	lost  int             // lines dropped from a full ring, not reported yet
-	last  string          // the line last taken; equals of it are counted
-	again int             // equals of last, not reported yet
-	due   time.Time       // the first equal of last after it reports the count
-	busy  bool            // drain runs
-	idle  []chan struct{} // closed when drain ends
+	head  int           // the slot of the oldest line
+	size  int           // lines in the ring
+	lost  int           // lines dropped from a full ring, not reported yet
+	last  string        // the line last taken; equals of it are counted
+	again int           // equals of last, not reported yet
+	due   time.Time     // the first equal of last after it reports the count
+	busy  bool          // drain runs
+	idle  chan struct{} // closed when drain ends; nil while no flush waits
 }
 
 // line formats the text, cuts it to lineLimit bytes at a rune border and puts
@@ -128,15 +128,15 @@ func (p *printer) drain() {
 			p.head = (p.head + 1) % len(p.ring)
 			p.size--
 		case p.lost > 0 && !failed: // the count goes alone
-		case p.again > 0 && len(p.idle) > 0:
+		case p.again > 0 && p.idle != nil:
 			p.repeats() // a flush found the ring full
 			continue
 		default:
 			p.busy = false
-			for _, done := range p.idle {
-				close(done)
+			if p.idle != nil {
+				close(p.idle)
+				p.idle = nil
 			}
-			p.idle = nil
 			return
 		}
 		lost := p.lost
@@ -160,11 +160,13 @@ func (p *printer) drain() {
 // flush lets a repeat count out and returns once drain has ended, or once d
 // has passed.
 func (p *printer) flush(d time.Duration) {
-	done := make(chan struct{})
 	p.mu.Lock()
 	p.repeats()
+	if p.idle == nil {
+		p.idle = make(chan struct{})
+	}
+	done := p.idle
 	p.start()
-	p.idle = append(p.idle, done)
 	p.mu.Unlock()
 	timer := time.NewTimer(d)
 	defer timer.Stop()

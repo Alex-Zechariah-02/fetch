@@ -196,6 +196,10 @@ func TestPrinterFlushKeepsItsBound(t *testing.T) {
 	if d := time.Since(start); d >= time.Second {
 		t.Fatalf("Flush took %v with the write held", d)
 	}
+	waits := p.idle
+	if p.flush(time.Millisecond); p.idle != waits {
+		t.Error("each flush behind a held write leaves a wait of its own")
+	}
 }
 
 var errStuck = errors.New("the reader is gone")
