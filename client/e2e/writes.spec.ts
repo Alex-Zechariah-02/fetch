@@ -1,5 +1,5 @@
 // Writes and what follows them: a resend that cannot be dropped halfway, a
-// placed order that leaves a newer address and basket alone, a total that
+// checkout answer that names no order, a placed order that leaves a newer address and basket alone, a total that
 // follows a second price change, quick actions on a long board, an order that
 // the service set back after an action, and a write that stays busy until the
 // page shows its result. Answers are held or replaced in the browser so each
@@ -41,6 +41,30 @@ test.describe.serial('Writes and what follows them', () => {
       await expect(customer.getByRole('button', { name: 'Change the order instead' })).toBeDisabled()
     } finally {
       resent.open()
+      await customer.unroute('**/orders')
+    }
+  })
+
+  test('a checkout answer without its order keeps the basket, and the same order sent again is found', async ({ browser }) => {
+    const customer = await person(browser, 'customer2@fetch.test')
+    let posts = 0
+    await customer.route('**/orders', async (route) => {
+      if (route.request().method() !== 'POST' || ++posts > 1) return route.continue()
+      await route.fulfill({ response: await route.fetch(), json: { status: 'placed' } })
+    })
+    const lines = async () => {
+      const basket: { lines?: unknown[] } = await customer.evaluate(() => JSON.parse(sessionStorage.getItem('fetch.basket') ?? '{}'))
+      return basket.lines?.length ?? 0
+    }
+    try {
+      await checkout(customer)
+      await place(customer).click()
+      await expect(customer.getByRole('alert').filter({ hasText: 'It may or may not have been placed.' })).toBeVisible()
+      expect(await lines()).toBe(1)
+      await customer.getByRole('button', { name: 'Send the same order again' }).click()
+      await expect(customer).toHaveURL(/\/my-orders\/ORD-\d+\?placed=1$/)
+      expect(await lines()).toBe(0)
+    } finally {
       await customer.unroute('**/orders')
     }
   })

@@ -4,21 +4,21 @@
 import { useEffect, useReducer, useState, type FormEvent } from 'react'
 import { Money, PencilSimple, ShoppingBagOpen, Wallet } from '@phosphor-icons/react'
 import { addressErrors, addressLimits, blankAddress, cleanPostcode, defaultAddress, savedAddress, setAddress, trimAddress, useAddress } from '../lib/address'
-import { newIdempotencyKey, type Answer } from '../lib/api'
+import { badAnswer, newIdempotencyKey } from '../lib/api'
 import { basketSubtotal, currentBasket, emptyBasket, orderTotal, reprice, useBasket, type Basket } from '../lib/basket'
 import { inventoryPath, useWallet } from '../lib/endpoints'
 import { freeText, paymentNames, rm } from '../lib/format'
 import { describe, type Problem } from '../lib/messages'
 import { Link, navigate } from '../lib/router'
 import { call } from '../lib/session'
-import { states, type Address, type MerchantPage, type Order, type Payment, type Quote } from '../lib/types'
+import { states, type Address, type MerchantPage, type Payment, type Quote } from '../lib/types'
 import { Button, ButtonLink } from '../ui/button'
 import { cx } from '../ui/cx'
 import { SelectField, TextArea, TextField } from '../ui/field'
 import { Empty, ProblemNotice } from '../ui/notice'
 import { Photo } from '../ui/photo'
 import { useQuote } from '../shop/parts'
-import { expired, lost, orderWrite, sameOrder, settle, start, usePending, type Attempt, type Pending } from './pending'
+import { expired, lost, orderWrite, placedId, sameOrder, settle, start, usePending, type Attempt, type Pending } from './pending'
 
 // The Orders service's own note limit; the address fields below use its limits too.
 const noteLimit = 200
@@ -83,17 +83,20 @@ function Checkout({ basket, pending }: { basket: Basket; pending: Pending | null
     start(current)
     setRefusal(null)
     const kept = savedAddress()
-    const answer: Answer<{ order: Order }> = await call({ method: 'POST', path: '/orders', body: current.body, idempotencyKey: current.key })
+    const reply = await call<unknown>({ method: 'POST', path: '/orders', body: current.body, idempotencyKey: current.key })
     // A change of person cancels the call and has already ended the attempt.
-    if (answer.kind === 'cancelled') return
-    if (answer.kind === 'ok') {
+    if (reply.kind === 'cancelled') return
+    const placed = reply.kind === 'ok' ? placedId(reply.data) : null
+    if (placed !== null) {
       settle(current)
       // An address saved or a basket changed while the order was on its way is newer: it stays.
       if (savedAddress() === kept) setAddress(current.body.address)
       if (sameOrder(current, currentBasket())) emptyBasket()
-      navigate(`/my-orders/${encodeURIComponent(answer.data.order.id)}?placed=1`, { replace: true })
+      navigate(`/my-orders/${encodeURIComponent(placed)}?placed=1`, { replace: true })
       return
     }
+    // A success that names no order leaves its outcome unknown: the basket stays.
+    const answer = reply.kind === 'ok' ? badAnswer(reply) : reply
     const described = describe(answer, orderWrite)
     if (described?.unknown) {
       lost(current, described)

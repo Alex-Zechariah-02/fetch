@@ -85,6 +85,12 @@ export async function send<T>(request: Request): Promise<Answer<T>> {
   return { kind: 'failed', status: response.status, code, message, ref, service }
 }
 
+// badAnswer is a success whose body cannot be used, as the failure it is for
+// the page: what the service did stays unknown.
+export function badAnswer({ status, ref, service }: Extract<Answer<unknown>, { kind: 'ok' }>): Answer<never> {
+  return { kind: 'failed', status, code: 'bad_answer', message: null, ref, service }
+}
+
 // outcomeOfWrite says what the person may conclude about a change they asked
 // for. Only a success or a refusal is definite. A missing answer, or a
 // gateway or service error after the request may have been forwarded, leaves

@@ -2,7 +2,7 @@
 // optional polling and a whole read of a paged list.
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { Answer } from './api'
+import { badAnswer, type Answer } from './api'
 import { call, useSession } from './session'
 
 export interface Query<T> {
@@ -51,20 +51,16 @@ async function readAll<T>(path: string, signal: AbortSignal, onPage: () => void)
   onPage()
   const first = await call<T>({ method: 'GET', path, signal })
   if (first.kind !== 'ok') return first
-  if (!isPaged(first.data)) {
-    return { kind: 'failed', status: first.status, code: 'bad_answer', message: null, ref: first.ref, service: first.service }
-  }
+  if (!isPaged(first.data)) return badAnswer(first)
   const items: unknown[] = [...first.data.items]
   let next = typeof first.data.next === 'string' ? first.data.next : undefined
   for (let pages = 1; next && pages < pageLimit; pages++) {
     const after = cursorParam(next)
-    if (after === null) return { kind: 'failed', status: first.status, code: 'bad_answer', message: null, ref: first.ref, service: first.service }
+    if (after === null) return badAnswer(first)
     onPage()
     const page = await call<T>({ method: 'GET', path: `${path}${path.includes('?') ? '&' : '?'}after=${after}`, signal })
     if (page.kind !== 'ok') return page
-    if (!isPaged(page.data)) {
-      return { kind: 'failed', status: page.status, code: 'bad_answer', message: null, ref: page.ref, service: page.service }
-    }
+    if (!isPaged(page.data)) return badAnswer(page)
     items.push(...page.data.items)
     next = typeof page.data.next === 'string' ? page.data.next : undefined
   }
