@@ -154,10 +154,7 @@ func authorities(file []byte) (*x509.CertPool, error) {
 	pool, count := x509.NewCertPool(), 0
 	block, rest := pem.Decode(file)
 	for ; block != nil; block, rest = pem.Decode(rest) {
-		if block.Type != "CERTIFICATE" {
-			return nil, fmt.Errorf("it holds a %s, and only certificates are allowed", block.Type)
-		}
-		certificate, err := x509.ParseCertificate(block.Bytes)
+		certificate, err := x509.ParseCertificate(block.Bytes) // also refuses a key
 		if err != nil {
 			return nil, err
 		}
