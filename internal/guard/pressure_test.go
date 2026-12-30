@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,11 +34,11 @@ func TestLogKeepsQuarterForAdmissions(t *testing.T) {
 		t.Fatalf("a refusal past three quarters of the queue: lost %d, want 1", lost)
 	}
 	for i := range queueSize / 4 {
-		if !l.enqueue(&record{Kind: "request.admitted"}, false, make(chan error, 1), new(atomic.Int32)) {
+		if !l.enqueue(&record{Kind: "request.admitted"}, false, make(chan error, 1), new(turn)) {
 			t.Fatalf("admission %d refused within the admissions' quarter", i)
 		}
 	}
-	if l.enqueue(&record{Kind: "request.admitted"}, false, make(chan error, 1), new(atomic.Int32)) {
+	if l.enqueue(&record{Kind: "request.admitted"}, false, make(chan error, 1), new(turn)) {
 		t.Fatal("an admission queued past a full queue")
 	}
 }

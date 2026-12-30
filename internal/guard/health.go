@@ -46,5 +46,5 @@ func (l *securityLog) moveHealth(from, to logHealth) bool {
 // unavailable reports whether the log refuses records now.
 func (l *securityLog) unavailable() bool {
 	s := l.currentHealth()
-	return s == healthFull || s == healthDown || s == healthNoSpace
+	return s != healthWriting && s != healthRotating || l.progress.stalled()
 }

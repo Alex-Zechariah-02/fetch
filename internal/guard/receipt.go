@@ -6,7 +6,6 @@ package guard
 
 import (
 	"context"
-	"sync/atomic"
 	"time"
 )
 
@@ -41,7 +40,7 @@ func (l *securityLog) submit(ctx context.Context, r record, answers uint64) erro
 	}
 	done := make(chan error, 1)
 	r.Seq, r.Time = l.seq.Add(1), time.Now().UTC()
-	e := entry{line: appendRecord(nil, &r), done: done, state: new(atomic.Int32), answers: answers, receipt: r.Kind == kindArchived}
+	e := entry{line: appendRecord(nil, &r), done: done, turn: new(turn), answers: answers, receipt: r.Kind == kindArchived}
 	ctx, cancel := context.WithTimeout(ctx, commitWait)
 	defer cancel()
 	select {

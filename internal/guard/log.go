@@ -50,22 +50,14 @@ const (
 type entry struct {
 	line []byte     // the record as one JSON line, encoded by its request
 	done chan error // nil when nobody waits
-	// state settles an admission once: the writer takes it, or a commit
-	// whose wait ended withdraws it first, so it is never written.
-	state *atomic.Int32
-	loss  uint64
-	owed  kind // the kind of a record whose loss makes the stop incomplete, else empty
+	*turn
+	loss uint64
+	owed kind // the kind of a record whose loss makes the stop incomplete, else empty
 	// answers is the refused write an eviction answers, counted as
 	// spaceFails; 0 for an eviction over a budget or for free space.
 	answers uint64
 	receipt bool // the record of an archived file (receipt.go)
 }
-
-const (
-	entryQueued int32 = iota
-	entryTaken
-	entryWithdrawn
-)
 
 var (
 	errLogFailed = errors.New("security log unavailable")
@@ -98,6 +90,7 @@ type securityLog struct {
 	syncFile   func(*os.File) error
 	closeFile  func(*os.File) error
 	queue      chan entry
+	progress   progress // the clock of the queue
 	evictCh    chan entry
 	buffer     []byte // the last batch's memory, reused; only run uses it
 	seq        atomic.Uint64
@@ -196,11 +189,11 @@ func openLog(ctx context.Context, path string, cfg logConfig) (*securityLog, err
 	return l, nil
 }
 
-// commit queues r and waits until it is synced; a failed or full log, or a
-// wait longer than commitWait, refuses it.
+// commit queues r and waits until it is synced; a failed, full or stalled log,
+// or a wait longer than commitWait, refuses it.
 func (l *securityLog) commit(ctx context.Context, r *record) error {
-	done, state := make(chan error, 1), new(atomic.Int32)
-	if !l.enqueue(r, r.Kind.owed(), done, state) {
+	done, place := make(chan error, 1), new(turn)
+	if !l.enqueue(r, r.Kind.owed(), done, place) {
 		return errLogFailed
 	}
 	ctx, cancel := context.WithTimeout(ctx, commitWait)
@@ -213,7 +206,7 @@ func (l *securityLog) commit(ctx context.Context, r *record) error {
 		}
 		return err
 	case <-ctx.Done():
-		if !state.CompareAndSwap(entryQueued, entryWithdrawn) {
+		if !place.state.CompareAndSwap(entryQueued, entryWithdrawn) {
 			return errLogTaken
 		}
 		if r.Kind.owed() {
@@ -228,7 +221,7 @@ func (l *securityLog) note(r *record) { l.hand(r, r.Kind.owed()) }
 
 // hand is note for a record whose loss makes the stop incomplete when it is owed.
 func (l *securityLog) hand(r *record, owed bool) {
-	if !l.enqueue(r, owed, nil, nil) {
+	if !l.enqueue(r, owed, nil, new(turn)) {
 		l.loseNotes(lossOf(r))
 	}
 }
@@ -250,8 +243,9 @@ func (l *securityLog) loseNotes(n uint64) {
 }
 
 // enqueue stamps and queues r. The last quarter of the queue is kept for
-// admissions, so a flood of refusals never refuses a request that passed.
-func (l *securityLog) enqueue(r *record, owed bool, done chan error, state *atomic.Int32) bool {
+// admissions, so a flood of refusals never refuses a request that passed. A
+// stalled writer refuses a record that somebody waits for at once.
+func (l *securityLog) enqueue(r *record, owed bool, done chan error, place *turn) bool {
 	if r == nil {
 		return false
 	}
@@ -262,7 +256,7 @@ func (l *securityLog) enqueue(r *record, owed bool, done chan error, state *atom
 		l.miss(r.Kind)
 		return false
 	}
-	if done == nil && !take(&l.notes, noteRoom) {
+	if done == nil && !take(&l.notes, noteRoom) || done != nil && l.progress.stalled() {
 		if owed {
 			l.miss(r.Kind)
 		}
@@ -275,24 +269,22 @@ func (l *securityLog) enqueue(r *record, owed bool, done chan error, state *atom
 	if len(r.Path) > maxPath {
 		r.Path = r.Path[:maxPath]
 	}
-	e := entry{line: appendRecord(nil, r), done: done, state: state}
+	e := entry{line: appendRecord(nil, r), done: done, turn: place}
 	if done == nil {
 		e.loss = lossOf(r)
 	}
 	if owed {
 		e.owed = r.Kind
 	}
-	select {
-	case l.queue <- e:
+	if l.progress.submit(l.queue, e) {
 		l.pending.Add(1)
 		return true
-	default:
-		if done == nil {
-			l.notes.Add(-1)
-		}
-		if owed {
-			l.miss(r.Kind)
-		}
-		return false
 	}
+	if done == nil {
+		l.notes.Add(-1)
+	}
+	if owed {
+		l.miss(r.Kind)
+	}
+	return false
 }

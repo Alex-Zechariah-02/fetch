@@ -100,7 +100,7 @@ func (g *Guard) summarise() {
 		select {
 		case <-ticker.C:
 			g.refusals.flush(g.api, func(r *record) bool {
-				return g.log.enqueue(r, false, nil, nil)
+				return g.log.enqueue(r, false, nil, new(turn))
 			})
 		case <-g.log.producers.closed:
 			return

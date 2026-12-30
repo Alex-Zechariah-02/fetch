@@ -42,6 +42,7 @@ func (l *securityLog) run() {
 			}
 			err := l.write(batch)
 			l.pending.Add(-int64(len(batch)))
+			l.progress.settle(batch, err == nil || errors.Is(err, errLogSaved))
 			for _, e := range batch {
 				if e.done != nil {
 					e.done <- err
@@ -112,7 +113,7 @@ func (l *securityLog) take(batch []entry, e entry) []entry {
 	if e.done == nil {
 		l.notes.Add(-1)
 	}
-	if e.state != nil && !e.state.CompareAndSwap(entryQueued, entryTaken) {
+	if !e.state.CompareAndSwap(entryQueued, entryTaken) {
 		l.pending.Add(-1)
 		return batch
 	}

@@ -112,8 +112,15 @@ func TestTimedOutAdmissionOwesItsRefusal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Both wait before the sync has stalled the log: the writer has the first.
+		var ended [2]chan error
+		for i := range ended {
+			ended[i] = make(chan error, 1)
+			go func() { ended[i] <- l.commit(t.Context(), &record{Kind: kindAdmitted}) }()
+			synctest.Wait()
+		}
 		for turn, want := range []bool{true, false} {
-			err := l.commit(t.Context(), &record{Kind: kindAdmitted})
+			err := <-ended[turn]
 			if !errors.Is(err, errLogTimeout) || errors.Is(err, errLogTaken) != want {
 				t.Errorf("admission %d during a stalled sync = %v, want a timeout, with the record in the writer: %t", turn, err, want)
 			}
