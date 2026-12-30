@@ -107,6 +107,7 @@ for (const { name } of windows) {
 export const options = {
   scenarios,
   thresholds,
+  // The certificate is of the demo's own CA and is not checked: only for a network of your own.
   insecureSkipTLSVerify: true,
   tlsAuth: [{ domains: [fetchIP], cert: open(env('CERT', '/certs/client.pem')), key: open(env('KEY', '/certs/client-key.pem')) }],
   discardResponseBodies: true,
