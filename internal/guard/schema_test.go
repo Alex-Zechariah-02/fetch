@@ -103,6 +103,7 @@ func TestLaterSchemaStopsTheStart(t *testing.T) {
 	long := strings.Repeat(unversioned, 3*schemaWindow/len(unversioned))
 	// The last record goes on past the first filling of that buffer.
 	split := long[:2*schemaWindow+40-len(versioned)] + "\n" + versioned
+	damaged := strings.Repeat("x", 3*schemaWindow)
 	for name, tc := range map[string]struct {
 		files map[string]string
 		in    string // the file that is named
@@ -123,6 +124,12 @@ func TestLaterSchemaStopsTheStart(t *testing.T) {
 		"compressed file in the archive":    {map[string]string{olderFile: unversioned, "archive/" + newerFile + ".gz": packedText(t, versioned)}, "archive/" + newerFile + ".gz"},
 		"long compressed file":              {map[string]string{"archive/" + newerFile + ".gz": packedText(t, long+versioned)}, "archive/" + newerFile + ".gz"},
 		"record across the buffer's end":    {map[string]string{"archive/" + newerFile + ".gz": packedText(t, split)}, "archive/" + newerFile + ".gz"},
+		"active file with a damaged end":    {map[string]string{active: versioned + damaged}, active},
+		"compressed file, damaged end":      {map[string]string{newerFile + ".gz": packedText(t, versioned+damaged)}, newerFile + ".gz"},
+		"file before one without a record":  {map[string]string{olderFile: versioned, newerFile: torn}, olderFile},
+		"compressed form of a plain file":   {map[string]string{active: "", newerFile: unversioned, newerFile + ".gz": packedText(t, versioned)}, newerFile + ".gz"},
+		"plain form of a compressed file":   {map[string]string{active: "", newerFile: versioned, newerFile + ".gz": packedText(t, unversioned)}, newerFile},
+		"archived form of a live file":      {map[string]string{newerFile: unversioned, "archive/" + newerFile: versioned}, "archive/" + newerFile},
 		"damaged compressed file":           {map[string]string{"archive/" + newerFile + ".gz": packedText(t, versioned)[:len(packedText(t, versioned))-4]}, "archive/" + newerFile + ".gz"},
 	} {
 		t.Run(name, func(t *testing.T) {
