@@ -152,16 +152,25 @@ func (m *logMachine) Restart(t *rapid.T) {
 			t.Fatal(err)
 		}
 	}
-	if fault := openFault(m.fault.Swap(int32(openWorks))); fault == openFull || fault == openBroken {
-		m.fault.Store(int32(fault))
-		if err := m.start(t); err == nil {
-			t.Fatalf("the log started without its file")
-		}
-		m.fault.Store(int32(openWorks))
-	}
 	// Longer than the milliseconds that rotations of one moment put ahead of the clock.
 	synctest.Sleep(time.Second)
+	fault := openFault(m.fault.Swap(int32(openWorks)))
+	closed := fault == openFull || fault == openBroken
+	if closed {
+		m.fault.Store(int32(fault))
+	}
 	if err := m.start(t); err != nil {
 		t.Fatalf("restart: %v", err)
+	}
+	if !closed {
+		return
+	}
+	if !readStatus(t, m.guard).Failed {
+		t.Fatalf("the log works without its file")
+	}
+	m.fault.Store(int32(openWorks))
+	synctest.Sleep(stateRetry)
+	if readStatus(t, m.guard).Failed {
+		t.Fatalf("the log did not open once it could")
 	}
 }

@@ -133,8 +133,8 @@ func TestLogTornTail(t *testing.T) {
 	}
 }
 
-// A torn tail whose line cannot be ended stops the log from opening: it never
-// writes on after the fragment.
+// A torn tail whose line cannot be ended leaves the log unavailable: it never writes
+// on after the fragment.
 func TestLogTornTailUnwritable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orders.log")
 	if err := os.WriteFile(path, []byte(`{"seq":1,"kind":"request.adm`), 0o600); err != nil {
@@ -142,8 +142,12 @@ func TestLogTornTailUnwritable(t *testing.T) {
 	}
 	cfg := logSettings(Storage{})
 	cfg.openFile = func(name string, _ int, _ os.FileMode) (*os.File, error) { return os.Open(name) }
-	if l, err := openLog(t.Context(), path, cfg); err == nil {
-		l.close()
-		t.Fatal("a log whose torn tail cannot be ended was opened")
+	l, err := openLog(t.Context(), path, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.close()
+	if !l.unavailable() || admit(l, "GET") == nil {
+		t.Error("a log whose torn tail cannot be ended takes records")
 	}
 }

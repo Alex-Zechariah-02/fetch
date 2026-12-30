@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -185,36 +186,38 @@ func TestLogEvictsRecordedFirst(t *testing.T) {
 func TestLogRecovers(t *testing.T) {
 	for _, fault := range []string{"sync_failed", "storage_space"} {
 		t.Run(fault, func(t *testing.T) {
-			l, dir := archived(t, small(Storage{ArchiveBytes: 1 << 30}))
-			if err := admit(l, "GET"); err != nil {
-				t.Fatal(err)
-			}
-			if fault == "sync_failed" {
-				// The file fails under the writer.
-				if err := l.file.Close(); err != nil {
-					t.Fatalf("fault setup closing log file: %v", err)
-				}
-			} else {
-				// Only the writer touches the trouble state; nothing else runs now.
-				if err := l.fail(&os.PathError{Op: "write", Err: fullDisk()}); !errors.Is(err, errLogFailed) {
-					t.Fatalf("log failure response: %v", err)
-				}
-				retryLater(l)
-			}
-			if err := admit(l, "GET"); err == nil {
-				t.Fatal("a record admitted while the log could not write")
-			}
-			retryNow(l)
-			waitUntil(t, "writing again", func() bool { return admit(l, "GET") == nil })
-			l.close()
-			for _, r := range records(t, dir) {
-				if r.Kind == "log.recovered" && r.Reason == fault {
-					return
-				}
-			}
-			t.Fatalf("no log.recovered record with reason %s", fault)
+			synctest.Test(t, func(t *testing.T) { logRecovers(t, fault) })
 		})
 	}
+}
+
+func logRecovers(t *testing.T, fault string) {
+	l, dir := archived(t, small(Storage{ArchiveBytes: 1 << 30}))
+	if err := admit(l, "GET"); err != nil {
+		t.Fatal(err)
+	}
+	if fault == "sync_failed" {
+		// The file fails under the writer.
+		if err := l.file.Close(); err != nil {
+			t.Fatalf("fault setup closing log file: %v", err)
+		}
+	} else {
+		// Only the writer touches the trouble state; nothing else runs now.
+		if err := l.fail(&os.PathError{Op: "write", Err: fullDisk()}); !errors.Is(err, errLogFailed) {
+			t.Fatalf("log failure response: %v", err)
+		}
+	}
+	if err := admit(l, "GET"); err == nil {
+		t.Fatal("a record admitted while the log could not write")
+	}
+	waitUntil(t, "writing again", func() bool { return admit(l, "GET") == nil })
+	l.close()
+	for _, r := range records(t, dir) {
+		if r.Kind == "log.recovered" && r.Reason == fault {
+			return
+		}
+	}
+	t.Fatalf("no log.recovered record with reason %s", fault)
 }
 
 // The reserve file is made, released once, and made again after the refill pause.

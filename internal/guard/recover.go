@@ -1,7 +1,7 @@
 // When the log cannot take a batch. A disk without space: the writer first
 // deletes the reserve file and writes again (reserve.go); with no reserve
-// left the batch is refused and the write tried again at most once per
-// retryEvery. A failed write or sync replaces the active file: after a
+// left the batch is refused and the writer tries again once per retryEvery, also
+// without a request. A failed write or sync replaces the active file: after a
 // failed sync the system may have dropped written pages, so nothing later
 // written to that file proves durable. The suspect file is kept under its
 // rotated name, a new file opened, and log.recovered names the suspect file
@@ -36,7 +36,7 @@ var errFolderFull = errors.New("security log folder full; move rotated files awa
 type trouble struct {
 	reason     string    // why the log went down: sync_failed or storage_space
 	since      time.Time // when it went down
-	tried      time.Time // the last attempt to write again
+	tried      time.Time // when the last attempt to write again returned
 	suspect    string    // the replaced file's rotated name
 	suspectEnd int64     // the end of its last synced batch
 	unlisted   bool      // the last listing of a full folder failed, and its cause is printed
@@ -79,19 +79,33 @@ func (l *securityLog) recordFailure(err error) {
 	}
 }
 
-// ready reports whether the log can take a batch, trying again at most once
-// per retryEvery: a down log replaces its file, then any log that was down
-// or out of space writes log.recovered, which must be synced first.
+// pause is how long the timer of the writer waits: until the next attempt is due, or,
+// while there is nothing to try, until it looks again.
+func (l *securityLog) pause() time.Duration {
+	if l.writable() {
+		return retryEvery
+	}
+	return retryEvery - time.Since(l.tried)
+}
+
+// ready reports whether the log can take a batch, trying again once retryEvery has
+// passed since the last attempt returned: a log that is not open is opened, a down log
+// replaces its file, then any log that was down or out of space writes log.recovered,
+// which must be synced first.
 func (l *securityLog) ready() bool {
+	if l.writable() {
+		return true
+	}
+	if time.Since(l.tried) < retryEvery {
+		return false
+	}
+	defer func() { l.tried = time.Now() }()
 	state := l.currentHealth()
 	switch state {
-	case healthWriting, healthRotating:
-		return true
+	case healthOpening, healthConflict:
+		l.await(l.opening.attempt())
+		return l.writable()
 	case healthFull:
-		if time.Since(l.tried) < retryEvery {
-			return false
-		}
-		l.tried = time.Now()
 		full, err := l.folderFull()
 		if err != nil {
 			l.noteUnlisted(err)
@@ -104,10 +118,6 @@ func (l *securityLog) ready() bool {
 		l.moveHealth(healthFull, healthWriting)
 		return true
 	case healthDown, healthNoSpace:
-		if time.Since(l.tried) < retryEvery {
-			return false
-		}
-		l.tried = time.Now()
 		if err := l.checkOwner(); err != nil {
 			return false
 		}
@@ -136,9 +146,9 @@ func (l *securityLog) ready() bool {
 		// eviction reopens the file too, and would wake its own archiver.
 		l.archive.signal()
 		return true
-	default:
-		return false
+	case healthWriting, healthRotating, healthFailed: // nothing to try
 	}
+	return false
 }
 
 // announce writes log.recovered for the outage and saves the loss count with it.

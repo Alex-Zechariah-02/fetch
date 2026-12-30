@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -127,7 +128,20 @@ func admit(l *securityLog, method string) error {
 	return l.commit(context.Background(), &record{Kind: "request.admitted", Method: method, Path: "/orders"})
 }
 
-// retryNow ends the retry wait a failure started: the next ready tries at once.
+// afterOpening is a log's syncFile that gives every sync after that of the opening
+// to next.
+func afterOpening(next func(*os.File) error) func(*os.File) error {
+	var opened atomic.Bool
+	return func(file *os.File) error {
+		if opened.CompareAndSwap(false, true) {
+			return syncActive(file)
+		}
+		return next(file)
+	}
+}
+
+// retryNow ends the retry wait a failure started: the next ready tries at once. Only
+// for a log whose writer does not run.
 func retryNow(l *securityLog) {
 	l.tried = time.Time{}
 }

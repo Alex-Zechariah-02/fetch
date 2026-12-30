@@ -54,12 +54,24 @@ func (l *securityLog) keepActive(err error) error {
 	return nil
 }
 
-// open continues the active file at its logical end; a zero tail a stopped
-// process left is overwritten in place. The first open takes the file it finds or
-// creates it private to this user, a later one only the file the log had open.
+// open continues the active file at its logical end.
 func (l *securityLog) open() error {
-	if err := l.checkOwner(); err != nil {
+	torn, err := l.openActive()
+	if err != nil {
 		return err
+	}
+	return l.settleEnd(torn)
+}
+
+// openActive opens the active file without a change of its content and finds its
+// logical end, past which a zero tail that a stopped process left is overwritten in
+// place. torn means that a crash kept part of an unsynced record: with its line ended,
+// the fragment stays as evidence and the next record has a line of its own. The first
+// open takes the file it finds or creates it private to this user, a later one only
+// the file the log had open.
+func (l *securityLog) openActive() (torn bool, err error) {
+	if err := l.checkOwner(); err != nil {
+		return false, err
 	}
 	flag := os.O_RDWR
 	if l.activeInfo == nil {
@@ -67,44 +79,31 @@ func (l *securityLog) open() error {
 	}
 	file, err := l.openFile(l.path, flag, 0o600)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if l.owner != nil {
 		if err := l.owner.Accept(file); err != nil {
-			return errors.Join(err, file.Close())
+			return false, errors.Join(err, file.Close())
 		}
 	}
 	info, err := file.Stat()
 	if err != nil {
-		return errors.Join(err, file.Close())
+		return false, errors.Join(err, file.Close())
 	}
 	if l.activeInfo != nil && !os.SameFile(l.activeInfo, info) {
-		return errors.Join(fmt.Errorf("%s changed before it could be opened again", l.path), file.Close())
+		return false, errors.Join(fmt.Errorf("%s changed before it could be opened again", l.path), file.Close())
 	}
 	end, err := logicalEnd(file)
 	if err != nil {
-		return errors.Join(err, file.Close())
+		return false, errors.Join(err, file.Close())
 	}
-	torn, err := unterminated(file, end)
+	torn, err = unterminated(file, end)
 	if err != nil {
-		return errors.Join(err, file.Close())
-	}
-	if err := securitylog.SyncDir(filepath.Dir(l.path)); err != nil {
-		return errors.Join(err, file.Close())
+		return false, errors.Join(err, file.Close())
 	}
 	os.SameFile(info, info)
 	l.file, l.activeInfo, l.size, l.filled = file, info, end, info.Size()
-	// A crash can keep part of an unsynced record; ending its line keeps the
-	// fragment as evidence and the next record on a line of its own.
-	if torn {
-		Report("security log %s ends inside a record; its line is ended at offset %d", l.path, end)
-		if err := l.persist([]byte("\n")); err != nil {
-			l.file = nil
-			return errors.Join(err, file.Close())
-		}
-	}
-	l.written.Store(l.size)
-	return nil
+	return torn, nil
 }
 
 // rotate closes the full active file under its rotated name and opens a new

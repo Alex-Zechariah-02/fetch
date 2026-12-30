@@ -47,17 +47,22 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 	}
 }
 
-// An opener failure stops openLog before starting background goroutines.
+// An opener failure leaves the log unavailable, with its cause, and starts no archiver.
 func TestLogOpenerErrorFailsOpen(t *testing.T) {
 	t.Parallel()
 	want := errors.New("opener refused")
-	cfg := logSettings(Storage{})
+	dir := t.TempDir()
+	cfg := logSettings(Storage{Archive: filepath.Join(dir, "archive")})
 	cfg.openFile = func(string, int, os.FileMode) (*os.File, error) {
 		return nil, want
 	}
-	_, err := openLog(t.Context(), filepath.Join(t.TempDir(), "orders-security.log"), cfg)
-	if !errors.Is(err, want) {
-		t.Fatalf("openLog with failing opener: %v, want %v", err, want)
+	l, err := openLog(t.Context(), filepath.Join(dir, "orders-security.log"), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.close()
+	if _, running := l.view(); running != nil || !l.unavailable() || !errors.Is(l.openError(), want) {
+		t.Fatalf("log with a failing opener: unavailable %t, archiver %t, cause %v, want %v", l.unavailable(), running != nil, l.openError(), want)
 	}
 }
 

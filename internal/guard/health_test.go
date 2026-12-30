@@ -146,7 +146,7 @@ func TestRetryWaitsForItsInterval(t *testing.T) {
 // readers observe only valid health states.
 func TestLogHealthTransitions(t *testing.T) {
 	t.Parallel()
-	allStates := []logHealth{healthWriting, healthRotating, healthFull, healthDown, healthNoSpace}
+	allStates := []logHealth{healthWriting, healthRotating, healthFull, healthDown, healthNoSpace, healthOpening, healthConflict, healthFailed}
 	allowed := map[[2]logHealth]bool{
 		{healthWriting, healthRotating}: true,
 		{healthWriting, healthFull}:     true,
@@ -163,6 +163,12 @@ func TestLogHealthTransitions(t *testing.T) {
 		{healthNoSpace, healthWriting}:  true,
 		{healthNoSpace, healthNoSpace}:  true,
 		{healthNoSpace, healthDown}:     true,
+		{healthOpening, healthWriting}:  true,
+		{healthOpening, healthConflict}: true,
+		{healthOpening, healthDown}:     true,
+		{healthOpening, healthFailed}:   true,
+		{healthConflict, healthOpening}: true,
+		{healthConflict, healthFailed}:  true,
 	}
 
 	for _, from := range allStates {
@@ -195,13 +201,16 @@ func TestLogHealthTransitions(t *testing.T) {
 		t.Fatal("unknown state transitioned to healthWriting")
 	}
 
-	// unavailable() holds for healthFull, healthDown and healthNoSpace only.
+	// unavailable() holds for every state but healthWriting and healthRotating.
 	wantUnavailable := map[logHealth]bool{
 		healthWriting:  false,
 		healthRotating: false,
 		healthFull:     true,
 		healthDown:     true,
 		healthNoSpace:  true,
+		healthOpening:  true,
+		healthConflict: true,
+		healthFailed:   true,
 	}
 	for s, want := range wantUnavailable {
 		l.health.Store(int32(s))

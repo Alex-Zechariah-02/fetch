@@ -104,10 +104,10 @@ func TestTimedOutAdmissionOwesItsRefusal(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stalled := make(chan struct{})
 		cfg := logSettings(Storage{})
-		cfg.syncFile = func(file *os.File) error {
+		cfg.syncFile = afterOpening(func(file *os.File) error {
 			<-stalled
 			return syncActive(file)
-		}
+		})
 		l, err := openLog(t.Context(), filepath.Join(t.TempDir(), LogFile("orders")), cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -141,14 +141,14 @@ func TestStopNamesTheLostRefusalOfATimedOutAdmission(t *testing.T) {
 		stalled := make(chan struct{})
 		first := true
 		cfg := logSettings(Storage{})
-		cfg.syncFile = func(file *os.File) error {
+		cfg.syncFile = afterOpening(func(file *os.File) error {
 			if first {
 				first = false
 				<-stalled
 				return errors.New("sync failed")
 			}
 			return syncActive(file)
-		}
+		})
 		l, err := openLog(t.Context(), filepath.Join(t.TempDir(), LogFile("orders")), cfg)
 		if err != nil {
 			t.Fatal(err)

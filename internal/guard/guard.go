@@ -84,8 +84,9 @@ type Guard struct {
 }
 
 // New reads the settings folder and opens the API's security log. Every
-// file must be valid: a guard never starts with fewer controls. The log's
-// archiver runs until ctx ends or Close.
+// file must be valid: a guard never starts with fewer controls. A log whose folder
+// or disk fails is opened later, and the guard refuses its requests until then. The
+// log's archiver runs until ctx ends or Close.
 func New(ctx context.Context, cfg Config) (*Guard, error) {
 	t, err := newTable(cfg.Operations)
 	if err != nil {
@@ -123,6 +124,13 @@ func (g *Guard) Close() error {
 	g.log.close()
 	return g.log.result()
 }
+
+// Refused is closed when an attempt after New found a security log that no later
+// attempt can open. The guard then refuses every request, and LogError has the cause.
+func (g *Guard) Refused() <-chan struct{} { return g.log.opening.refused }
+
+// LogError is why the security log is not open, nil once it is.
+func (g *Guard) LogError() error { return g.log.openError() }
 
 // Idle is closed when Close was called and every guarded request has ended.
 func (g *Guard) Idle() <-chan struct{} { return g.log.producers.idle }

@@ -16,8 +16,9 @@ import (
 func TestEvictionOfADownLogWaitsForThePass(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		// A pass needs one open; past this many the archiver runs without a pause.
-		const most = 10
+		// The writer opens the file once a second, and a pass once more; past this many
+		// one of them runs without a pause.
+		const most = int32(archiveCheck/retryEvery) + 1
 		var broken atomic.Bool
 		var opens atomic.Int32
 		cfg := small(Storage{ArchiveBytes: 1 << 30})
@@ -59,6 +60,7 @@ func TestEvictionOfADownLogWaitsForThePass(t *testing.T) {
 		broken.Store(false)
 		// With the bound of one byte each eviction record would need the next eviction.
 		l.archive.budget = cfg.storage.ArchiveBytes
+		l.archive.signal() // hands the bound over; the log still takes no receipt
 		synctest.Sleep(retryEvery)
 		if err := admit(l, "GET"); err != nil {
 			t.Fatalf("the log did not recover: %v", err)

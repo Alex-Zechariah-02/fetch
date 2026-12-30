@@ -27,7 +27,7 @@ func (g *Guard) Status(w http.ResponseWriter, _ *http.Request) {
 		"log_slow_saves":     g.log.slow.Load(),
 		"blocked_accounts":   len(*g.blocked.Load()),
 	}
-	if r := g.log.archive; r != nil {
+	if _, r := g.log.view(); r != nil {
 		s := r.status()
 		fields["log_archive_ok"] = s.usable
 		fields["log_archive_bytes"] = s.stored

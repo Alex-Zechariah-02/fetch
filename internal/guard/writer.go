@@ -1,8 +1,8 @@
 // The security log's writer goroutine: it takes everything queued into one
 // batch, writes the pending loss count and the batch at the logical end,
-// syncs, answers each waiting admission, and rotates past the size bound. At a
-// stop it goes on with the archiver's records until that has ended, then closes
-// the file.
+// syncs, answers each waiting admission, and rotates past the size bound. A timer
+// makes the attempts of a log that is not open or cannot write. At a stop it goes on
+// with the archiver's records until that has ended, then closes the file.
 
 package guard
 
@@ -11,15 +11,32 @@ import (
 	"time"
 )
 
-// run writes batches in queue order until the closed queue is empty.
+// run writes batches in queue order until the closed queue is empty. The queue of a
+// log that is not open waits for the attempt that opens it, or for a stop.
 func (l *securityLog) run() {
 	defer close(l.done)
+	retry := time.NewTimer(l.pause())
+	defer retry.Stop()
 	batch := make([]entry, 0, queueSize)
+	last := l.opening.last
 	for {
+		queue := l.queue
+		if last != nil && l.unopened() {
+			queue = nil
+		}
 		select {
 		case e := <-l.evictCh:
 			l.receive(e)
-		case first, open := <-l.queue:
+		case <-retry.C:
+			l.ready()
+			retry.Reset(l.pause())
+		case <-last:
+			last = nil
+			if l.unopened() {
+				l.tried = time.Time{}
+				l.ready()
+			}
+		case first, open := <-queue:
 			if !open {
 				l.flushError = l.finish()
 				return
@@ -66,8 +83,11 @@ func (l *securityLog) receive(e entry) {
 
 // finish ends the writer once no request can send a record: it saves the loss
 // count, takes the archiver's records until the archiver has ended, and closes
-// the file.
+// the file. A log that never opened has no file and no archiver.
 func (l *securityLog) finish() error {
+	if l.unopened() {
+		return l.openError()
+	}
 	err := l.saveLoss()
 	l.reach(stepArchiver)
 	for ended := l.archive.ended(); ended != nil; {
@@ -97,6 +117,7 @@ func (l *securityLog) saveLoss() error {
 		return nil
 	}
 	l.tried = time.Time{}
+	l.ready()
 	return l.write(nil)
 }
 
@@ -121,10 +142,10 @@ func (l *securityLog) take(batch []entry, e entry) []entry {
 }
 
 // write adds the pending loss count and batch at the logical end, then
-// syncs. A batch the log cannot take (recover.go) is refused, its records
-// that nobody waits for counted as lost.
+// syncs. A log that is unavailable refuses the batch and counts its records that
+// nobody waits for as lost: the timer of run, not a batch, brings it back.
 func (l *securityLog) write(batch []entry) error {
-	if !l.ready() {
+	if !l.writable() {
 		l.lose(batch)
 		return errLogFailed
 	}

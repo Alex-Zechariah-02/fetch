@@ -185,10 +185,10 @@ func TestStopKeepsTheLogWhileAStepStalls(t *testing.T) {
 					cfg := logSettings(Storage{})
 					switch waiting {
 					case stepRecords:
-						cfg.syncFile = func(file *os.File) error {
+						cfg.syncFile = afterOpening(func(file *os.File) error {
 							<-stalled
 							return syncActive(file)
-						}
+						})
 					case stepFile:
 						cfg.closeFile = func(file *os.File) error {
 							<-stalled

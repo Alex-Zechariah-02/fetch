@@ -6,6 +6,7 @@ package guard
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -76,7 +77,7 @@ func (l *securityLog) writeEviction(e entry) error {
 		return errLogFailed
 	}
 	if state != healthNoSpace && state != healthDown {
-		err := l.write([]entry{e})
+		err := l.writeOne(e)
 		if err == nil || l.currentHealth() != healthNoSpace {
 			return err
 		}
@@ -102,10 +103,19 @@ func (l *securityLog) writeEviction(e entry) error {
 	return nil
 }
 
+// writeOne writes and syncs a record of the archiver. A saved record is a success also
+// when no file is left for the next one: after an error the archiver records it again.
+func (l *securityLog) writeOne(e entry) error {
+	if err := l.write([]entry{e}); !errors.Is(err, errLogSaved) {
+		return err
+	}
+	return nil
+}
+
 // writeReceipt writes a log.archived record on the writer goroutine.
 func (l *securityLog) writeReceipt(e entry) error {
 	if l.currentHealth() != healthFull || l.ready() {
-		return l.write([]entry{e})
+		return l.writeOne(e)
 	}
 	if l.size+int64(len(e.line)) > overrun*l.limit+receiptRoom {
 		return errFolderFull

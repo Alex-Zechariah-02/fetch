@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -60,20 +61,22 @@ func TestLostLockEndsAnEvictionBeforeItsDeletion(t *testing.T) {
 
 func TestRefusalDuringAnEvictionSharesIt(t *testing.T) {
 	t.Parallel()
-	r, f, saved := midway(t)
-	if err := r.log.fail(fullDisk()); !errors.Is(err, errLogFailed) {
-		t.Fatal(err)
-	}
-	refuse := func() { r.log.spaceFails.Add(1) }
-	saved.Store(&refuse)
-	if err := r.evict(t.Context(), f, reasonPressure, 1); err != nil {
-		t.Fatal(err)
-	}
-	saved.Store(nil)
-	rest := []securitylog.File{{Name: "orders-security-later.log", Dir: f.Dir, Bytes: 3}}
-	if got := r.underPressure(rest, r.spaceSeen); got != (securitylog.Choice{}) {
-		t.Errorf("pick after the deletion = %+v, want none", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		r, f, saved := midway(t)
+		if err := r.log.fail(fullDisk()); !errors.Is(err, errLogFailed) {
+			t.Fatal(err)
+		}
+		refuse := func() { r.log.spaceFails.Add(1) }
+		saved.Store(&refuse)
+		if err := r.evict(t.Context(), f, reasonPressure, 1); err != nil {
+			t.Fatal(err)
+		}
+		saved.Store(nil)
+		rest := []securitylog.File{{Name: "orders-security-later.log", Dir: f.Dir, Bytes: 3}}
+		if got := r.underPressure(rest, r.spaceSeen); got != (securitylog.Choice{}) {
+			t.Errorf("pick after the deletion = %+v, want none", got)
+		}
+	})
 }
 
 func TestLostLockKeepsTheReserves(t *testing.T) {

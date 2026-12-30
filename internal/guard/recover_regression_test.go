@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -168,6 +169,48 @@ func TestEvictionWriteFailureRequiresReplacingTheLog(t *testing.T) {
 	}
 }
 
+// A record of the archiver fills the file, and the rotation after its save finds no
+// space for the next file: the record is there and is not written again.
+func TestSavedArchiverRecordIsWrittenOnce(t *testing.T) {
+	t.Parallel()
+	for of, write := range map[kind]func(*securityLog, entry) error{
+		kindEvicted: (*securityLog).writeEviction, kindArchived: (*securityLog).writeReceipt,
+	} {
+		t.Run(string(of), func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			refused := 0
+			cfg := small(Storage{})
+			cfg.openFile = func(name string, flags int, mode os.FileMode) (*os.File, error) {
+				// The rotation tries once, and once more to go on without it.
+				if flags&os.O_EXCL != 0 && refused < 2 {
+					refused++
+					return nil, fullDisk()
+				}
+				return os.OpenFile(name, flags, mode)
+			}
+			l := newLog(filepath.Join(dir, LogFile("orders")), cfg)
+			if err := l.open(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if l.file != nil {
+					if err := l.file.Close(); err != nil {
+						t.Error(err)
+					}
+				}
+			}()
+			line := appendRecord(nil, &record{Kind: of, File: strings.Repeat("f", int(l.limit))})
+			if err := write(l, entry{line: line}); err != nil {
+				t.Errorf("the saved record was answered with %v", err)
+			}
+			if n := count(records(t, dir), of); n != 1 || refused != 2 || l.currentHealth() != healthNoSpace {
+				t.Errorf("%d records after %d refused files in state %d, want one record and a log without space", n, refused, l.currentHealth())
+			}
+		})
+	}
+}
+
 func recovered(t *testing.T, dir string) record {
 	t.Helper()
 	for _, r := range records(t, dir) {
@@ -191,11 +234,13 @@ func TestOpeningNewActiveFileRequiresDurableDirectory(t *testing.T) {
 		t.Skip("Windows uses write-through rename instead of directory sync")
 	}
 	l, err := openLog(t.Context(), path, cfg)
-	if l != nil {
-		l.close()
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer l.close()
+	err = l.openError()
 	var missing *os.PathError
-	if !errors.Is(err, os.ErrNotExist) || !errors.As(err, &missing) || filepath.Base(missing.Path) != "absent" {
+	if !l.unavailable() || !errors.Is(err, os.ErrNotExist) || !errors.As(err, &missing) || filepath.Base(missing.Path) != "absent" {
 		t.Fatalf("open acknowledged an active directory that could not be synced: %v", err)
 	}
 }

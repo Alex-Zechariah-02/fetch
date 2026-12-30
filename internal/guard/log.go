@@ -97,7 +97,7 @@ type securityLog struct {
 	lost       atomic.Uint64 // not yet written in a loss record
 	dropped    atomic.Uint64 // every record lost since start, for the control listener
 	written    activeSize    // bytes in the active file after the last batch
-	health     atomic.Int32  // logHealth state; only moveHealth writes it (health.go)
+	health     atomic.Int32  // logHealth state; only moveHealth writes it once the log runs (health.go)
 	trouble                  // the writer's recovery state
 	refuse     bool          // never delete; a full folder refuses records
 	lastName   time.Time     // the time in the last rotated name, which only rises
@@ -105,8 +105,9 @@ type securityLog struct {
 	reserves   *reserves
 	slow       atomic.Int64 // saves that waited longer than slowSave
 	recoveries atomic.Int64 // active files replaced after a failed write
-	mu         sync.RWMutex // orders queueing against close
+	mu         sync.RWMutex // orders queueing against close, and guards path and archive while the log opens
 	closed     bool
+	opening    opening
 	done       chan struct{}
 	// flushError is what the writer could not save or close, set before done closes.
 	flushError error
@@ -154,6 +155,7 @@ func newLog(path string, cfg logConfig) *securityLog {
 		done:      make(chan struct{}),
 	}
 	l.ended = make(chan struct{})
+	l.opening.refused, l.opening.last = make(chan struct{}), make(chan struct{})
 	l.refuse = cfg.storage.Refuse
 	l.reserves = newReserves(path, cfg.storage.Reserve, cfg.pause)
 	return l
@@ -164,33 +166,8 @@ func openStored(ctx context.Context, path string, s Storage) (*securityLog, erro
 	return openLog(ctx, path, logSettings(s))
 }
 
-// openLog writes to path from its logical end, creating it private to this
-// user, and starts the archiver unless cfg names no archive folder; the
-// archiver runs until ctx ends or a stop. It refuses a log that a later version
-// went on in (schema.go).
-func openLog(ctx context.Context, path string, cfg logConfig) (*securityLog, error) {
-	owner, err := securitylog.Own(path)
-	if err != nil {
-		return nil, err
-	}
-	l := newLog(owner.Path(), cfg)
-	l.owner = owner
-	if err := checkSchema(ctx, l.path, cfg.storage.Archive); err != nil {
-		return nil, errors.Join(err, l.releaseOwner())
-	}
-	if err := l.open(); err != nil {
-		return nil, errors.Join(err, l.releaseOwner())
-	}
-	if cfg.storage.Archive != "" {
-		l.archive = newArchiver(l, cfg.storage)
-		l.archive.start(ctx)
-	}
-	go l.run()
-	return l, nil
-}
-
-// commit queues r and waits until it is synced; a failed, full or stalled log,
-// or a wait longer than commitWait, refuses it.
+// commit queues r and waits until it is synced; a log that is unavailable
+// refuses it at once, and a wait longer than commitWait refuses it too.
 func (l *securityLog) commit(ctx context.Context, r *record) error {
 	done, place := make(chan error, 1), new(turn)
 	if !l.enqueue(r, r.Kind.owed(), done, place) {
@@ -244,7 +221,7 @@ func (l *securityLog) loseNotes(n uint64) {
 
 // enqueue stamps and queues r. The last quarter of the queue is kept for
 // admissions, so a flood of refusals never refuses a request that passed. A
-// stalled writer refuses a record that somebody waits for at once.
+// log that is unavailable refuses a record that somebody waits for at once.
 func (l *securityLog) enqueue(r *record, owed bool, done chan error, place *turn) bool {
 	if r == nil {
 		return false
@@ -256,7 +233,7 @@ func (l *securityLog) enqueue(r *record, owed bool, done chan error, place *turn
 		l.miss(r.Kind)
 		return false
 	}
-	if done == nil && !take(&l.notes, noteRoom) || done != nil && l.progress.stalled() {
+	if done == nil && !take(&l.notes, noteRoom) || done != nil && l.unavailable() {
 		if owed {
 			l.miss(r.Kind)
 		}

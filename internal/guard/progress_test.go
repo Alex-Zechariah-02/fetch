@@ -12,16 +12,16 @@ import (
 	"time"
 )
 
-// gatedLog is a running log whose every sync waits for one send on the channel
+// gatedLog is a running log whose every sync after its opening waits for one send on the channel
 // until that is closed.
 func gatedLog(t *testing.T) (*securityLog, chan struct{}) {
 	t.Helper()
 	gate := make(chan struct{})
 	cfg := logSettings(Storage{})
-	cfg.syncFile = func(file *os.File) error {
+	cfg.syncFile = afterOpening(func(file *os.File) error {
 		<-gate
 		return syncActive(file)
-	}
+	})
 	l, err := openLog(t.Context(), filepath.Join(t.TempDir(), LogFile("orders")), cfg)
 	if err != nil {
 		t.Fatal(err)

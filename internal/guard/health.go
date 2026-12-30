@@ -11,6 +11,9 @@ const (
 	healthFull
 	healthDown
 	healthNoSpace
+	healthOpening  // no active file yet
+	healthConflict // not open, because another process holds the lock
+	healthFailed   // refused for good: no later attempt opens it
 )
 
 func allowedMove(from, to logHealth) bool {
@@ -25,9 +28,13 @@ func allowedMove(from, to logHealth) bool {
 		return to == healthWriting || to == healthDown || to == healthNoSpace
 	case healthNoSpace:
 		return to == healthWriting || to == healthNoSpace || to == healthDown
-	default:
-		return false
+	case healthOpening:
+		return to == healthWriting || to == healthConflict || to == healthDown || to == healthFailed
+	case healthConflict:
+		return to == healthOpening || to == healthFailed
+	case healthFailed: // the end
 	}
+	return false
 }
 
 func (l *securityLog) currentHealth() logHealth {
@@ -35,7 +42,8 @@ func (l *securityLog) currentHealth() logHealth {
 }
 
 // moveHealth moves the log from expected state from to state to when the
-// transition table allows it. It is the only writer of l.health.
+// transition table allows it. Only openLog writes l.health otherwise, before the
+// log has a second goroutine.
 func (l *securityLog) moveHealth(from, to logHealth) bool {
 	if !allowedMove(from, to) {
 		return false
@@ -45,6 +53,17 @@ func (l *securityLog) moveHealth(from, to logHealth) bool {
 
 // unavailable reports whether the log refuses records now.
 func (l *securityLog) unavailable() bool {
+	return !l.writable() || l.progress.stalled()
+}
+
+// writable reports whether the active file takes records.
+func (l *securityLog) writable() bool {
 	s := l.currentHealth()
-	return s != healthWriting && s != healthRotating || l.progress.stalled()
+	return s == healthWriting || s == healthRotating
+}
+
+// unopened reports whether the log has never had an active file.
+func (l *securityLog) unopened() bool {
+	s := l.currentHealth()
+	return s == healthOpening || s == healthConflict || s == healthFailed
 }

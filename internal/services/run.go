@@ -172,8 +172,9 @@ func NewServer(handler http.Handler, write time.Duration) *http.Server {
 	return &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: write, IdleTimeout: idleTimeout, MaxHeaderBytes: maxHeaderBytes}
 }
 
-// Run serves s on the listeners of b until ctx ends, then shuts them down
-// together. It closes b in every case and reports an incomplete stop.
+// Run serves s on the listeners of b until ctx ends or its security log can never
+// open, then shuts them down together. It closes b in every case and reports an
+// incomplete stop.
 func Run(ctx context.Context, s *Service, b *Bound, secret []byte) (result error) {
 	defer func() {
 		s.close()
@@ -201,8 +202,14 @@ func Run(ctx context.Context, s *Service, b *Bound, secret []byte) (result error
 	for i, server := range servers {
 		go func() { errs <- server.Serve(listeners[i]) }()
 	}
+	var refused <-chan struct{}
+	if s.guard != nil {
+		refused = s.guard.Refused()
+	}
 	select {
 	case <-ctx.Done():
+	case <-refused:
+		result = s.guard.LogError()
 	case result = <-errs:
 	}
 	// Five seconds for open connections to drain before Close ends them.

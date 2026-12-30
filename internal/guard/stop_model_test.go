@@ -51,10 +51,10 @@ func (p stopPlan) run(t *testing.T) (broken error) {
 	dir := t.TempDir()
 	cfg := logSettings(Storage{})
 	started := time.Now()
-	cfg.syncFile = func(file *os.File) error {
+	cfg.syncFile = afterOpening(func(file *os.File) error {
 		<-time.After(time.Until(started.Add(p.disk)))
 		return syncActive(file)
-	}
+	})
 	l, err := openLog(t.Context(), filepath.Join(dir, LogFile("orders")), cfg)
 	if err != nil {
 		t.Fatal(err)

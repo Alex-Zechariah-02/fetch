@@ -118,15 +118,27 @@ func (l *securityLog) close() {
 	}
 }
 
+// view is what other goroutines than the writer's read of a log that can still be
+// opening: its path and its archiver, nil before one runs.
+func (l *securityLog) view() (string, *archiver) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.path, l.archive
+}
+
 // drain is the shutdown. The archiver ends beside the producers, and the writer
 // saves records and receipts until both have ended.
 func (l *securityLog) drain() {
 	l.producers.close()
-	l.archive.stop()
+	l.mu.Lock()
+	l.opening.stopped = true
+	api, running := l.api(), l.archive
+	l.mu.Unlock()
+	running.stop()
 	<-l.producers.idle
 	l.background.Wait()
 	if l.gathered != nil {
-		l.gathered.flush(l.api(), func(r *record) bool {
+		l.gathered.flush(api, func(r *record) bool {
 			l.note(r)
 			return true
 		})
@@ -134,6 +146,7 @@ func (l *securityLog) drain() {
 	l.reach(stepRecords)
 	l.mu.Lock()
 	l.closed = true
+	close(l.opening.last)
 	close(l.queue)
 	l.mu.Unlock()
 	<-l.done
@@ -167,6 +180,7 @@ func (l *securityLog) result() error {
 	if l.gathered != nil {
 		refusals = l.gathered.total()
 	}
+	path, running := l.view()
 	l.settling.Lock()
 	defer l.settling.Unlock()
 	select {
@@ -174,9 +188,9 @@ func (l *securityLog) result() error {
 		return l.final
 	default:
 	}
-	e := &stopError{path: l.path, waiting: l.waiting, requests: l.producers.inside(), refusals: refusals, unsaved: l.unsaved(), refused: maps.Clone(l.refused)}
+	e := &stopError{path: path, waiting: l.waiting, requests: l.producers.inside(), refusals: refusals, unsaved: l.unsaved(), refused: maps.Clone(l.refused), cause: l.openError()}
 	select {
-	case <-l.archive.ended():
+	case <-running.ended():
 	default:
 		e.archiving = true
 	}

@@ -24,12 +24,13 @@ func TestUnreadableNewestFileStopsTheStart(t *testing.T) {
 		}
 		path := filepath.Join(dir, LogFile("orders"))
 		l, err := openStored(t.Context(), path, Storage{}.withDefaults(dir))
-		if err == nil {
-			l.close()
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !errors.Is(err, fs.ErrPermission) {
-			t.Errorf("%s: the start returned %v, want the refused read", name, err)
+		if err := l.openError(); !l.unavailable() || !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("%s: the log is not open for %v, want the refused read", name, err)
 		}
+		l.close()
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s: the start made an active file: %v", name, err)
 		}

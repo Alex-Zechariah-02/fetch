@@ -197,25 +197,27 @@ func fullDiskWhileDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
+	var end, after uint64
 	for _, path := range paths {
-		lines := fileRecords(t, path)
-		if !slices.ContainsFunc(lines, func(r record) bool { return r.Kind == kindAdmitted && r.Method == "AFTER" }) {
-			continue
-		}
-		found = true
 		var order []kind
-		for _, r := range lines {
-			if r.Kind == kindEvicted || r.Kind == kindRecovered || (r.Kind == kindAdmitted && r.Method == "AFTER") {
+		for _, r := range fileRecords(t, path) {
+			switch {
+			case r.Kind == kindAdmitted && r.Method == "AFTER":
+				after = r.Seq
+			case r.Kind == kindRecovered:
+				end = r.Seq
+				order = append(order, r.Kind)
+			case r.Kind == kindEvicted:
 				order = append(order, r.Kind)
 			}
 		}
-		if want := []kind{kindRecovered, kindEvicted, kindRecovered, kindAdmitted}; !slices.Equal(order, want) {
+		if want := []kind{kindRecovered, kindEvicted, kindRecovered}; slices.Contains(order, kindRecovered) && !slices.Equal(order, want) {
 			t.Errorf("%s: records %v, want %v in that order", path, order, want)
 		}
 	}
-	if !found {
-		t.Fatal("no log file holds the AFTER admission")
+	// The log recovers without the admission, and can have filled the file before it.
+	if end == 0 || after <= end {
+		t.Errorf("the outage ends with record %d and the admission is record %d, want it later", end, after)
 	}
 }
 
