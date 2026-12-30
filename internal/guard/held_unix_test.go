@@ -6,6 +6,7 @@
 package guard
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -223,6 +224,50 @@ func TestIdentityLostInTheOpening(t *testing.T) {
 			t.Errorf("the log holds %v, want %v", got, want)
 		}
 	})
+}
+
+// changing runs change at the first read of a file.
+type changing struct {
+	context.Context
+	change func()
+}
+
+func (c *changing) Err() error {
+	if c.change != nil {
+		c.change()
+		c.change = nil
+	}
+	return c.Context.Err()
+}
+
+// The log of a later version refuses the start for good, but not in a folder that took the
+// place of the log's own while the opening read it.
+func TestForeignSchemaRefusesNothing(t *testing.T) {
+	t.Parallel()
+	dir := planted(t, map[string]string{"log/" + LogFile("orders"): torn, "log/" + newerFile: unversioned, "other/" + newerFile: versioned})
+	own, other := filepath.Join(dir, "log"), filepath.Join(dir, "other")
+	cfg := logSettings(Storage{})
+	l := newLog(filepath.Join(own, LogFile("orders")), cfg)
+	l.health.Store(int32(healthOpening))
+	defer func() {
+		if err := errors.Join(l.file.Close(), l.releaseOwner()); err != nil {
+			t.Error(err)
+		}
+	}()
+	err := l.begin(&changing{t.Context(), func() {
+		if err := errors.Join(os.Rename(own, own+".old"), os.Rename(other, own)); err != nil {
+			t.Error(err)
+		}
+	}}, cfg)
+	if !errors.Is(err, errIdentity) || final(err) {
+		t.Errorf("an opening that read another folder: %v, want %v", err, errIdentity)
+	}
+	if err := errors.Join(os.Rename(own, other), os.Rename(own+".old", own)); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.begin(t.Context(), cfg); err != nil {
+		t.Fatalf("the opening with the log's own folder back: %v", err)
+	}
 }
 
 // The test whether a folder takes a write leaves a trace, so another folder gets none.

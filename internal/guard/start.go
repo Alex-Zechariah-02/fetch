@@ -7,6 +7,7 @@
 package guard
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -70,12 +71,10 @@ func (l *securityLog) begin(ctx context.Context, cfg logConfig) error {
 	} else if err := l.checkOwner(); err != nil {
 		return err
 	}
-	if err := checkSchema(ctx, l.path, cfg.storage.Archive); err != nil {
-		return err
-	}
-	torn, err := l.openActive()
+	torn, err := l.survey(ctx, cfg.storage.Archive)
 	if err != nil {
-		return err
+		// Another folder at the path refuses nothing for good: it is not the log's own.
+		return cmp.Or(l.checkOwner(), err)
 	}
 	if err := l.settleEnd(torn); err != nil {
 		l.recordFailure(err)
@@ -83,6 +82,14 @@ func (l *securityLog) begin(ctx context.Context, cfg logConfig) error {
 	}
 	l.moveHealth(healthOpening, healthWriting)
 	return nil
+}
+
+// survey judges the log's schema and opens the active file.
+func (l *securityLog) survey(ctx context.Context, archive string) (torn bool, err error) {
+	if err := checkSchema(ctx, l.path, archive); err != nil {
+		return false, err
+	}
+	return l.openActive()
 }
 
 // own takes the log's lock and the names that follow from its resolved path.
