@@ -14,6 +14,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // swapped puts an empty folder in the place of dir. The result puts dir back, and fails
@@ -221,4 +223,24 @@ func TestIdentityLostInTheOpening(t *testing.T) {
 			t.Errorf("the log holds %v, want %v", got, want)
 		}
 	})
+}
+
+// The test whether a folder takes a write leaves a trace, so another folder gets none.
+func TestLostFolderIsNotProbed(t *testing.T) {
+	t.Parallel()
+	dir, path := logFolder(t)
+	l := openTest(t, path, logSettings(Storage{Archive: filepath.Join(t.TempDir(), "archive")}), true)
+	defer l.close()
+	back := swapped(t, dir)
+	defer back()
+	before := time.Unix(1, 0)
+	if err := os.Chtimes(dir, before, before); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.archive.fault(t.Context(), securitylog.File{Dir: dir, Name: "one.log"}, errors.New("a step failed")); !errors.Is(err, errIdentity) {
+		t.Errorf("the pass goes on in another folder: %v", err)
+	}
+	if info, err := os.Stat(dir); err != nil || !info.ModTime().Equal(before) {
+		t.Errorf("the other folder was written to: %v", err)
+	}
 }

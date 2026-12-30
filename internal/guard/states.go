@@ -144,6 +144,10 @@ func (p *recorded) report(f securitylog.File, cause error) {
 // end, or nil when it can go on without f: the folders list and take a write, or
 // only copies into the archive fail.
 func (r *archiver) fault(ctx context.Context, f securitylog.File, err error) error {
+	// The tests of a folder write a file, which another one at its path must not get.
+	if lost := r.log.checkOwner(); lost != nil {
+		return lost
+	}
 	storing := errors.Is(err, errStore)
 	if errors.Is(err, securitylog.ErrAway) {
 		r.note(err)
