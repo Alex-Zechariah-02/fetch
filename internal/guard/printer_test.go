@@ -213,13 +213,66 @@ func TestPrinterKeepsTheLostCountAfterAFailedOutput(t *testing.T) {
 			t.Fatalf("line %d came as %q, want %q", i, text, want)
 		}
 	}
-	if text := s.took(t); text != "5 lines lost\n" {
-		t.Fatalf("the loss report is %q, want %q", text, "5 lines lost\n")
+	// The first line and the 64 of the ring failed too.
+	if text := s.took(t); text != "70 lines lost\n" {
+		t.Fatalf("the loss report is %q, want %q", text, "70 lines lost\n")
 	}
 	p.flush(50 * time.Millisecond)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.lost != 5 {
-		t.Fatalf("lost is %d, want the 5 dropped lines still counted", p.lost)
+	if p.lost != 70 {
+		t.Fatalf("lost is %d, want the 65 failed and 5 dropped lines still counted", p.lost)
 	}
+}
+
+// failing refuses the first writes and keeps the later ones.
+type failing struct {
+	left int
+	text strings.Builder
+}
+
+func (f *failing) Write(b []byte) (int, error) {
+	if f.left > 0 {
+		f.left--
+		return 0, errStuck
+	}
+	return f.text.Write(b)
+}
+
+func TestPrinterReportsALineWhoseOutputFailed(t *testing.T) {
+	t.Parallel()
+	out := &failing{left: 2} // the line and the first report of its loss
+	p := &printer{out: out}
+	p.line("gone")
+	p.flush(time.Minute)
+	p.line("next")
+	p.flush(time.Minute)
+	if got, want := out.text.String(), "next\n1 lines lost\n"; got != want {
+		t.Fatalf("printed %q, want %q", got, want)
+	}
+}
+
+func TestPrinterFlushReportsRepeatsBehindAFullRing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := &stuck{got: make(chan string), end: make(chan struct{})}
+		p := &printer{out: s}
+		p.line("held")
+		if text := s.held(t); text != "held\n" {
+			t.Fatalf("the line came as %q", text)
+		}
+		for i := range len(p.ring) {
+			p.line("line %d", i)
+		}
+		p.line("line %d", len(p.ring)-1)
+		go p.flush(time.Minute)
+		synctest.Wait()
+		s.end <- struct{}{}
+		for range len(p.ring) {
+			s.took(t)
+		}
+		if text, want := s.took(t), "last line repeated 1 times\n"; text != want {
+			t.Fatalf("after the lines came %q, want %q", text, want)
+		}
+	})
 }

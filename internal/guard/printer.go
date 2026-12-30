@@ -2,9 +2,9 @@
 // returns at once, and a goroutine that lives only while lines wait writes
 // them to os.Stderr, so a caller never waits on a reader that is not there. A
 // line equal to the last is counted; the count goes out with the next
-// different line, with Flush or with the first repeat after a minute. A full
-// ring drops the new line and counts it, and that count is a line of its own,
-// forgotten only once its output succeeded.
+// different line, with Flush or with the first repeat after a minute. A line
+// that a full ring drops, or whose output fails, is counted, and that count is a
+// line of its own, forgotten only once its output succeeded.
 
 package guard
 
@@ -129,6 +129,9 @@ func (p *printer) drain() {
 		case p.lost > 0 && !failed:
 			lost = p.lost
 			text = fmt.Sprintf("%d lines lost", lost)
+		case p.again > 0 && len(p.idle) > 0:
+			p.repeats() // a flush found the ring full
+			continue
 		default:
 			p.busy = false
 			for _, done := range p.idle {
@@ -140,10 +143,13 @@ func (p *printer) drain() {
 		p.mu.Unlock()
 		_, err := io.WriteString(p.out, text+"\n")
 		p.mu.Lock()
-		if err == nil {
+		switch {
+		case err == nil:
 			p.lost -= lost
-		} else if lost > 0 {
+		case lost > 0:
 			failed = true
+		default:
+			p.lost++
 		}
 	}
 }
