@@ -1,6 +1,6 @@
 // Development only: the Orders stand-in, with the same answers and errors
 // as the real service for the requests the app sends.
-import type { Address, Order, User } from '../lib/types'
+import type { Address, Job, Order, User } from '../lib/types'
 import * as seed from './seed'
 import { all, err, findOrder, freeDelivery, merchantOf, now, on, onAuth, type AuthHandler, type Json } from './routes'
 
@@ -115,7 +115,7 @@ export function addOrders() {
   onAuth('POST', /^\/orders\/accept\/([^/]+)$/, 'orders.accept', ['MERCHANT'], 'orders', merchantMove('placed', 'accepted'))
   onAuth('POST', /^\/orders\/ready\/([^/]+)$/, 'orders.ready', ['MERCHANT'], 'orders', merchantMove('accepted', 'ready'))
   onAuth('GET', /^\/orders\/jobs$/, 'orders.jobs', ['RIDER'], 'orders', ({ user }) => [200, {
-    available: seed.orders.filter((o) => o.status === 'ready' && !o.rider),
+    available: seed.orders.filter((o) => o.status === 'ready' && !o.rider).map(({ customer: _customer, note: _note, address, ...job }): Job => ({ ...job, address: { postcode: address.postcode, city: address.city } })),
     mine: seed.orders.filter((o) => o.rider === user.id && o.status === 'picked_up'),
   }])
   onAuth('POST', /^\/orders\/pickup\/([^/]+)$/, 'orders.pickup', ['RIDER'], 'orders', ({ user }, [, id]) => {

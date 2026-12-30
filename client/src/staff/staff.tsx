@@ -6,7 +6,7 @@ import { rm, time, reference } from '../lib/format'
 import { describe, type Problem, type Write } from '../lib/messages'
 import { Link } from '../lib/router'
 import { call } from '../lib/session'
-import type { Order } from '../lib/types'
+import type { Job, Order } from '../lib/types'
 import { OrderBadge } from '../ui/badge'
 import { cx } from '../ui/cx'
 import { ProblemNotice } from '../ui/notice'
@@ -104,9 +104,11 @@ export function useAction<T = unknown>(onDone: (answer: Answer<T>) => Promise<un
 // OrderCard shows one order as the person looking at it needs it: a shop
 // sees what to cook, a rider sees where to collect, where to deliver and any
 // cash to collect, support sees both ends.
-export function OrderCard({ order, action, problem, view, wide = false }: { order: Order; action?: ReactNode; problem?: Problem | null; view: 'shop' | 'rider' | 'support'; wide?: boolean }) {
+export function OrderCard({ order, action, problem, view, wide = false }: { order: Order | Job; action?: ReactNode; problem?: Problem | null; view: 'shop' | 'rider' | 'support'; wide?: boolean }) {
   const count = order.items.reduce((sum, line) => sum + line.quantity, 0)
-  const address = `${order.address.line1}${order.address.line2 ? `, ${order.address.line2}` : ''}, ${order.address.postcode} ${order.address.city}`
+  const customer = 'customer' in order ? order : null
+  const street = customer && `${customer.address.line1}${customer.address.line2 ? `, ${customer.address.line2}` : ''}, `
+  const address = `${street ?? ''}${order.address.postcode} ${order.address.city}`
   return (
     <article className={cx('flex flex-col gap-3 rounded-2xl bg-surface p-4 shadow-card', wide && 'sm:flex-row sm:items-start')} aria-label={`Order ${reference(order.id)}`}>
       <div className="min-w-0 flex-1">
@@ -124,13 +126,13 @@ export function OrderCard({ order, action, problem, view, wide = false }: { orde
           </dl>
         ) : (
           <>
-            {view === 'support' && <p className="mt-1 text-sm text-ink-2">{order.merchant_name} → {order.customer}</p>}
+            {view === 'support' && customer && <p className="mt-1 text-sm text-ink-2">{order.merchant_name} → {customer.customer}</p>}
             <ul className="mt-2 flex flex-col gap-0.5 text-sm">
               {order.items.map((line) => <li key={line.item}><span className="font-bold tabular-nums">{line.quantity} ×</span> {line.name}</li>)}
             </ul>
           </>
         )}
-        {order.note && <p className="mt-2 rounded-lg bg-warn-soft px-2.5 py-1.5 text-sm text-ink">Note: {order.note}</p>}
+        {customer?.note && <p className="mt-2 rounded-lg bg-warn-soft px-2.5 py-1.5 text-sm text-ink">Note: {customer.note}</p>}
         <p className="mt-2 text-xs text-ink-3">
           {count === 1 ? '1 item' : `${count} items`}{view !== 'rider' && ` · ${rm(order.total_sen)} · ${order.payment === 'cash' ? 'cash on delivery' : 'paid by wallet'}`}
         </p>

@@ -170,14 +170,14 @@ func differences(at string, value any, want shape) []string {
 	return slices.Compact(found)
 }
 
-func TestClientShapesMatchTheAnswers(t *testing.T) {
-	t.Parallel()
+// seededAPIs are the five APIs over the seed, by name.
+func seededAPIs(t *testing.T) map[string]*Service {
+	t.Helper()
 	inventory, orders := newCommerce(t)
 	support := supportWith(t, orders)
 	server := httptest.NewServer(orders)
 	t.Cleanup(server.Close)
 	reports := newService(t, Config{Name: "reports", Keys: reportsKeys(orders), OrdersURL: server.URL})
-	stack := newProtectedStack(t)
 	// The rider's board then has one job to take and one being carried.
 	for _, step := range []fixture{
 		{method: "POST", path: "/orders/pickup/ORD-1004", subject: "rider-01", roles: "RIDER"},
@@ -192,6 +192,13 @@ func TestClientShapesMatchTheAnswers(t *testing.T) {
 	if filed.Code != http.StatusCreated {
 		t.Fatalf("filing a ticket: %d %s", filed.Code, filed.Body)
 	}
+	return map[string]*Service{"inventory": inventory, "orders": orders, "support": support, "reports": reports, "accounts": newProtectedStack(t).accounts}
+}
+
+func TestClientShapesMatchTheAnswers(t *testing.T) {
+	t.Parallel()
+	apis := seededAPIs(t)
+	inventory, orders, support, reports := apis["inventory"], apis["orders"], apis["support"], apis["reports"]
 	get := func(s *Service, path, subject, roles string) *httptest.ResponseRecorder {
 		return serviceRequest(s, fixture{method: "GET", path: path, subject: subject, roles: roles})
 	}
@@ -220,8 +227,8 @@ func TestClientShapesMatchTheAnswers(t *testing.T) {
 		{"summary", "Summary", get(reports, "/reports/summary?"+seedWindow(), "ops-01", "OPERATIONS")},
 		{"sales", "Sales", get(reports, "/reports/sales?"+seedWindow(), "ops-01", "OPERATIONS")},
 		{"top items", "TopItems", get(reports, "/reports/top-items?"+seedWindow(), "ops-01", "OPERATIONS")},
-		{"customer sign-in", "SignedIn", call(stack.accounts, "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`, "")},
-		{"merchant sign-in", "SignedIn", call(stack.accounts, "POST", "/accounts/login", `{"email":"merchant1@fetch.test","password":"FetchDemo2026!"}`, "")},
+		{"customer sign-in", "SignedIn", call(apis["accounts"], "POST", "/accounts/login", `{"email":"customer1@fetch.test","password":"FetchDemo2026!"}`, "")},
+		{"merchant sign-in", "SignedIn", call(apis["accounts"], "POST", "/accounts/login", `{"email":"merchant1@fetch.test","password":"FetchDemo2026!"}`, "")},
 	} {
 		want, _, err := known.parse(typeToken.FindAllString(c.want, -1))
 		if err != nil {

@@ -53,6 +53,7 @@ export interface SearchHit { merchant: Merchant; item: Item }
 export interface Stock { item: string; stock: number; reserved: number }
 
 export interface Address { line1: string; line2: string; postcode: string; city: string; state: string }
+export interface Area { postcode: string; city: string }
 
 export interface Order {
   id: string
@@ -73,7 +74,24 @@ export interface Order {
 }
 
 export interface Quote { merchant: string; delivery_fee_sen: number; free_delivery: boolean; reason: string | null }
-export interface Jobs { available: Order[]; mine: Order[]; next?: string }
+// Job is an order that waits for a rider: the area, and nothing about the customer.
+export interface Job {
+  id: string
+  merchant: string
+  merchant_name: string
+  items: { item: string; name: string; quantity: number; unit_price_sen: number }[]
+  subtotal_sen: number
+  delivery_fee_sen: number
+  total_sen: number
+  payment: Payment
+  address: Area
+  status: OrderStatus
+  rider: string | null
+  timeline: { status: OrderStatus; at: string }[]
+  created_at: string
+}
+
+export interface Jobs { available: Job[]; mine: Order[]; next?: string }
 
 export interface Ticket {
   id: string

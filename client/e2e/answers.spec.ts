@@ -12,11 +12,10 @@ import { person, quiet, useRoles } from './roles'
 
 // readyJob is a ready order no rider has taken, as Orders answers it.
 const readyJob = {
-  id: 'ORD-9001', customer: 'cust-001', merchant: 'MER-001', merchant_name: 'Warung Nasi Lemak',
+  id: 'ORD-9001', merchant: 'MER-001', merchant_name: 'Warung Nasi Lemak',
   items: [{ item: 'ITM-001', name: 'Nasi Lemak Ayam Goreng', quantity: 1, unit_price_sen: 1290 }],
   subtotal_sen: 1290, delivery_fee_sen: 399, total_sen: 1689, payment: 'cash',
-  address: { line1: '12 Jalan Telawi 3', line2: '', postcode: '59100', city: 'Kuala Lumpur', state: 'Wilayah Persekutuan Kuala Lumpur' },
-  note: '', status: 'ready', rider: null, timeline: [{ status: 'ready', at: new Date().toISOString() }], created_at: new Date().toISOString(),
+  address: { postcode: '59100', city: 'Kuala Lumpur' }, status: 'ready', rider: null, timeline: [{ status: 'ready', at: new Date().toISOString() }], created_at: new Date().toISOString(),
 }
 
 // riderTab is a visitor tab holding a stored session of Rider 1, for pages
@@ -252,7 +251,7 @@ test.describe.serial('Answers the app is given', () => {
     await rider.route('**/orders/jobs*', (route) => route.fulfill({ headers: { 'X-Service': 'orders' }, json: { available: [readyJob], mine: [], next: readyJob.id } }))
     try {
       await rider.goto(siteURL + '/rider', { waitUntil: 'networkidle' })
-      await expect(orderCard(rider, readyJob.id)).toBeVisible()
+      await expect(orderCard(rider, readyJob.id)).toContainText('Deliver to59100 Kuala Lumpur')
       await expect(rider.getByText('Showing the 50 jobs waiting longest. Newer ones appear here as these are taken.')).toBeVisible()
     } finally {
       await rider.unroute('**/orders/jobs*')

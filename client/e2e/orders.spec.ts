@@ -97,7 +97,10 @@ test.describe.serial('Orders on the real services', () => {
     const rider1 = await person(browser, 'rider1@fetch.test')
     await rider1.goto(siteURL + '/rider', { waitUntil: 'networkidle' })
     await expect(orderCard(rider1, order)).toContainText(/Collect RM [\d.]+ in cash/)
+    // The street and the note belong to the rider who takes the job.
+    await expect(orderCard(rider1, order)).toContainText(/Deliver to\d{5} /)
     await orderCard(rider1, order).getByRole('button', { name: 'Take this job' }).click()
+    await expect(orderCard(rider1, order)).toContainText(/Deliver to.+, \d{5} /)
     await customer1.reload({ waitUntil: 'networkidle' })
     await expect(customer1.getByRole('heading', { level: 1 })).toHaveText('On the way')
     await orderCard(rider1, order).getByRole('button', { name: 'Mark delivered' }).click()
