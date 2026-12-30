@@ -6,6 +6,7 @@ import { Compass, LockKey } from '@phosphor-icons/react'
 import { match, useLocation } from '../lib/router'
 import { hasRole, roleNames, useSession } from '../lib/session'
 import type { Role } from '../lib/types'
+import { PageBoundary } from './boundary'
 import { Shell } from './shell'
 import { ButtonLink } from '../ui/button'
 import { Empty, Skeleton } from '../ui/notice'
@@ -34,9 +35,11 @@ export function App() {
   const { path, params } = useLocation()
   return (
     <Shell>
-      <Suspense fallback={<PageLoading />}>
-        <Route path={path} item={params.get('item')} />
-      </Suspense>
+      <PageBoundary address={`${path}?${params}`}>
+        <Suspense fallback={<PageLoading />}>
+          <Route path={path} item={params.get('item')} />
+        </Suspense>
+      </PageBoundary>
     </Shell>
   )
 }

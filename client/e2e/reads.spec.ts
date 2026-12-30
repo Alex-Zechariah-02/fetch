@@ -1,6 +1,7 @@
 // What the app reads: a shop list that spans pages is read whole, for its
 // count and for a shop's address, a click on a link keeps the running page
-// while a read is pending, a free delivery gives only a reason the app knows,
+// while a read is pending, a page that cannot be drawn leaves the rest of the
+// app in place, a free delivery gives only a reason the app knows,
 // and a session whose refresh fails is retried until its token ends, never after.
 
 import { expect, test } from '@playwright/test'
@@ -77,6 +78,26 @@ test.describe.serial('Reads', () => {
     } finally {
       answered.open()
     }
+  })
+
+  test('a page that cannot show its answer says so, and the rest of the app still works', async ({ browser }) => {
+    const operator = await person(browser, 'admin1@fetch.test')
+    await operator.route('**/reports/sales', (route) =>
+      route.fulfill({ json: { months: [{ month: 'soon', section: 'food', orders: 1, revenue_sen: 100 }] } }))
+    const notice = operator.getByRole('alert').filter({ hasText: 'This page couldn’t be shown' })
+    try {
+      await operator.goto(siteURL + '/ops', { waitUntil: 'networkidle' })
+      await expect(notice).toBeVisible()
+      await operator.getByRole('link', { name: 'Security lab' }).click()
+      await expect(operator.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(notice).toHaveCount(0)
+      await operator.goBack()
+      await expect(notice).toBeVisible()
+    } finally {
+      await operator.unroute('**/reports/sales')
+    }
+    await notice.getByRole('button', { name: 'Reload the page' }).click()
+    await expect(operator.getByRole('heading', { name: 'Revenue by month' })).toBeVisible()
   })
 
   test('a free delivery with a reason the app does not know shows no reason', async ({ browser }) => {
