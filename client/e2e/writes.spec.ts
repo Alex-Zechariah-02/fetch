@@ -47,10 +47,14 @@ test.describe.serial('Writes and what follows them', () => {
 
   test('a checkout answer without its order keeps the basket, and the same order sent again is found', async ({ browser }) => {
     const customer = await person(browser, 'customer2@fetch.test')
-    let posts = 0
+    const answers: object[] = [{ status: 'placed' }, { order: { id: '' } }, { order: { id: ' ' } }, { order: { id: 'ORD-' } }]
+    const keys: (string | undefined)[] = []
     await customer.route('**/orders', async (route) => {
-      if (route.request().method() !== 'POST' || ++posts > 1) return route.continue()
-      await route.fulfill({ response: await route.fetch(), json: { status: 'placed' } })
+      if (route.request().method() !== 'POST') return route.continue()
+      const answer = answers[keys.length]
+      keys.push(route.request().headers()['idempotency-key'])
+      if (!answer) return route.continue()
+      await route.fulfill({ response: await route.fetch(), json: answer })
     })
     const lines = async () => {
       const basket: { lines?: unknown[] } = await customer.evaluate(() => JSON.parse(sessionStorage.getItem('fetch.basket') ?? '{}'))
@@ -59,11 +63,18 @@ test.describe.serial('Writes and what follows them', () => {
     try {
       await checkout(customer)
       await place(customer).click()
-      await expect(customer.getByRole('alert').filter({ hasText: 'It may or may not have been placed.' })).toBeVisible()
-      expect(await lines()).toBe(1)
-      await customer.getByRole('button', { name: 'Send the same order again' }).click()
+      const again = customer.getByRole('button', { name: 'Send the same order again' })
+      for (const sent of answers.keys()) {
+        await expect.poll(() => keys.length).toBe(sent + 1)
+        await expect(again).toBeEnabled()
+        await expect(customer.getByRole('alert').filter({ hasText: 'It may or may not have been placed.' })).toBeVisible()
+        expect(await lines()).toBe(1)
+        await again.click()
+      }
       await expect(customer).toHaveURL(/\/my-orders\/ORD-\d+\?placed=1$/)
       expect(await lines()).toBe(0)
+      expect(new Set(keys).size).toBe(1)
+      expect(keys).toHaveLength(answers.length + 1)
     } finally {
       await customer.unroute('**/orders')
     }

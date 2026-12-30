@@ -39,11 +39,13 @@ const field = (value: object, name: string): unknown => Reflect.get(value, name)
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isNullableText = (value: unknown): value is string | null => value === null || isText(value)
 
+const orderId = /^ORD-\d+$/
+
 // placedId is the ID of the order in a checkout's answer, or null when it names none.
 export function placedId(answer: unknown): string | null {
   const order = isObject(answer) ? field(answer, 'order') : null
   const id = isObject(order) ? field(order, 'id') : null
-  return isText(id) ? id : null
+  return isText(id) && orderId.test(id) ? id : null
 }
 
 function isLine(value: unknown): boolean {
