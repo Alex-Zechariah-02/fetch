@@ -139,21 +139,23 @@ func TestEventsOfCompleteBatches(t *testing.T) {
 		want string // the request IDs in the order printed
 		left int
 	}{
-		"complete batches":            {log: two, want: "a b c"},
-		"open batch at the end":       {log: two + open, want: "a b c", left: 3},
-		"open batch before a zero":    {log: two + open + strings.Repeat("\x00", 4096), want: "a b c", left: 3},
-		"last of a complete batch":    {log: two, args: []string{"-last", "1"}, want: "c"},
-		"last over two batches":       {log: two, args: []string{"-last", "2"}, want: "b c"},
-		"last before an open batch":   {log: two + open, args: []string{"-last", "2"}, want: "b c", left: 3},
-		"batch longer than the last":  {log: open + batched(first, 9, chain, ""), args: []string{"-last", "2"}, want: "e f"},
-		"short batch after a long":    {log: open + batched(first, 9, forwarded, "g") + batched(first, 10, chain, "") + batched(first, 11, forwarded, "h") + batched(first, 12, forwarded, "i") + batched(first, 13, chain, ""), args: []string{"-last", "3"}, want: "g h i"},
-		"next run after a crash":      {log: open + batched(second, 1, forwarded, "x") + batched(second, 2, chain, ""), want: "x", left: 3},
-		"chain of another run":        {log: open + batched(second, 1, chain, ""), left: 3},
-		"two open batches":            {log: open + batched(second, 1, forwarded, "x"), left: 4},
-		"request in a complete batch": {log: two + open, args: []string{"-request", "b"}, want: "b"},
-		"request in an open batch":    {log: two + open, args: []string{"-request", "e"}, left: 1},
-		"earlier gateway":             {log: earlier + earlier, want: "old old"},
-		"gateway after an upgrade":    {log: earlier + two + open, want: "old a b c", left: 3},
+		"complete batches":             {log: two, want: "a b c"},
+		"open batch at the end":        {log: two + open, want: "a b c", left: 3},
+		"open batch before a zero":     {log: two + open + strings.Repeat("\x00", 4096), want: "a b c", left: 3},
+		"trailer without its line end": {log: strings.TrimSuffix(two, "\n"), want: "a", left: 2},
+		"trailer cut before a zero":    {log: strings.TrimSuffix(two, "\n") + strings.Repeat("\x00", 4096), want: "a", left: 2},
+		"last of a complete batch":     {log: two, args: []string{"-last", "1"}, want: "c"},
+		"last over two batches":        {log: two, args: []string{"-last", "2"}, want: "b c"},
+		"last before an open batch":    {log: two + open, args: []string{"-last", "2"}, want: "b c", left: 3},
+		"batch longer than the last":   {log: open + batched(first, 9, chain, ""), args: []string{"-last", "2"}, want: "e f"},
+		"short batch after a long":     {log: open + batched(first, 9, forwarded, "g") + batched(first, 10, chain, "") + batched(first, 11, forwarded, "h") + batched(first, 12, forwarded, "i") + batched(first, 13, chain, ""), args: []string{"-last", "3"}, want: "g h i"},
+		"next run after a crash":       {log: open + batched(second, 1, forwarded, "x") + batched(second, 2, chain, ""), want: "x", left: 3},
+		"chain of another run":         {log: open + batched(second, 1, chain, ""), left: 3},
+		"two open batches":             {log: open + batched(second, 1, forwarded, "x"), left: 4},
+		"request in a complete batch":  {log: two + open, args: []string{"-request", "b"}, want: "b"},
+		"request in an open batch":     {log: two + open, args: []string{"-request", "e"}, left: 1},
+		"earlier gateway":              {log: earlier + earlier, want: "old old"},
+		"gateway after an upgrade":     {log: earlier + two + open, want: "old a b c", left: 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

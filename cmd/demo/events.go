@@ -22,14 +22,15 @@ import (
 
 // auditLines splits the audit file into lines. On Linux the gateway fills its
 // active file with zero bytes ahead of the records; no record holds a zero
-// byte, so a zero byte ends a line and a run of them is skipped.
+// byte, so a zero byte ends a line and a run of them is skipped. A line keeps its
+// newline: one without it is still being written, or was cut.
 func auditLines(data []byte, atEOF bool) (int, []byte, error) {
 	i := bytes.IndexAny(data, "\n\x00")
 	if i < 0 {
 		return bufio.ScanLines(data, atEOF)
 	}
 	if data[i] == '\n' {
-		return i + 1, data[:i], nil
+		return i + 1, data[:i+1], nil
 	}
 	if i > 0 {
 		return i, data[:i], nil
@@ -208,7 +209,7 @@ func events(args []string, out, diagnostics io.Writer) (err error) {
 	scanner.Split(auditLines)
 	for scanner.Scan() {
 		var record auditRecord
-		if json.Unmarshal(scanner.Bytes(), &record) != nil {
+		if !bytes.HasSuffix(scanner.Bytes(), []byte("\n")) || json.Unmarshal(scanner.Bytes(), &record) != nil {
 			malformed++
 			continue // a malformed record or an incomplete tail
 		}
