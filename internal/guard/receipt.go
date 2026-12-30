@@ -64,7 +64,8 @@ func (l *securityLog) submit(ctx context.Context, r record, answers uint64) erro
 // writeEviction writes a single log.evicted record on the writer goroutine.
 // Under noSpace it deletes and syncs the eviction reserve first, then writes
 // and syncs the record without clearing noSpace.
-// A down log's file is replaced first so the record lands in the replacement.
+// A down log's file is replaced first, and the replacement starts with the
+// record that names the replaced file.
 func (l *securityLog) writeEviction(e entry) error {
 	// Recovery runs on this goroutine too, so it cannot settle the failure
 	// between this check and the record.
@@ -88,7 +89,11 @@ func (l *securityLog) writeEviction(e entry) error {
 		}
 		l.moveHealth(healthDown, healthNoSpace)
 	}
-	if err := l.persist(e.line); err != nil {
+	err := l.bound()
+	if err == nil {
+		err = l.persist(e.line)
+	}
+	if err != nil {
 		if !spaceError(err) {
 			return l.fail(err)
 		}

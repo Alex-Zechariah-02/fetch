@@ -134,7 +134,8 @@ func evictedBeforeUnlink(t *testing.T) {
 // full-disk-while-down: a down log whose replacement cannot be opened for
 // want of space releases the general reserve and counts a space failure; the
 // archiver evicts through the eviction reserve into the replacement file,
-// whose records read evicted, recovered, admitted in that order.
+// whose records name the replaced file, then the evicted file, then the end of
+// the outage, then the admission.
 func fullDiskWhileDown(t *testing.T) {
 	// The writer meets both faults itself: after the next rotation the active
 	// file opens read-only, so its next write fails; then the replacement file
@@ -144,7 +145,15 @@ func fullDiskWhileDown(t *testing.T) {
 	cfg.openFile = func(name string, flags int, mode os.FileMode) (*os.File, error) {
 		if filepath.Base(name) == securitylogtest.Active {
 			if fault.CompareAndSwap(1, 2) {
-				return os.OpenFile(name, flags&^(os.O_RDWR|os.O_WRONLY)|os.O_RDONLY, mode)
+				// Windows makes a new file writable whatever the flags say.
+				file, err := os.OpenFile(name, flags, mode)
+				if err != nil {
+					return nil, err
+				}
+				if err := file.Close(); err != nil {
+					return nil, err
+				}
+				return os.Open(name)
 			}
 			if _, err := os.Stat(evictReserveName(name)); err == nil && fault.Load() == 2 {
 				return nil, &os.PathError{Op: "open", Path: name, Err: fullDisk()}
@@ -201,7 +210,7 @@ func fullDiskWhileDown(t *testing.T) {
 				order = append(order, r.Kind)
 			}
 		}
-		if want := []kind{kindEvicted, kindRecovered, kindAdmitted}; !slices.Equal(order, want) {
+		if want := []kind{kindRecovered, kindEvicted, kindRecovered, kindAdmitted}; !slices.Equal(order, want) {
 			t.Errorf("%s: records %v, want %v in that order", path, order, want)
 		}
 	}

@@ -124,22 +124,14 @@ func (l *securityLog) ready() bool {
 				return false
 			}
 		}
-		lost := l.lost.Load()
-		r := record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: kindRecovered, Reason: l.reason, File: l.suspect, Offset: l.suspectEnd,
-			Lost: lost, DurationMS: float64(time.Since(l.since)) / float64(time.Millisecond)}
-		if err := l.persist(appendRecord(nil, &r)); err != nil {
+		if err := l.announce(); err != nil {
 			l.recordFailure(err)
 			return false
 		}
-		l.lost.Add(-lost)
-		l.written.Store(l.size)
 		l.spaceSettled.Store(l.spaceFails.Load())
-		if l.moveHealth(state, healthWriting) && l.reason == "sync_failed" {
-			l.recoveries.Add(1)
-		}
+		l.moveHealth(state, healthWriting)
 		Report("security log writing again (%s)", l.reason)
-		l.reason, l.suspect, l.suspectEnd = "", "", 0
-		l.since = time.Time{}
+		l.reason, l.since = "", time.Time{}
 		// The replaced file waits to be archived. Not before the recovery: an
 		// eviction reopens the file too, and would wake its own archiver.
 		l.archive.signal()
@@ -147,6 +139,36 @@ func (l *securityLog) ready() bool {
 	default:
 		return false
 	}
+}
+
+// announce writes log.recovered for the outage and saves the loss count with it.
+func (l *securityLog) announce() error {
+	lost := l.lost.Load()
+	r := record{Seq: l.seq.Add(1), Time: time.Now().UTC(), Kind: kindRecovered, Reason: l.reason, File: l.suspect, Offset: l.suspectEnd,
+		Lost: lost, DurationMS: float64(time.Since(l.since)) / float64(time.Millisecond)}
+	if err := l.persist(appendRecord(nil, &r)); err != nil {
+		return err
+	}
+	l.lost.Add(-lost)
+	l.written.Store(l.size)
+	if l.reason == "sync_failed" {
+		l.recoveries.Add(1)
+	}
+	l.suspect, l.suspectEnd = "", 0
+	return nil
+}
+
+// bound starts a replacement file with the log.recovered that names the replaced
+// one. The log goes on without space, so the outage has that reason from now on.
+func (l *securityLog) bound() error {
+	if l.reason != "sync_failed" {
+		return nil
+	}
+	if err := l.announce(); err != nil {
+		return err
+	}
+	l.reason, l.since = "storage_space", time.Now()
+	return nil
 }
 
 // noteUnlisted reports why a full folder cannot be listed, once until it can.
