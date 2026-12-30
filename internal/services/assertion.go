@@ -90,6 +90,14 @@ func loadAssertions(path, audience string, log *slog.Logger) (*assertions, error
 	return a, nil
 }
 
+// keyError is an entry of a key set, counted from 1, that verifies no assertion. It leaves
+// the key ID out: a credential pasted there must not reach the log.
+type keyError struct{ entry int }
+
+func (e keyError) Error() string {
+	return fmt.Sprintf("key %d: every key must be a distinct, named public Ed25519 or ECDSA P-256 key", e.entry)
+}
+
 // assertionKeys returns the keys of the key set data by their IDs.
 func assertionKeys(data []byte) (map[string]crypto.PublicKey, error) {
 	var set jose.JSONWebKeySet
@@ -97,9 +105,9 @@ func assertionKeys(data []byte) (map[string]crypto.PublicKey, error) {
 		return nil, errKeySet
 	}
 	keys := map[string]crypto.PublicKey{}
-	for _, entry := range set.Keys {
+	for i, entry := range set.Keys {
 		if algorithmOf(entry.Key) == "" || entry.KeyID == "" || keys[entry.KeyID] != nil {
-			return nil, fmt.Errorf("key %q: every key must be a distinct, named public Ed25519 or ECDSA P-256 key", entry.KeyID)
+			return nil, keyError{entry: i + 1}
 		}
 		keys[entry.KeyID] = entry.Key
 	}

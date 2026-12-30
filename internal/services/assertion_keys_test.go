@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,16 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 )
+
+// The error of a key set goes to the log, so a credential that somebody pasted as a key ID
+// must not stand in it.
+func TestKeySetErrorLeavesOutTheKeyID(t *testing.T) {
+	t.Parallel()
+	_, err := assertionKeys([]byte(`{"keys":[{"kty":"oct","k":"c2VjcmV0","kid":"pasted-credential"}]}`))
+	if want := (keyError{entry: 1}); !errors.Is(err, want) {
+		t.Errorf("a key set with an unusable key: %v, want %v", err, want)
+	}
+}
 
 func TestAssertionKeyFixesAlgorithm(t *testing.T) {
 	edPublic, edPrivate, err := ed25519.GenerateKey(rand.Reader)
