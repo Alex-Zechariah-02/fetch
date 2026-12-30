@@ -49,7 +49,7 @@ go run ./cmd/demo up
 
 | Mode | Command | Protection |
 |---|---|---|
-| Behind APIWard | `demo up` | The gateway checks, limits and logs every request |
+| Behind APIWard | `demo up` | The gateway checks and limits every request and logs it; a flood of refused ones is counted |
 | Standalone | `demo up -standalone` | None. For showing the unprotected application only |
 | Built-in | `demo up -local` | Each API checks requests itself, no gateway |
 | Two hosts | `demo certs`, then `demo up -role fetch` and `demo up -role gateway` | Gateway and Fetch on separate machines, mutual TLS |
