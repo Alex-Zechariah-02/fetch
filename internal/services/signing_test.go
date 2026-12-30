@@ -1,7 +1,6 @@
-// The signing key cache never keeps a key under the stamp of a later file:
-// a load pairs each file's bytes with that file's stamp, an unchanged key is
-// reused, and once replacements stop the next token is signed with the key
-// on disk.
+// The signing key cache follows its files: an unchanged key is reused, a read
+// keeps to the file that it opened, and once replacements stop the next token
+// is signed with the key on disk.
 
 package services
 
@@ -214,12 +213,7 @@ func TestSigningCacheFollowsAReplacementWithTheSameStamp(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chtimes(private, before.ModTime(), before.ModTime()); err != nil {
-			t.Fatal(err)
-		}
-		if after, err := stampOf(private); err != nil || after != stampFrom(before) {
-			t.Fatalf("overwrite %v: the replacement's stamp %v (%v) differs from %v: the case is not set up", overwrite, after, err, stampFrom(before))
-		}
+		keepStamp(t, private, before)
 		next, err := cache.current(settings)
 		if err != nil {
 			t.Fatal(err)
@@ -230,26 +224,22 @@ func TestSigningCacheFollowsAReplacementWithTheSameStamp(t *testing.T) {
 	}
 }
 
-// TestReadStampedPairsBytesWithTheirFile replaces the file after readStamped
-// opened and stamped it and before it reads: the bytes and the stamp it
-// returns are both the opened file's, and the next read returns the new pair.
+// TestReadStampedPairsBytesWithTheirFile replaces the file after readBoundedFile opened
+// it and before it reads: the bytes are the opened file's, and the next read returns the
+// new ones.
 func TestReadStampedPairsBytesWithTheirFile(t *testing.T) {
 	t.Parallel()
 	_, private, _, blobs := signingFiles(t)
-	before, err := os.Stat(private)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var replaced error
-	data, got, err := readStamped(private, func(info os.FileInfo) error {
+	data, err := readBoundedFile(private, func(info os.FileInfo) error {
 		replaced = install(private, blobs[1])
 		return trusted.Private(info)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(data, blobs[0]) || got != (stamp{before.Size(), before.ModTime()}) {
-		t.Fatalf("the first read returned %d bytes with stamp %v, want the opened file's", len(data), got)
+	if !bytes.Equal(data, blobs[0]) {
+		t.Fatalf("the first read returned %d bytes, want the opened file's", len(data))
 	}
 	if replaced != nil {
 		if !refused(replaced) {
@@ -260,15 +250,11 @@ func TestReadStampedPairsBytesWithTheirFile(t *testing.T) {
 			t.Fatalf("installing the replacement after the read: %v", err)
 		}
 	}
-	after, err := os.Stat(private)
+	data, err = readBoundedFile(private, trusted.Private)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, got, err = readStamped(private, trusted.Private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(data, blobs[1]) || got != (stamp{after.Size(), after.ModTime()}) {
-		t.Fatalf("the next read returned %d bytes with stamp %v, want the replacement", len(data), got)
+	if !bytes.Equal(data, blobs[1]) {
+		t.Fatalf("the next read returned %d bytes, want the replacement's", len(data))
 	}
 }

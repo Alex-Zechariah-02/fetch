@@ -8,6 +8,7 @@
 package services
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -53,8 +54,8 @@ var errKeySet = errors.New("the file is not a JSON Web Key Set with at least one
 
 type assertionSet struct {
 	keys    map[string]crypto.PublicKey // by key ID: ed25519.PublicKey or *ecdsa.PublicKey (P-256)
-	stamp   stamp
-	checked time.Time // last stat check
+	data    []byte                      // the bytes of the file that they come from
+	checked time.Time                   // when the file was last read
 }
 
 // assertions verifies the gateway's assertions for one service.
@@ -76,24 +77,21 @@ type assertions struct {
 // public Ed25519 or ECDSA P-256 key; several are accepted so a key can be
 // replaced, also by one of the other type, without a gap.
 func loadAssertions(path, audience string, log *slog.Logger) (*assertions, error) {
-	st, err := stampOf(path)
-	if err != nil {
-		return nil, err
-	}
-	keys, err := loadAssertionKeys(path)
-	if err != nil {
-		return nil, err
-	}
-	a := &assertions{path: path, audience: audience, log: log}
-	a.held.Store(&assertionSet{keys: keys, stamp: st, checked: time.Now()})
-	return a, nil
-}
-
-func loadAssertionKeys(path string) (map[string]crypto.PublicKey, error) {
 	data, err := readBoundedFile(path, trusted.Trusted)
 	if err != nil {
 		return nil, err
 	}
+	keys, err := assertionKeys(data)
+	if err != nil {
+		return nil, err
+	}
+	a := &assertions{path: path, audience: audience, log: log}
+	a.held.Store(&assertionSet{keys: keys, data: data, checked: time.Now()})
+	return a, nil
+}
+
+// assertionKeys returns the keys of the key set data by their IDs.
+func assertionKeys(data []byte) (map[string]crypto.PublicKey, error) {
 	var set jose.JSONWebKeySet
 	if err := json.Unmarshal(data, &set); err != nil || len(set.Keys) == 0 {
 		return nil, errKeySet
@@ -108,9 +106,10 @@ func loadAssertionKeys(path string) (map[string]crypto.PublicKey, error) {
 	return keys, nil
 }
 
-// currentKeys returns the active gateway public keys, reloading the file when
-// its size or modification time changed (checked at most once a second). A
-// failed reload keeps the previous keys and logs the error.
+// currentKeys returns the active gateway public keys. It reads the file at most
+// once a second and takes its keys when the bytes changed, since a copy can keep
+// the size and the time. A failed reload keeps the previous keys and logs the
+// error.
 func (a *assertions) currentKeys() map[string]crypto.PublicKey {
 	held := a.held.Load()
 	if time.Since(held.checked) < time.Second {
@@ -122,13 +121,13 @@ func (a *assertions) currentKeys() map[string]crypto.PublicKey {
 	if time.Since(held.checked) < time.Second {
 		return held.keys
 	}
-	next := &assertionSet{keys: held.keys, stamp: held.stamp, checked: time.Now()}
-	st, err := stampOf(a.path)
-	if err == nil && st != held.stamp {
+	next := &assertionSet{keys: held.keys, data: held.data, checked: time.Now()}
+	data, err := readBoundedFile(a.path, trusted.Trusted)
+	if err == nil && !bytes.Equal(data, held.data) {
 		var keys map[string]crypto.PublicKey
-		keys, err = loadAssertionKeys(a.path)
+		keys, err = assertionKeys(data)
 		if err == nil {
-			next.keys, next.stamp = keys, st
+			next.keys, next.data = keys, data
 		}
 	}
 	if err != nil {

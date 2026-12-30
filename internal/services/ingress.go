@@ -5,6 +5,7 @@
 package services
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -12,7 +13,6 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -62,9 +62,19 @@ func Listen(address string, ingress Ingress) (net.Listener, error) {
 }
 
 type ingressState struct {
-	cfg           *tls.Config
-	cert, key, ca stamp
-	checked       int64 // ns since start of the last stat check
+	cfg     *tls.Config
+	files   ingressFiles // what cfg was made of
+	checked int64        // ns since start of the last read
+}
+
+// ingressFiles are the bytes of an Ingress's files. A copy can keep the size and the
+// time of a file, so only other bytes show a replacement.
+type ingressFiles struct {
+	cert, key, ca []byte
+}
+
+func (f ingressFiles) equal(other ingressFiles) bool {
+	return bytes.Equal(f.cert, other.cert) && bytes.Equal(f.key, other.key) && bytes.Equal(f.ca, other.ca)
 }
 
 type ingressReloader struct {
@@ -77,13 +87,16 @@ type ingressReloader struct {
 // config is the server TLS configuration of a complete Ingress. The gateway
 // speaks HTTP/1.1 to its upstreams, so no other protocol is offered.
 func (i Ingress) config() (*tls.Config, error) {
-	state, err := loadIngressState(i)
+	files, err := i.read()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := files.config()
 	if err != nil {
 		return nil, err
 	}
 	r := &ingressReloader{ingress: i, start: time.Now()}
-	state.checked = int64(time.Since(r.start))
-	r.held.Store(state)
+	r.held.Store(&ingressState{cfg: cfg, files: files, checked: int64(time.Since(r.start))})
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS12,
 		NextProtos:         []string{"http/1.1"},
@@ -103,16 +116,12 @@ func (r *ingressReloader) configForClient(*tls.ClientHelloInfo) (*tls.Config, er
 	if elapsed-held.checked < int64(time.Second) {
 		return held.cfg, nil
 	}
-	next := &ingressState{cfg: held.cfg, cert: held.cert, key: held.key, ca: held.ca, checked: elapsed}
-	cs, err1 := stampOf(r.ingress.Certificate)
-	ks, err2 := stampOf(r.ingress.Key)
-	cas, err3 := stampOf(r.ingress.ClientCA)
-	err := errors.Join(err1, err2, err3)
-	if err == nil && (cs != held.cert || ks != held.key || cas != held.ca) {
-		var loaded *ingressState
-		if loaded, err = loadIngressState(r.ingress); err == nil {
-			loaded.checked = elapsed
-			next = loaded
+	next := &ingressState{cfg: held.cfg, files: held.files, checked: elapsed}
+	files, err := r.ingress.read()
+	if err == nil && !files.equal(held.files) {
+		var cfg *tls.Config
+		if cfg, err = files.config(); err == nil {
+			next.cfg, next.files = cfg, files
 		}
 	}
 	if err != nil {
@@ -124,44 +133,35 @@ func (r *ingressReloader) configForClient(*tls.ClientHelloInfo) (*tls.Config, er
 	return next.cfg, nil
 }
 
-// readStamped reads an operator file with the stamp of the same opened file,
-// so a replacement between the read and the stamp cannot pair old bytes with
-// a new stamp.
-func readStamped(path string, check func(os.FileInfo) error) ([]byte, stamp, error) {
-	data, info, err := trusted.ReadInfo(path, maxOperatorFile, check)
-	if err != nil {
-		return nil, stamp{}, err
+// read reads the files. The key must be the service user's alone, and the certificate
+// and CA not rewritable by another account, which could let it impersonate the API or
+// admit its own clients.
+func (i Ingress) read() (ingressFiles, error) {
+	cert, certErr := readBoundedFile(i.Certificate, trusted.Trusted)
+	key, keyErr := readBoundedFile(i.Key, trusted.Private)
+	ca, caErr := readBoundedFile(i.ClientCA, trusted.Trusted)
+	if caErr != nil {
+		caErr = fmt.Errorf("the client CA: %w", caErr)
 	}
-	return data, stampFrom(info), nil
+	return ingressFiles{cert: cert, key: key, ca: ca}, errors.Join(keyErr, certErr, caErr)
 }
 
-func loadIngressState(i Ingress) (*ingressState, error) {
-	// The key must be the service user's alone, and the certificate and CA
-	// not rewritable by another account, which could let it impersonate the
-	// API or admit its own clients.
-	certData, cs, certErr := readStamped(i.Certificate, trusted.Trusted)
-	keyData, ks, keyErr := readStamped(i.Key, trusted.Private)
-	if err := errors.Join(keyErr, certErr); err != nil {
-		return nil, err
-	}
-	data, cas, err := readStamped(i.ClientCA, trusted.Trusted)
-	if err != nil {
-		return nil, fmt.Errorf("the client CA: %w", err)
-	}
-	certificate, err := tls.X509KeyPair(certData, keyData)
+// config is the TLS configuration of one connection. It admits only clients with a
+// certificate of the client CA.
+func (f ingressFiles) config() (*tls.Config, error) {
+	certificate, err := tls.X509KeyPair(f.cert, f.key)
 	if err != nil {
 		return nil, fmt.Errorf("the API certificate: %w", err)
 	}
 	clients := x509.NewCertPool()
-	if !clients.AppendCertsFromPEM(data) {
-		return nil, fmt.Errorf("%s holds no CA certificate", i.ClientCA)
+	if !clients.AppendCertsFromPEM(f.ca) {
+		return nil, errors.New("the client CA file holds no CA certificate")
 	}
-	cfg := &tls.Config{
+	return &tls.Config{
 		MinVersion:   tls.VersionTLS12,
 		Certificates: []tls.Certificate{certificate},
 		ClientAuth:   tls.RequireAndVerifyClientCert,
 		ClientCAs:    clients,
 		NextProtos:   []string{"http/1.1"},
-	}
-	return &ingressState{cfg: cfg, cert: cs, key: ks, ca: cas}, nil
+	}, nil
 }

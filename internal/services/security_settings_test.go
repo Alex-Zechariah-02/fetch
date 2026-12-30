@@ -231,11 +231,20 @@ func TestIngressSingleFileReloads(t *testing.T) {
 		cli1Cert := issueFor(ca1Cert, ca1Key, cli1Key, "cli1", 4, x509.ExtKeyUsageClientAuth)
 		cli2Cert := issueFor(ca2Cert, ca2Key, cli2Key, "cli2", 5, x509.ExtKeyUsageClientAuth)
 
-		for p, b := range map[string][]byte{certPath: srvCert1, keyPath: keyPEM(srvKey), caPath: ca1PEM} {
-			if err := os.WriteFile(p, b, 0o600); err != nil {
+		// Every file has one size and one time, as after a copy that keeps times.
+		stamp := time.Now()
+		put := func(path string, content []byte) {
+			t.Helper()
+			if err := os.WriteFile(path, append(content, bytes.Repeat([]byte("\n"), 2048-len(content))...), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, stamp, stamp); err != nil {
 				t.Fatal(err)
 			}
 		}
+		put(certPath, srvCert1)
+		put(keyPath, keyPEM(srvKey))
+		put(caPath, ca1PEM)
 		ln, err := Listen("127.0.0.1:0", Ingress{Certificate: certPath, Key: keyPath, ClientCA: caPath})
 		if err != nil {
 			t.Fatal(err)
@@ -258,23 +267,11 @@ func TestIngressSingleFileReloads(t *testing.T) {
 		if cn, err := dial(cli1Cert, keyPEM(cli1Key)); err != nil || cn != "srv-v1" {
 			t.Fatalf("initial: cn=%q err=%v", cn, err)
 		}
-		if err := os.WriteFile(certPath, srvCert2, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		t1 := time.Now().Add(2 * time.Second)
-		if err := os.Chtimes(certPath, t1, t1); err != nil {
-			t.Fatal(err)
-		}
+		put(certPath, srvCert2)
 		waitReload("cert-only reload", cli1Cert, keyPEM(cli1Key), "srv-v2")
 
 		// Replace only the client CA (server cert and key unchanged).
-		if err := os.WriteFile(caPath, ca2PEM, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		t2 := time.Now().Add(4 * time.Second)
-		if err := os.Chtimes(caPath, t2, t2); err != nil {
-			t.Fatal(err)
-		}
+		put(caPath, ca2PEM)
 		waitReload("ca-only reload with new client", cli2Cert, keyPEM(cli2Key), "srv-v2")
 		if _, err := dial(cli1Cert, keyPEM(cli1Key)); err == nil {
 			t.Fatal("ca-only reload still accepted old client cert")

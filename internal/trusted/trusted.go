@@ -49,48 +49,41 @@ func Private(info os.FileInfo) error {
 
 // ReadBounded reads at most limit bytes of a regular file at path, applying
 // check when not nil, and refuses a longer file.
-func ReadBounded(path string, limit int64, check func(os.FileInfo) error) ([]byte, error) {
-	data, _, err := ReadInfo(path, limit, check)
-	return data, err
-}
-
-// ReadInfo is ReadBounded that also returns the opened file's information,
-// so a caller can stamp the bytes with the version they were read from.
-func ReadInfo(path string, limit int64, check func(os.FileInfo) error) (data []byte, info os.FileInfo, err error) {
+func ReadBounded(path string, limit int64, check func(os.FileInfo) error) (data []byte, err error) {
 	// The bounded read below reads one byte past limit.
 	if limit < 0 || limit == math.MaxInt64 {
-		return nil, nil, fmt.Errorf("read limit %d is outside 0 to %d", limit, int64(math.MaxInt64-1))
+		return nil, fmt.Errorf("read limit %d is outside 0 to %d", limit, int64(math.MaxInt64-1))
 	}
 	// Opened first, then checked: a FIFO cannot block the open (openRead).
 	file, err := openRead(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer func() {
 		err = errors.Join(err, file.Close())
 	}()
-	info, err = file.Stat()
+	info, err := file.Stat()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%s: %w", path, ErrNotRegular)
+		return nil, fmt.Errorf("%s: %w", path, ErrNotRegular)
 	}
 	if check != nil {
 		if err := check(info); err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", path, err)
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	// Refused before any read; the bounded read still stops a file that grows.
 	if info.Size() > limit {
-		return nil, nil, errors.New(path + " is too large")
+		return nil, errors.New(path + " is too large")
 	}
 	data, err = io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if int64(len(data)) > limit {
-		return nil, nil, errors.New(path + " is too large")
+		return nil, errors.New(path + " is too large")
 	}
-	return data, info, nil
+	return data, nil
 }

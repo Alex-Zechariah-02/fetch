@@ -54,6 +54,22 @@ func signTestAssertion(t *testing.T, priv ed25519.PrivateKey, kid, aud, method, 
 	return input + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
+// keepStamp gives path the modification time of before and checks that its size is the
+// same too.
+func keepStamp(t *testing.T, path string, before os.FileInfo) {
+	t.Helper()
+	if err := os.Chtimes(path, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("%s: %d bytes of %v, want %d of %v", path, after.Size(), after.ModTime(), before.Size(), before.ModTime())
+	}
+}
+
 func TestAssertionKeysReload(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
@@ -92,11 +108,13 @@ func TestAssertionKeysReload(t *testing.T) {
 			t.Fatal("key2 accepted before reload")
 		}
 
-		writeSet(jwk2)
-		future := now.Add(2 * time.Second)
-		if err := os.Chtimes(path, future, future); err != nil {
+		// A copy that keeps times gives another key set the size and time of the old one.
+		before, err := os.Stat(path)
+		if err != nil {
 			t.Fatal(err)
 		}
+		writeSet(jwk2)
+		keepStamp(t, path, before)
 		synctest.Sleep(1100 * time.Millisecond)
 
 		if err := a.admit(req(priv2, kid2), time.Now()); err != nil {

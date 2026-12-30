@@ -1,6 +1,6 @@
 // Fetch Accounts' signing key: read from the file its settings name, parsed
 // and checked once, and kept with its signer until either file changes, so a
-// token costs one signature and two file stats, not a key parse.
+// token costs one signature and two file reads, not a key parse.
 
 package services
 
@@ -16,31 +16,12 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Alex-Zechariah-02/apiward/policy"
 	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 	"github.com/go-jose/go-jose/v4"
 )
-
-// stamp tells a file's versions apart: its size and modification time.
-type stamp struct {
-	size     int64
-	modified time.Time
-}
-
-func stampOf(path string) (stamp, error) {
-	info, err := os.Stat(path) // #nosec G703 -- path is an operator-configured signing key or TLS file
-	if err != nil {
-		return stamp{}, err
-	}
-	return stampFrom(info), nil
-}
-
-func stampFrom(info os.FileInfo) stamp {
-	return stamp{info.Size(), info.ModTime()}
-}
 
 // signingKey is a loaded key with its signer and the bytes of its files: a
 // replacement shows as other bytes, whatever size, time or file it keeps.

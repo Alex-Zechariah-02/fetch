@@ -3,6 +3,7 @@
 package services
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -132,15 +133,12 @@ func TestIngressCertificateReload(t *testing.T) {
 		ca1, srvCert1, srvKey1, cliCert1, cliKey1 := makeTestCAAndPair(t, "gen1")
 		ca2, srvCert2, srvKey2, cliCert2, cliKey2 := makeTestCAAndPair(t, "gen2")
 
-		writeFiles := func(cert, key, ca []byte) {
-			if err := os.WriteFile(certPath, cert, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(keyPath, key, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(caPath, ca, 0o600); err != nil {
-				t.Fatal(err)
+		// The files of both generations have one size: newlines after a PEM block mean nothing.
+		writeFiles := func(contents ...[]byte) {
+			for i, path := range []string{certPath, keyPath, caPath} {
+				if err := os.WriteFile(path, append(contents[i], bytes.Repeat([]byte("\n"), 2048-len(contents[i]))...), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		writeFiles(srvCert1, srvKey1, ca1)
@@ -159,12 +157,21 @@ func TestIngressCertificateReload(t *testing.T) {
 			t.Fatalf("initial handshake: cn=%q err=%v, want gen1-server", cn, err)
 		}
 
+		// A copy that keeps times gives the new files the size and time of the old ones.
+		before, err := os.Stat(caPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{certPath, keyPath} {
+			keepStamp(t, p, before)
+		}
+		synctest.Sleep(1100 * time.Millisecond)
+		if _, err := dial(ca1, cliCert1, cliKey1); err != nil {
+			t.Fatal(err)
+		}
 		writeFiles(srvCert2, srvKey2, ca2)
-		future := time.Now().Add(2 * time.Second)
 		for _, p := range []string{certPath, keyPath, caPath} {
-			if err := os.Chtimes(p, future, future); err != nil {
-				t.Fatal(err)
-			}
+			keepStamp(t, p, before)
 		}
 		synctest.Sleep(1100 * time.Millisecond)
 
