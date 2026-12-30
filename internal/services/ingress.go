@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -146,6 +147,32 @@ func (i Ingress) read() (ingressFiles, error) {
 	return ingressFiles{cert: cert, key: key, ca: ca}, errors.Join(keyErr, certErr, caErr)
 }
 
+// authorities reads the certificates of a client CA file. The reader of crypto/x509
+// skips what it cannot read, so the clients of a damaged authority would be refused
+// without a word.
+func authorities(file []byte) (*x509.CertPool, error) {
+	pool, count := x509.NewCertPool(), 0
+	block, rest := pem.Decode(file)
+	for ; block != nil; block, rest = pem.Decode(rest) {
+		if block.Type != "CERTIFICATE" {
+			return nil, fmt.Errorf("it holds a %s, and only certificates are allowed", block.Type)
+		}
+		certificate, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, err
+		}
+		pool.AddCert(certificate)
+		count++
+	}
+	switch {
+	case len(bytes.TrimSpace(rest)) > 0:
+		return nil, errors.New("it holds data that is no certificate")
+	case count == 0:
+		return nil, errors.New("it holds no certificate")
+	}
+	return pool, nil
+}
+
 // config is the TLS configuration of one connection. It admits only clients with a
 // certificate of the client CA.
 func (f ingressFiles) config() (*tls.Config, error) {
@@ -153,9 +180,9 @@ func (f ingressFiles) config() (*tls.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the API certificate: %w", err)
 	}
-	clients := x509.NewCertPool()
-	if !clients.AppendCertsFromPEM(f.ca) {
-		return nil, errors.New("the client CA file holds no CA certificate")
+	clients, err := authorities(f.ca)
+	if err != nil {
+		return nil, fmt.Errorf("the client CA file: %w", err)
 	}
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS12,
