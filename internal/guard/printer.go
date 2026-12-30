@@ -3,8 +3,9 @@
 // them to os.Stderr, so a caller never waits on a reader that is not there. A
 // line equal to the last is counted; the count goes out with the next
 // different line, with Flush or with the first repeat after a minute. A line
-// that a full ring drops, or whose output fails, is counted, and that count is a
-// line of its own, forgotten only once its output succeeded.
+// that a full ring drops, or whose output fails, is counted. That count goes
+// out in one write with the next line, or alone once the ring is empty, and is
+// forgotten only once its output succeeded.
 
 package guard
 
@@ -110,25 +111,23 @@ func (p *printer) start() {
 	}
 }
 
-// drain writes the lines, oldest first, then the number of lost lines, and
-// ends once nothing is left. A failed report of the lost lines waits for the
-// next line.
+// drain writes the lines, oldest first, each with the number of lost lines not
+// reported yet, and ends once nothing is left. That number goes alone when no
+// line is left to carry it; once that fails, it waits for the next line.
 func (p *printer) drain() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	failed := false
 	for {
-		lost := 0
 		var text string
+		line := p.size > 0
 		switch {
-		case p.size > 0:
-			text = p.ring[p.head]
+		case line:
+			text = p.ring[p.head] + "\n"
 			p.ring[p.head] = ""
 			p.head = (p.head + 1) % len(p.ring)
 			p.size--
-		case p.lost > 0 && !failed:
-			lost = p.lost
-			text = fmt.Sprintf("%d lines lost", lost)
+		case p.lost > 0 && !failed: // the count goes alone
 		case p.again > 0 && len(p.idle) > 0:
 			p.repeats() // a flush found the ring full
 			continue
@@ -140,16 +139,20 @@ func (p *printer) drain() {
 			p.idle = nil
 			return
 		}
+		lost := p.lost
+		if lost > 0 {
+			text += fmt.Sprintf("%d lines lost\n", lost)
+		}
 		p.mu.Unlock()
-		_, err := io.WriteString(p.out, text+"\n")
+		_, err := io.WriteString(p.out, text)
 		p.mu.Lock()
 		switch {
 		case err == nil:
 			p.lost -= lost
-		case lost > 0:
-			failed = true
-		default:
+		case line:
 			p.lost++
+		default:
+			failed = true
 		}
 	}
 }

@@ -62,16 +62,21 @@ func TestPrinterDropsAndCountsAFullRing(t *testing.T) {
 	// between 5 and 6 drops; every one of the 70 must be accounted for.
 	lines := 0
 	lost := 0
-	for {
+	for lines+lost < 70 {
 		text := s.took(t)
-		if text == fmt.Sprintf("line %d\n", lines) {
-			lines++
-			continue
-		}
-		if _, err := fmt.Sscanf(text, "%d lines lost\n", &lost); err != nil {
+		count, ok := strings.CutPrefix(text, fmt.Sprintf("line %d\n", lines))
+		if !ok {
 			t.Fatalf("line %d came as %q", lines, text)
 		}
-		break
+		lines++
+		if count == "" {
+			continue
+		}
+		var n int
+		if _, err := fmt.Sscanf(count, "%d lines lost\n", &n); err != nil {
+			t.Fatalf("after line %d came %q", lines-1, count)
+		}
+		lost += n
 	}
 	if lines < 64 || lines+lost != 70 {
 		t.Fatalf("%d lines out and %d lost: want at least 64 out and all 70 accounted", lines, lost)
@@ -208,7 +213,7 @@ func TestPrinterKeepsTheLostCountAfterAFailedOutput(t *testing.T) {
 	}
 	s.end <- struct{}{}
 	for i := range 64 {
-		want := fmt.Sprintf("line %d\n", i)
+		want := fmt.Sprintf("line %d\n%d lines lost\n", i, 6+i)
 		if text := s.took(t); text != want {
 			t.Fatalf("line %d came as %q, want %q", i, text, want)
 		}
