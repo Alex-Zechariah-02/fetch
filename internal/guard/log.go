@@ -99,6 +99,7 @@ type securityLog struct {
 	written    activeSize    // bytes in the active file after the last batch
 	health     atomic.Int32  // logHealth state; only moveHealth writes it once the log runs (health.go)
 	trouble                  // the writer's recovery state
+	absence                  // what the writer keeps without its folder or lock
 	refuse     bool          // never delete; a full folder refuses records
 	lastName   time.Time     // the time in the last rotated name, which only rises
 	archive    *archiver

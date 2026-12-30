@@ -135,6 +135,9 @@ func (l *securityLog) await(err error) {
 		close(l.opening.refused)
 		return
 	}
+	if l.astray(err) {
+		return
+	}
 	if news {
 		Report("security log %s not open; requests are refused until it is: %v", l.path, err)
 	}

@@ -25,8 +25,16 @@ const overrun = 2
 // Windows or an active file moved away: the batch is already synced, so the
 // active path is reopened and the rotation retried at each later write. The
 // active file may grow to twice its bound; past that, or when the path cannot
-// be reopened, the file is replaced (recover.go).
+// be reopened, the file is replaced (recover.go). A log that has lost its folder or lock
+// looks at neither: its path names another file.
 func (l *securityLog) keepActive(err error) error {
+	if lost := l.checkOwner(); lost != nil {
+		err = errors.Join(lost, err)
+	}
+	if errors.Is(err, errIdentity) {
+		l.recordFailure(err)
+		return errLogSaved
+	}
 	if l.size >= overrun*l.limit {
 		l.recordFailure(err)
 		return errLogSaved
@@ -81,10 +89,8 @@ func (l *securityLog) openActive() (torn bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if l.owner != nil {
-		if err := l.owner.Accept(file); err != nil {
-			return false, errors.Join(err, file.Close())
-		}
+	if err := l.accept(file); err != nil {
+		return false, errors.Join(err, file.Close())
 	}
 	info, err := file.Stat()
 	if err != nil {
@@ -120,7 +126,11 @@ func (l *securityLog) rotate() error {
 			return errors.Join(errFolderFull, err)
 		}
 	}
-	err := errors.Join(l.trim(), l.file.Close())
+	err := l.trim()
+	if errors.Is(err, errIdentity) {
+		return err
+	}
+	err = errors.Join(err, l.file.Close())
 	l.file = nil
 	if err != nil {
 		return err

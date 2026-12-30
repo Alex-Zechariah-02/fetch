@@ -12,7 +12,7 @@ import (
 )
 
 // run writes batches in queue order until the closed queue is empty. The queue of a
-// log that is not open waits for the attempt that opens it, or for a stop.
+// log that is not open or has lost its folder waits for that to end, or for a stop.
 func (l *securityLog) run() {
 	defer close(l.done)
 	retry := time.NewTimer(l.pause())
@@ -20,8 +20,9 @@ func (l *securityLog) run() {
 	batch := make([]entry, 0, queueSize)
 	last := l.opening.last
 	for {
+		l.resume()
 		queue := l.queue
-		if last != nil && l.unopened() {
+		if last != nil && l.parked() {
 			queue = nil
 		}
 		select {
@@ -32,7 +33,7 @@ func (l *securityLog) run() {
 			retry.Reset(l.pause())
 		case <-last:
 			last = nil
-			if l.unopened() {
+			if l.parked() {
 				l.tried = time.Time{}
 				l.ready()
 			}
@@ -57,14 +58,7 @@ func (l *securityLog) run() {
 			if len(batch) == 0 {
 				continue
 			}
-			err := l.write(batch)
-			l.pending.Add(-int64(len(batch)))
-			l.progress.settle(batch, err == nil || errors.Is(err, errLogSaved))
-			for _, e := range batch {
-				if e.done != nil {
-					e.done <- err
-				}
-			}
+			l.answer(batch, l.write(batch))
 		}
 	}
 }
@@ -118,6 +112,7 @@ func (l *securityLog) saveLoss() error {
 	}
 	l.tried = time.Time{}
 	l.ready()
+	l.resume()
 	return l.write(nil)
 }
 
@@ -125,7 +120,7 @@ func (l *securityLog) saveLoss() error {
 // A folder that is full under refuse is no failure: the operator chose that bound.
 func (l *securityLog) unsettled() bool {
 	state := l.currentHealth()
-	return l.lost.Load() > 0 || state == healthDown || state == healthNoSpace
+	return l.lost.Load() > 0 || state == healthDown || state == healthNoSpace || state == healthLost
 }
 
 // take adds e to batch unless its commit withdrew it, and releases the slot
@@ -143,8 +138,12 @@ func (l *securityLog) take(batch []entry, e entry) []entry {
 
 // write adds the pending loss count and batch at the logical end, then
 // syncs. A log that is unavailable refuses the batch and counts its records that
-// nobody waits for as lost: the timer of run, not a batch, brings it back.
+// nobody waits for as lost: the timer of run, not a batch, brings it back. An
+// errIdentity refuses nothing: no byte of the batch is in the file, and answer holds it.
 func (l *securityLog) write(batch []entry) error {
+	if l.currentHealth() == healthLost {
+		return l.missing
+	}
 	if !l.writable() {
 		l.lose(batch)
 		return errLogFailed
@@ -159,6 +158,9 @@ func (l *securityLog) write(batch []entry) error {
 	}
 	// Synced before the admission returns, so an acknowledged request is on disk.
 	if err := l.save(buffer); err != nil {
+		if l.astray(err) {
+			return err
+		}
 		l.lose(batch)
 		return l.fail(err)
 	}

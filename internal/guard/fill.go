@@ -110,8 +110,13 @@ func (l *securityLog) exact(file activeFile, data []byte) error {
 }
 
 // rollback cuts file back to its last committed byte and syncs the cut. Its
-// failure is a syncError, so the caller replaces the file.
+// failure is a syncError, so the caller replaces the file. Without the log's lock the
+// next owner may have records there, so the cut waits until the lock is back.
 func (l *securityLog) rollback(file activeFile, cause error) error {
+	if err := l.checkOwner(); err != nil {
+		l.dirty = true
+		return err
+	}
 	if err := file.Truncate(l.size); err != nil {
 		return syncError{errors.Join(cause, err)}
 	}

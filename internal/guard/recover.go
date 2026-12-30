@@ -53,6 +53,9 @@ func (l *securityLog) fail(err error) error {
 // recordFailure records the write failure err and reports the health change.
 func (l *securityLog) recordFailure(err error) {
 	l.tried = time.Now()
+	if l.astray(err) {
+		return
+	}
 	from := l.currentHealth()
 	if errors.Is(err, errFolderFull) {
 		if l.moveHealth(from, healthFull) {
@@ -66,9 +69,8 @@ func (l *securityLog) recordFailure(err error) {
 		if l.reason == "" {
 			l.reason, l.since = "storage_space", l.tried
 		}
-	} else if l.reason != "sync_failed" {
-		l.reason, l.since = "sync_failed", l.tried
-		l.suspectEnd = l.size
+	} else {
+		l.distrust()
 	}
 	if l.moveHealth(from, to) && from != to {
 		Report("security log cannot write (%s); admission refused until it can: %v", l.reason, err)
@@ -76,6 +78,13 @@ func (l *securityLog) recordFailure(err error) {
 	if to == healthNoSpace {
 		l.spaceFails.Add(1)
 		l.archive.signal()
+	}
+}
+
+// distrust makes the active file one that a replacement must follow and name.
+func (l *securityLog) distrust() {
+	if l.reason != "sync_failed" {
+		l.reason, l.since, l.suspectEnd = "sync_failed", l.tried, l.size
 	}
 }
 
@@ -89,9 +98,10 @@ func (l *securityLog) pause() time.Duration {
 }
 
 // ready reports whether the log can take a batch, trying again once retryEvery has
-// passed since the last attempt returned: a log that is not open is opened, a down log
-// replaces its file, then any log that was down or out of space writes log.recovered,
-// which must be synced first.
+// passed since the last attempt returned: a log without its folder or lock looks for
+// them and goes on from there, a log that is not open is opened, a down log replaces its
+// file, then any log that was down or out of space writes log.recovered, which must be
+// synced first.
 func (l *securityLog) ready() bool {
 	if l.writable() {
 		return true
@@ -100,6 +110,13 @@ func (l *securityLog) ready() bool {
 		return false
 	}
 	defer func() { l.tried = time.Now() }()
+	if l.currentHealth() == healthLost && !l.regain() {
+		return false
+	}
+	// An opening checks for itself.
+	if !l.unopened() && l.astray(l.checkOwner()) {
+		return false
+	}
 	state := l.currentHealth()
 	switch state {
 	case healthOpening, healthConflict:
@@ -118,9 +135,6 @@ func (l *securityLog) ready() bool {
 		l.moveHealth(healthFull, healthWriting)
 		return true
 	case healthDown, healthNoSpace:
-		if err := l.checkOwner(); err != nil {
-			return false
-		}
 		if state == healthDown {
 			if err := l.replace(); err != nil {
 				Report("security log file not replaced yet: %v", err)
@@ -146,9 +160,9 @@ func (l *securityLog) ready() bool {
 		// eviction reopens the file too, and would wake its own archiver.
 		l.archive.signal()
 		return true
-	case healthWriting, healthRotating, healthFailed: // nothing to try
+	case healthWriting, healthRotating, healthLost, healthFailed: // nothing to try
 	}
-	return false
+	return l.writable()
 }
 
 // announce writes log.recovered for the outage and saves the loss count with it.
@@ -243,10 +257,8 @@ func (l *securityLog) create() error {
 	}
 	os.SameFile(created, created)
 	l.activeInfo, l.fresh = created, true
-	if l.owner != nil {
-		if err := l.owner.Accept(file); err != nil {
-			return errors.Join(err, file.Close())
-		}
+	if err := l.accept(file); err != nil {
+		return errors.Join(err, file.Close())
 	}
 	if err := securitylog.SyncDir(filepath.Dir(l.path)); err != nil {
 		return errors.Join(err, file.Close())

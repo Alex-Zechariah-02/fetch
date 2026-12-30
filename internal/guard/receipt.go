@@ -85,6 +85,7 @@ func (l *securityLog) writeEviction(e entry) error {
 	l.releaseEvictReserve()
 	if state == healthDown || l.file == nil {
 		if err := l.reopen(); err != nil {
+			l.astray(err)
 			return err
 		}
 		l.moveHealth(healthDown, healthNoSpace)
@@ -121,6 +122,9 @@ func (l *securityLog) writeReceipt(e entry) error {
 		return errFolderFull
 	}
 	if err := l.save(e.line); err != nil {
+		if l.astray(err) {
+			return err
+		}
 		// A failed write outranks the full folder, and full leads only to writing.
 		l.moveHealth(healthFull, healthWriting)
 		return l.fail(err)
