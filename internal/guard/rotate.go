@@ -145,6 +145,39 @@ func (l *securityLog) rotate() error {
 	return nil
 }
 
+// create makes the active file, refusing one that is already there, or goes on with the
+// file that an earlier attempt could not identify. The file is the log's own before
+// anything else can fail, so a later attempt deletes or renames no other file.
+func (l *securityLog) create() error {
+	if err := l.checkOwner(); err != nil {
+		return err
+	}
+	if l.created == nil {
+		file, err := l.openFile(l.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if err != nil {
+			return err
+		}
+		l.created = file
+	}
+	info, err := l.created.Stat()
+	if err != nil {
+		return err
+	}
+	file := l.created
+	l.created = nil
+	os.SameFile(info, info)
+	l.activeInfo, l.fresh = info, true
+	if err := l.accept(file); err != nil {
+		return errors.Join(err, file.Close())
+	}
+	if err := securitylog.SyncDir(filepath.Dir(l.path)); err != nil {
+		return errors.Join(err, file.Close())
+	}
+	l.file, l.size, l.filled = file, 0, 0
+	l.written.Store(0)
+	return nil
+}
+
 // setAside renames the active file to its rotated name and syncs the
 // folder. A name never repeats: its time is later than the last one used,
 // and a millisecond later for each name taken in either folder, plain or

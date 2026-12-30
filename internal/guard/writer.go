@@ -101,6 +101,10 @@ func (l *securityLog) finish() error {
 		err = errors.Join(err, l.trim(), l.closeFile(l.file))
 		l.file = nil
 	}
+	if l.created != nil {
+		err = errors.Join(err, l.created.Close())
+		l.created = nil
+	}
 	return err
 }
 

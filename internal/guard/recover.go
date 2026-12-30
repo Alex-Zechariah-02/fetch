@@ -16,10 +16,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"time"
-
-	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const (
@@ -41,6 +38,9 @@ type trouble struct {
 	suspectEnd int64     // the end of its last synced batch
 	unlisted   bool      // the last listing of a full folder failed, and its cause is printed
 	fresh      bool      // the active file was opened by a recovery and holds nothing synced
+	// created is a new active file whose identity could not be read yet: only its handle
+	// can show that the file at the path is the log's own.
+	created *os.File
 }
 
 // fail refuses the batch whose write failed with err: for want of space the
@@ -214,6 +214,9 @@ func (l *securityLog) reopen() error {
 		_ = l.file.Close()
 		l.file = nil
 	}
+	if l.created != nil {
+		return l.create()
+	}
 	info, err := os.Lstat(l.path)
 	switch {
 	case err == nil && l.fresh:
@@ -238,34 +241,6 @@ func (l *securityLog) reopen() error {
 		return err
 	}
 	return l.create()
-}
-
-// create opens a new active file and refuses one that is already there. The
-// file is the log's own before anything else can fail, so a later attempt
-// deletes or renames no other file.
-func (l *securityLog) create() error {
-	if err := l.checkOwner(); err != nil {
-		return err
-	}
-	file, err := l.openFile(l.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
-	if err != nil {
-		return err
-	}
-	created, err := file.Stat()
-	if err != nil {
-		return errors.Join(err, file.Close())
-	}
-	os.SameFile(created, created)
-	l.activeInfo, l.fresh = created, true
-	if err := l.accept(file); err != nil {
-		return errors.Join(err, file.Close())
-	}
-	if err := securitylog.SyncDir(filepath.Dir(l.path)); err != nil {
-		return errors.Join(err, file.Close())
-	}
-	l.file, l.size, l.filled = file, 0, 0
-	l.written.Store(0)
-	return nil
 }
 
 // replace opens the replacement active file. When the disk has no space
