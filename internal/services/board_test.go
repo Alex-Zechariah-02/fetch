@@ -6,6 +6,7 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -21,16 +22,17 @@ func boardRiders() []string { return []string{"rider-01", "rider-02", "rider-03"
 // merchant, rider or customer can send, plus list writes a seed or a
 // migration would make, retention trims and resets.
 type boardMachine struct {
-	s *Service
-	d *orders
+	s       *Service
+	d       *orders
+	trimmed bool // a trim fills 10,000 orders, so one run makes one
 }
 
 // pick draws the position of an order with status want when the list has one,
 // else of any order, so refused moves still happen.
 func (m *boardMachine) pick(t *rapid.T, want string) int {
 	choices := []int{}
-	for i, order := range m.d.list {
-		if order.Status == want {
+	for i := range m.d.list {
+		if m.d.list[i].Status == want {
 			choices = append(choices, i)
 		}
 	}
@@ -120,8 +122,14 @@ func (m *boardMachine) Grow(t *rapid.T) {
 
 // Trim fills the list past the retention bound so a trim drops a batch.
 func (m *boardMachine) Trim(t *rapid.T) {
+	if m.trimmed {
+		t.Skip("trimmed before")
+	}
+	m.trimmed = true
 	m.d.locked(func() {
-		for len(m.d.list) < m.d.seeded+2*m.d.retention() {
+		full := m.d.seeded + 2*m.d.retention()
+		m.d.list = slices.Grow(m.d.list, max(0, full-len(m.d.list)))
+		for len(m.d.list) < full {
 			// A few drawn orders among delivered ones keep the pages that Check reads short.
 			order := Order{ID: orderID(m.d.next), Merchant: "MER-001", Customer: "cust-001", Status: orderDelivered}
 			if len(m.d.list)%100 == 0 {
@@ -161,7 +169,8 @@ func (m *boardMachine) Check(t *rapid.T) {
 	var waiting []int
 	carried := map[string][]int{}
 	m.d.locked(func() {
-		for i, order := range m.d.list {
+		for i := range m.d.list {
+			order := &m.d.list[i] // a copy of each order is slow under the race detector
 			if order.Status == orderReady && order.Rider == nil {
 				waiting = append(waiting, i)
 			}
@@ -188,8 +197,9 @@ func (m *boardMachine) Check(t *rapid.T) {
 	}
 	got := []string{}
 	after := ""
+	limit := max(2, len(waiting)/3) // at most five pages, so a long list costs few requests
 	for range len(m.d.list) + 2 {
-		path := "/orders/jobs?limit=2"
+		path := fmt.Sprintf("/orders/jobs?limit=%d", limit)
 		if after != "" {
 			path += "&after=" + after
 		}
