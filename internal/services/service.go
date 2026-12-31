@@ -4,6 +4,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,8 +50,8 @@ type Config struct {
 type result struct {
 	status int
 	body   any
-	// encoded, when set, is the answer already encoded (a stored checkout
-	// answer), written as it is.
+	// encoded, when set, is the whole body as encode returns it (a stored
+	// checkout answer), written as it is.
 	encoded []byte
 	effect  string
 	// retryAfter, when above zero, is the seconds a 503 asks the client to wait.
@@ -79,7 +80,11 @@ func (res result) encode() ([]byte, error) {
 	if res.encoded != nil {
 		return res.encoded, nil
 	}
-	return json.Marshal(res.body)
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(res.body); err != nil {
+		return nil, err
+	}
+	return body.Bytes(), nil
 }
 
 type resource interface {

@@ -47,11 +47,11 @@ func (s *Service) answerState(w http.ResponseWriter) {
 }
 
 // answerReceipts writes the receipts, or the counts in measurement mode,
-// encoded after the records lock is released.
+// which are encoded under the records lock.
 func (s *Service) answerReceipts(w http.ResponseWriter) {
 	s.records.Lock()
 	if s.counts != nil {
-		encoded, err := json.Marshal(s.counts)
+		encoded, err := result{status: http.StatusOK, body: s.counts}.encode()
 		s.records.Unlock()
 		if err != nil {
 			writeJSON(w, failure(http.StatusInternalServerError, "internal_error", "The counts could not be encoded.", ""))

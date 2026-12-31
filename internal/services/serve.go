@@ -22,7 +22,7 @@ const serviceHeader = "X-Service"
 
 // internalErrorJSON is the encoded internal_error answer, for when encode
 // itself fails.
-const internalErrorJSON = `{"error":"internal_error","message":"The service could not form its answer."}`
+const internalErrorJSON = `{"error":"internal_error","message":"The service could not form its answer."}` + "\n"
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	arrival := s.resets.Load()
@@ -203,22 +203,17 @@ func writeJSON(w http.ResponseWriter, res result) {
 	write(w, res, encoded)
 }
 
-// write sends an answer that is already encoded as JSON, then a newline as
-// a second write, so a large answer is never copied to append it.
+// write sends the body in one write: a saved answer is shared, so it is
+// never appended to.
 func write(w http.ResponseWriter, res result, encoded []byte) {
 	guard.JSONHeaders(w.Header())
 	if res.retryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(res.retryAfter))
 	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(encoded)))
 	w.WriteHeader(res.status)
 	// #nosec G705 -- JSON sent with nosniff
 	if _, err := w.Write(encoded); err != nil {
-		return
-	}
-	// #nosec G104 -- a failed write means the client left after the status
-	if _, err := io.WriteString(w, newline); err != nil {
-		return
+		return // the client left after the status
 	}
 }
-
-const newline = "\n"
