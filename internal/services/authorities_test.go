@@ -1,4 +1,4 @@
-// The client CA file and the signing key file: all of a file counts, or it is refused.
+// The PEM files of an API and its signing key: all of a file counts, or it is refused.
 
 package services
 
@@ -36,6 +36,32 @@ func TestSigningKeyFileHoldsOneWholeKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := loadSigningKey(settings); (err == nil) != tc.reads {
+			t.Errorf("%s: %v, want it read: %t", name, err, tc.reads)
+		}
+	}
+}
+
+// The API would send a chain without its damaged certificate, and only the gateway would
+// see it.
+func TestPairReadsAllOrNothing(t *testing.T) {
+	t.Parallel()
+	ca, cert, key, _, _ := makeTestCAAndPair(t, "api")
+	damage := func(block []byte) []byte {
+		damaged := slices.Clone(block)
+		damaged[len(damaged)/2] = '!'
+		return damaged
+	}
+	for name, tc := range map[string]struct {
+		cert, key []byte
+		reads     bool
+	}{
+		"a whole chain":                {slices.Concat(cert, []byte("comment\n"), ca), key, true},
+		"a whole key in the chain":     {slices.Concat(cert, key), key, true},
+		"a damaged authority":          {slices.Concat(cert, damage(ca)), key, false},
+		"a damaged one before it":      {slices.Concat(damage(ca), cert), key, false},
+		"a damaged key before the key": {cert, slices.Concat(damage(key), key), false},
+	} {
+		if config, err := (ingressFiles{cert: tc.cert, key: tc.key, ca: ca}).config(); (err == nil) != tc.reads || (config != nil) != tc.reads {
 			t.Errorf("%s: %v, want it read: %t", name, err, tc.reads)
 		}
 	}

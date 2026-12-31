@@ -173,9 +173,21 @@ func authorities(file []byte) (*x509.CertPool, error) {
 	return pool, nil
 }
 
+// whole reports whether every PEM block of file can be read.
+func whole(file []byte) bool {
+	count := 0
+	for block, rest := pem.Decode(file); block != nil; block, rest = pem.Decode(rest) {
+		count++
+	}
+	return trusted.Blocks(file, count)
+}
+
 // config is the TLS configuration of one connection. It admits only clients with a
 // certificate of the client CA.
 func (f ingressFiles) config() (*tls.Config, error) {
+	if !whole(f.cert) || !whole(f.key) {
+		return nil, errors.New("the API certificate or its key holds a block that cannot be read")
+	}
 	certificate, err := tls.X509KeyPair(f.cert, f.key)
 	if err != nil {
 		return nil, fmt.Errorf("the API certificate: %w", err)
