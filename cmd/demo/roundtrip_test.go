@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	policydoc "github.com/Alex-Zechariah-02/apiward/policy"
@@ -19,6 +20,7 @@ import (
 // the gateway's policy commands and imports it back onto the same baseline;
 // the canonical policy must not change and the import must map everything.
 func TestBaselineRoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	gateway := buildGateway(t)
 	base := filepath.Join(dir, "baseline.json")
@@ -42,21 +44,33 @@ func TestBaselineRoundTrip(t *testing.T) {
 	}
 }
 
-// buildGateway builds the gateway from the APIWard checkout beside this
-// repository into a fresh folder and returns the program's path.
+// built is the folder of the shared gateway program, once a test needed it.
+var built string
+
+// gateway builds the gateway from the APIWard checkout beside this repository, once
+// for all tests, and gives the program's path.
+var gateway = sync.OnceValues(func() (string, error) {
+	source, err := findSources("")
+	if err != nil {
+		return "", err
+	}
+	if built, err = os.MkdirTemp("", "fetch-demo-gateway-"); err != nil {
+		return "", err
+	}
+	program := filepath.Join(built, executable("apiward"))
+	if out, err := exec.Command("go", "build", "-C", source.apiward, "-o", program, "./cmd/apiward").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("building the gateway: %w\n%s", err, out)
+	}
+	return program, nil
+})
+
 func buildGateway(t *testing.T) string {
 	t.Helper()
-	// The gateway comes from the APIWard checkout beside this repository.
-	source, err := findSources("")
+	program, err := gateway()
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway := filepath.Join(t.TempDir(), executable("apiward"))
-	build := exec.Command("go", "build", "-C", source.apiward, "-o", gateway, "./cmd/apiward")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building the gateway: %v\n%s", err, out)
-	}
-	return gateway
+	return program
 }
 
 // policyCommand runs one gateway policy command, which must exit with one of

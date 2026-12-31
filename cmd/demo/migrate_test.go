@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -17,16 +16,12 @@ import (
 // taken from a description. It fails when a description drifts from the
 // services or the importer refuses Fetch's own x-fetch-* members.
 func TestMigrationMatchesBaseline(t *testing.T) {
+	t.Parallel()
 	source, err := findSources("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	work := t.TempDir()
-	gateway := filepath.Join(work, executable("apiward"))
-	build := exec.CommandContext(t.Context(), "go", "build", "-C", source.apiward, "-o", gateway, "./cmd/apiward")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building the gateway: %v\n%s", err, out)
-	}
+	work, gateway := t.TempDir(), buildGateway(t)
 	// A gateway host's baseline reaches the same APIs on the Fetch host over
 	// TLS; the importer must accept it as it does the local one.
 	if _, err := importDescriptions(gateway, filepath.Join(source.fetch, "openapi"), deployedBaseline(resolved, netip.MustParseAddr("192.0.2.10")), t.TempDir()); err != nil {

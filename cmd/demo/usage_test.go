@@ -20,7 +20,7 @@ const runAsDemo = "FETCH_TEST_RUN_AS_DEMO"
 
 // TestMain runs demo in a child of TestUsageMatchesTheProgram, where main
 // exits, the stand-in installer when a launcher runs the test binary as its
-// gateway, and the tests otherwise.
+// gateway, and the tests otherwise. It removes the program that they shared.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "install" {
 		standInstall()
@@ -29,6 +29,9 @@ func TestMain(m *testing.M) {
 		main()
 	}
 	m.Run()
+	if err := os.RemoveAll(built); err != nil {
+		panic(err)
+	}
 }
 
 var (
