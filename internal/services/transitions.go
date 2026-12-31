@@ -160,9 +160,11 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		}
 		delete(d.refunds, key)
 	}
-	if action == "pickup" && len(d.carried(subject)) >= maxCarried {
+	if action == "pickup" && len(d.board.carried[subject]) >= maxCarried {
 		return failure(http.StatusConflict, "delivery_limit", "Deliver one of your orders before taking another job.", "")
 	}
+	position := d.index[id]
+	d.board.drop(position, order)
 	if action == "pickup" {
 		rider := subject
 		order.Rider = &rider
@@ -180,6 +182,7 @@ func (d *orders) transition(r *http.Request, id, action string) result {
 		d.pageEpoch++
 	}
 	order.Status = next
+	d.board.add(position, order)
 	order.Timeline = append(order.Timeline, TimelineEntry{next, time.Now().UTC()})
 	res := result{status: http.StatusOK, body: map[string]any{"order": *order}, effect: next + " " + id}
 	// The order is cancelled, and its wallet payment returned, before the

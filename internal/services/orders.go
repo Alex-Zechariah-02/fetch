@@ -63,8 +63,7 @@ type orders struct {
 	owner     string
 	list      []Order        // in placement order, oldest first
 	index     map[string]int // position in list by order ID
-	// martOrders counts each customer's orders at mart merchants that are not
-	// cancelled: the first one has free delivery.
+	// martOrders counts each customer's uncancelled Mart orders: the first has free delivery.
 	martOrders     map[string]int
 	seeded         int // orders in the seed, which a measurement run keeps
 	wallets        map[string]int64
@@ -94,12 +93,12 @@ type orders struct {
 	// A stock commit holds a read lock until its delivery is recorded. Reset
 	// and retention acquire the write lock before removing orders.
 	retirement sync.RWMutex
-	// releasing and placing hold the reservation keys and checkout scopes
-	// with a call to Inventory under way, so no second request repeats it.
+	// releasing and placing hold reservation keys and checkout scopes while their Inventory call runs.
 	releasing map[string]bool
 	placing   map[string]chan struct{}
 	measure   bool     // also the load accounts' wallets
 	recent    arrivals // checkout identities, oldest first
+	board     board
 }
 
 // The payment methods of a checkout.
@@ -149,8 +148,10 @@ func (d *orders) reset() {
 
 func (d *orders) reindex() {
 	d.index = make(map[string]int, len(d.list))
+	d.board = board{carried: map[string][]int{}}
 	for i, order := range d.list {
 		d.index[order.ID] = i
+		d.board.add(i, &order)
 	}
 }
 

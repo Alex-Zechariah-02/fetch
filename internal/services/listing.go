@@ -138,14 +138,12 @@ func (d *orders) jobs(r *http.Request, subject string) result {
 		if !found {
 			return invalidQuery()
 		}
-		start = position + 1
+		start, _ = slices.BinarySearch(d.board.waiting, position+1)
 	}
 	// One job past the page shows whether another page follows.
 	available := []Job{}
-	for i := start; i < len(d.list) && len(available) <= n; i++ {
-		if d.list[i].Status == orderReady && d.list[i].Rider == nil {
-			available = append(available, jobOf(&d.list[i]))
-		}
+	for i := start; i < len(d.board.waiting) && len(available) <= n; i++ {
+		available = append(available, jobOf(&d.list[d.board.waiting[i]]))
 	}
 	response := paged("available", available, n, func(job Job) string { return job.ID })
 	response["mine"] = d.carried(subject)
@@ -155,10 +153,8 @@ func (d *orders) jobs(r *http.Request, subject string) result {
 // carried is every order rider has picked up and not yet delivered.
 func (d *orders) carried(rider string) []Order {
 	mine := []Order{}
-	for _, order := range d.list {
-		if order.Rider != nil && *order.Rider == rider && order.Status == orderPicked {
-			mine = append(mine, order)
-		}
+	for _, at := range d.board.carried[rider] {
+		mine = append(mine, d.list[at])
 	}
 	return mine
 }
