@@ -210,10 +210,10 @@ jobs:
       EAT_PORT_OFFSET: "3000"
       SHARD: ${{ matrix.shard }}
       SHARD1_FILES: e2e/orders.spec.ts
-      SHARD2_FILES: e2e/failures.spec.ts
-      SHARD3_FILES: e2e/staff.spec.ts e2e/dev.spec.ts e2e/environment.spec.ts
-      SHARD4_FILES: e2e/answers.spec.ts e2e/lifetimes.spec.ts
-      SHARD5_FILES: e2e/site.spec.ts e2e/serving.spec.ts
+      SHARD2_FILES: e2e/accessibility.spec.ts e2e/lifetimes.spec.ts
+      SHARD3_FILES: e2e/staff.spec.ts e2e/reads.spec.ts e2e/environment.spec.ts
+      SHARD4_FILES: e2e/answers.spec.ts e2e/failures.spec.ts
+      SHARD5_FILES: e2e/writes.spec.ts e2e/recovery.spec.ts
     defaults:
       run:
         working-directory: fetch/client
@@ -225,7 +225,16 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: fetch/go.mod
-          cache-dependency-path: fetch/go.sum
+          cache: false
+      # Each run saves what it compiled for the next. setup-go's own cache names only
+      # the go.sum files: it never takes in a source change. The shards share one.
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: client-${{ hashFiles('fetch/go.mod') }}-${{ github.sha }}
+          restore-keys: client-${{ hashFiles('fetch/go.mod') }}-
       - id: pin
         run: |
           version=$(go list -m -f '{{.Version}}' github.com/Alex-Zechariah-02/apiward)
