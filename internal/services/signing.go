@@ -92,7 +92,7 @@ func loadSigningKey(file string) (*signingKey, error) {
 		return nil, err
 	}
 	block, rest := pem.Decode(data)
-	if block == nil || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("-----BEGIN ")) {
+	if block == nil || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("-----BEGIN ")) || !trusted.Blocks(data, 1) {
 		return nil, errors.New("invalid private key PEM")
 	}
 	var key *rsa.PrivateKey

@@ -13,9 +13,31 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
+
+func TestPublicKeyFileHoldsOneWholeKey(t *testing.T) {
+	t.Parallel()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+	damaged := slices.Clone(whole)
+	damaged[len(damaged)/2] = '!'
+	if _, err := parseKey(whole); err != nil {
+		t.Errorf("one key: %v", err)
+	}
+	if _, err := parseKey(slices.Concat(damaged, whole)); err == nil {
+		t.Error("a file with a damaged key before the whole one was read")
+	}
+}
 
 func TestKeysFileRejectsDuplicateKeyIDs(t *testing.T) {
 	t.Parallel()

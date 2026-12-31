@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/policy"
+	"github.com/Alex-Zechariah-02/fetch/internal/trusted"
 	"github.com/go-jose/go-jose/v4"
 	josejson "github.com/go-jose/go-jose/v4/json"
 )
@@ -48,8 +49,8 @@ type identity struct {
 // parseKey reads an RSA public key within the gateway's RSA bounds from PEM.
 func parseKey(data []byte) (*rsa.PublicKey, error) {
 	block, rest := pem.Decode(data)
-	if block == nil || block.Type != "PUBLIC KEY" || strings.TrimSpace(string(rest)) != "" {
-		return nil, errors.New("a PEM public key is required")
+	if block == nil || block.Type != "PUBLIC KEY" || strings.TrimSpace(string(rest)) != "" || !trusted.Blocks(data, 1) {
+		return nil, errors.New("one PEM public key is required")
 	}
 	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {

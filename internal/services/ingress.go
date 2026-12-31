@@ -154,7 +154,10 @@ func authorities(file []byte) (*x509.CertPool, error) {
 	pool, count := x509.NewCertPool(), 0
 	block, rest := pem.Decode(file)
 	for ; block != nil; block, rest = pem.Decode(rest) {
-		certificate, err := x509.ParseCertificate(block.Bytes) // also refuses a key
+		if block.Type != "CERTIFICATE" || len(block.Headers) > 0 {
+			return nil, errors.New("it holds a block that is no plain certificate")
+		}
+		certificate, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
 			return nil, err
 		}
@@ -162,7 +165,7 @@ func authorities(file []byte) (*x509.CertPool, error) {
 		count++
 	}
 	switch {
-	case len(bytes.TrimSpace(rest)) > 0:
+	case len(bytes.TrimSpace(rest)) > 0 || !trusted.Blocks(file, count):
 		return nil, errors.New("it holds data that is no certificate")
 	case count == 0:
 		return nil, errors.New("it holds no certificate")

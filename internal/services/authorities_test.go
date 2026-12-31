@@ -1,11 +1,45 @@
-// The client CA file of an API: all of it counts, or the API refuses it.
+// The client CA file and the signing key file: all of a file counts, or it is refused.
 
 package services
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
+
+// The PEM reader goes past a damaged key, so a file with a damaged key and a whole one
+// would sign with a key that the operator did not mean.
+func TestSigningKeyFileHoldsOneWholeKey(t *testing.T) {
+	t.Parallel()
+	_, _, settings := accountService(t)
+	path := filepath.Join(filepath.Dir(settings), "private.pem")
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	damaged := slices.Clone(whole)
+	damaged[len(damaged)/2] = '!'
+	for name, tc := range map[string]struct {
+		file  []byte
+		reads bool
+	}{
+		"one key":                    {whole, true},
+		"a damaged key before it":    {slices.Concat(damaged, whole), false},
+		"a cut key before it":        {slices.Concat(whole[:len(whole)/2], []byte("\n"), whole), false},
+		"an empty line before it":    {slices.Concat([]byte("\n"), whole), true},
+		"one with Windows line ends": {bytes.ReplaceAll(whole, []byte("\n"), []byte("\r\n")), true},
+	} {
+		if err := os.WriteFile(path, tc.file, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadSigningKey(settings); (err == nil) != tc.reads {
+			t.Errorf("%s: %v, want it read: %t", name, err, tc.reads)
+		}
+	}
+}
 
 // A rotation puts a second authority behind the first one. When it is damaged, its
 // clients must not be missing without a word.
@@ -15,6 +49,8 @@ func TestAuthoritiesReadsAllOrNothing(t *testing.T) {
 	second, _, _, _, _ := makeTestCAAndPair(t, "second")
 	damaged := slices.Clone(second)
 	damaged[len(damaged)/2] = '!'
+	other := bytes.ReplaceAll(second, []byte("CERTIFICATE"), []byte("OTHER"))
+	labelled := bytes.Replace(second, []byte("-----\n"), []byte("-----\nNote: x\n\n"), 1)
 	for name, tc := range map[string]struct {
 		file  []byte
 		reads bool
@@ -24,6 +60,10 @@ func TestAuthoritiesReadsAllOrNothing(t *testing.T) {
 		"a comment before each":     {slices.Concat([]byte("old\n"), first, []byte("new\n"), second), true},
 		"a damaged second one":      {slices.Concat(first, damaged), false},
 		"a cut second one":          {slices.Concat(first, second[:len(second)/2]), false},
+		"a damaged first one":       {slices.Concat(damaged, first), false},
+		"a cut first one":           {slices.Concat(second[:len(second)/2], []byte("\n"), first), false},
+		"one under another name":    {slices.Concat(first, other), false},
+		"one with a PEM header":     {slices.Concat(first, labelled), false},
 		"a private key beside them": {slices.Concat(first, key), false},
 		"no authority":              {[]byte("\n"), false},
 	} {

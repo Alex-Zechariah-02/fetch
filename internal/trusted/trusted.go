@@ -5,6 +5,7 @@
 package trusted
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -86,4 +87,15 @@ func ReadBounded(path string, limit int64, check func(os.FileInfo) error) (data 
 		return nil, errors.New(path + " is too large")
 	}
 	return data, nil
+}
+
+// Blocks reports whether data holds count PEM blocks. The PEM reader goes past a damaged
+// block to the next whole one without a word, so a caller compares what it has read.
+func Blocks(data []byte, count int) bool {
+	begin := []byte("-----BEGIN ")
+	found := bytes.Count(data, append([]byte("\n"), begin...))
+	if bytes.HasPrefix(data, begin) {
+		found++
+	}
+	return found == count
 }
