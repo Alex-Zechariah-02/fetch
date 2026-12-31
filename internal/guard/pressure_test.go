@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -22,25 +23,28 @@ import (
 // rest, and past a full queue nothing is queued.
 func TestLogKeepsQuarterForAdmissions(t *testing.T) {
 	t.Parallel()
-	l := &securityLog{queue: make(chan entry, queueSize)}
-	for range queueSize - queueSize/4 {
-		l.note(&record{Kind: "request.rejected"})
-	}
-	if lost := l.lost.Load(); lost != 0 {
-		t.Fatalf("%d refusals lost below three quarters of the queue", lost)
-	}
-	l.note(&record{Kind: "request.rejected"})
-	if lost := l.lost.Load(); lost != 1 {
-		t.Fatalf("a refusal past three quarters of the queue: lost %d, want 1", lost)
-	}
-	for i := range queueSize / 4 {
-		if !l.enqueue(&record{Kind: "request.admitted"}, false, make(chan error, 1), new(turn)) {
-			t.Fatalf("admission %d refused within the admissions' quarter", i)
+	// A record that waits two seconds of the clock marks the log as stalled, however slow the host is.
+	synctest.Test(t, func(t *testing.T) {
+		l := &securityLog{queue: make(chan entry, queueSize)}
+		for range queueSize - queueSize/4 {
+			l.note(&record{Kind: "request.rejected"})
 		}
-	}
-	if l.enqueue(&record{Kind: "request.admitted"}, false, make(chan error, 1), new(turn)) {
-		t.Fatal("an admission queued past a full queue")
-	}
+		if lost := l.lost.Load(); lost != 0 {
+			t.Fatalf("%d refusals lost below three quarters of the queue", lost)
+		}
+		l.note(&record{Kind: "request.rejected"})
+		if lost := l.lost.Load(); lost != 1 {
+			t.Fatalf("a refusal past three quarters of the queue: lost %d, want 1", lost)
+		}
+		for i := range queueSize / 4 {
+			if !l.enqueue(&record{Kind: "request.admitted"}, false, make(chan error, 1), new(turn)) {
+				t.Fatalf("admission %d refused within the admissions' quarter", i)
+			}
+		}
+		if l.enqueue(&record{Kind: "request.admitted"}, false, make(chan error, 1), new(turn)) {
+			t.Fatal("an admission queued past a full queue")
+		}
+	})
 }
 
 // Records lost since the last batch are written in a loss record at close,
