@@ -4,7 +4,7 @@
 package guard
 
 import (
-	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -86,23 +86,36 @@ func untouched(t *testing.T, other, name string) {
 	}
 }
 
+// checkedContext calls check before each answer of Err, which a copy asks between its reads.
+type checkedContext struct {
+	context.Context
+	check func()
+}
+
+func (c *checkedContext) Err() error {
+	c.check()
+	return c.Context.Err()
+}
+
 func TestCopyStaysOffAnotherDisk(t *testing.T) {
 	t.Parallel()
 	const waiting = "orders-security.log.1"
 	name := waiting + securitylog.PackedSuffix
 	r, real, swap, other := linked(t, name)
-	// Large enough that compressing it outlasts the watch for its temporary file.
-	line := appendRecord(nil, &record{Kind: kindAdmitted})
 	f := securitylog.File{Name: waiting, Dir: r.live}
-	if err := os.WriteFile(f.Path(), bytes.Repeat(line, 64<<20/len(line)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- r.archive(t.Context(), f) }()
-	waitUntil(t, "the copy", func() bool { return len(temporaries(t, filepath.Join(real, name))) > 0 })
-	swap()
-	if err := <-done; !errors.Is(err, securitylog.ErrAway) {
+	plantFile(t, f.Path(), string(appendRecord(nil, &record{Kind: kindAdmitted})))
+	swapped := false
+	ctx := &checkedContext{Context: t.Context(), check: func() {
+		if !swapped && len(temporaries(t, filepath.Join(real, name))) > 0 {
+			swapped = true
+			swap()
+		}
+	}}
+	if err := r.archive(ctx, f); !errors.Is(err, securitylog.ErrAway) {
 		t.Errorf("archiving: %v, want %v", err, securitylog.ErrAway)
+	}
+	if !swapped {
+		t.Fatal("the copy ended before the disk could go")
 	}
 	untouched(t, other, name)
 	if _, err := os.Stat(f.Path()); err != nil {

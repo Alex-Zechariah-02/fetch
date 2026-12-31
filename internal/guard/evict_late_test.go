@@ -67,6 +67,7 @@ func TestSpaceFailuresShareOneDeletion(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		synctest.Wait() // the writer has read the state that fail changes
 		for range 3 {
 			if err := l.fail(fullDisk()); !errors.Is(err, errLogFailed) {
 				t.Fatal(err)

@@ -63,6 +63,7 @@ func TestRefusalDuringAnEvictionSharesIt(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r, f, saved := midway(t)
+		synctest.Wait() // the writer has read the state that fail changes
 		if err := r.log.fail(fullDisk()); !errors.Is(err, errLogFailed) {
 			t.Fatal(err)
 		}
